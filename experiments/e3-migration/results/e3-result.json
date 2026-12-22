@@ -1,0 +1,38 @@
+{
+  "addr": "192.0.2.10:50071",
+  "checks": {
+    "error_mapped_to_grpc_status": true,
+    "greet_with_envelope_ok": true,
+    "json_mapping_with_envelope_ok": true,
+    "same_service_without_envelope_ok": true
+  },
+  "envelope_headers_sent": [
+    "dubbox-tenant",
+    "dubbox-intent",
+    "dubbox-retry-budget",
+    "dubbox-deadline",
+    "dubbox-schema-hash",
+    "dubbox-idempotency-key",
+    "dubbox-version"
+  ],
+  "fail_grpc_code": "2",
+  "fail_grpc_code_name": "UNKNOWN",
+  "fail_raw": {
+    "body_bytes": 0,
+    "grpc_message": "simulated-dubbo-error",
+    "grpc_status": "2",
+    "http_status": 200
+  },
+  "generated_at": "2026-12-22T10:11:55+08:00",
+  "pass": true,
+  "schema_hash": "84b1d488bbfb10a8c3a25c9e018ec41551178e9f27117146e2240749310c4174",
+  "t1_reply": "hello,dubbo-3.3.8",
+  "t2_reply": "hello,dubbo-3.3.8",
+  "t4_body": "{\"message\":\"hello,curl-client\"}",
+  "t4_http_status": 200,
+  "t5_fail_json": {
+    "body": "{\"message\":\"simulated-dubbo-error\",\"status\":\"500\"}",
+    "content_type": "application/json",
+    "http_status": 500
+  }
+}

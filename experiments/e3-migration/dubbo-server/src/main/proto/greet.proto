@@ -1,0 +1,24 @@
+// E3 迁移验证：存量 Dubbo 3.3 Triple 服务契约（proto3 语法，服务名 = dubbox.e3.greet.Greeter）。
+syntax = "proto3";
+
+option java_multiple_files = true;
+
+package dubbox.e3.greet;
+
+message GreeterRequest {
+  string name = 1;
+}
+
+message GreeterReply {
+  string message = 1;
+}
+
+message FailRequest {
+  string reason = 1;
+  int32 code = 2;
+}
+
+service Greeter {
+  rpc greet(GreeterRequest) returns (GreeterReply);
+  rpc fail(FailRequest) returns (GreeterReply);
+}
