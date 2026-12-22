@@ -1,0 +1,3 @@
+{"impl":"jdk-h2","scenario":"cold_first_call","n":20,"errors":0,"median_ms":48.79,"p90_ms":56.58,"mean_ms":51.25,"client_build_ms":0.328,"connect_and_first_rpc_ms":48.79}
+{"impl":"jdk-h2","scenario":"sequential","n":20000,"errors":0,"rps":24119,"mean_us":41.4,"p50_us":29.8,"p90_us":64.2,"p99_us":119.7,"p999_us":298.2,"max_us":2001.0}
+{"impl":"jdk-h2","scenario":"concurrent8","n":24000,"errors":0,"rps":49680,"mean_us":146.9,"p50_us":131.9,"p90_us":201.3,"p99_us":335.4,"p999_us":1226.8,"max_us":40325.0}
