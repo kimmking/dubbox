@@ -1,0 +1,130 @@
+package dev.dubbox.transport;
+
+import dev.dubbox.core.CallContext;
+import dev.dubbox.core.Client;
+import dev.dubbox.core.DubboxException;
+import dev.dubbox.core.Request;
+import dev.dubbox.core.Response;
+import dev.dubbox.core.Transport;
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/**
+ * JDK HttpClient（HTTP/2 prior-knowledge）传输：信封头直写，deadline → 请求超时。
+ * 错误以 trailers-only 承载：响应头带 {@code grpc-status} 时抛 {@link DubboxException}。
+ */
+public final class HttpClientTransport implements Transport, Client {
+    private final HttpClient http;
+    private final String baseUri;
+
+    public HttpClientTransport(String baseUri) {
+        this(baseUri, null);
+    }
+
+    /** TLS 模式：HttpClient 经 ALPN 协商 h2（E2 证明的链路）。 */
+    public HttpClientTransport(String baseUri, javax.net.ssl.SSLContext sslContext) {
+        this.baseUri = baseUri.endsWith("/") ? baseUri.substring(0, baseUri.length() - 1) : baseUri;
+        HttpClient.Builder b = HttpClient.newBuilder()
+                .version(HttpClient.Version.HTTP_2)
+                .connectTimeout(Duration.ofSeconds(5));
+        if (sslContext != null) b.sslContext(sslContext);
+        this.http = b.build();
+    }
+
+    @Override
+    public Response send(Request request) {
+        HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(baseUri + request.method()))
+                .timeout(Duration.ofSeconds(10))
+                .header("content-type", "application/dubbox+proto");
+        request.headers().forEach(b::header);
+        HttpResponse<byte[]> resp;
+        try {
+            resp = http.send(b.POST(HttpRequest.BodyPublishers.ofByteArray(request.body()))
+                    .build(), HttpResponse.BodyHandlers.ofByteArray());
+        } catch (IOException | InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw DubboxException.internal("transport: " + e);
+        }
+        Map<String, String> headers = new LinkedHashMap<>();
+        resp.headers().map().forEach((k, v) -> headers.put(k.toLowerCase(), String.join(", ", v)));
+        String grpcStatus = headers.get("grpc-status");
+        if (grpcStatus != null && !"0".equals(grpcStatus)) {
+            int grpcCode = Integer.parseInt(grpcStatus);
+            Map<String, String> details = new LinkedHashMap<>();
+            headers.forEach((k, v) -> {
+                if (k.startsWith("dubbox-error-details-")) {
+                    details.put(k.substring("dubbox-error-details-".length()), v);
+                }
+            });
+            throw DubboxException.of(headers.getOrDefault("dubbox-error-code", "DUBBOX_INTERNAL"),
+                    grpcName(grpcCode), grpcCode, grpcHttpStatus(grpcCode),
+                    Boolean.parseBoolean(headers.getOrDefault("dubbox-error-retryable", "false")),
+                    Long.parseLong(headers.getOrDefault("dubbox-error-retry-after-ms", "0")),
+                    headers.getOrDefault("grpc-message", "error"), details);
+        }
+        return new Response(resp.statusCode(), "ok", 0, headers, resp.body());
+    }
+
+    /** spec/dubbox-1.md §4.1：gRPC 码 → HTTP 状态映射。 */
+    private static int grpcHttpStatus(int code) {
+        return switch (code) {
+            case 0 -> 200;
+            case 1 -> 499;
+            case 2 -> 500;
+            case 3 -> 400;
+            case 4 -> 504;
+            case 5 -> 404;
+            case 6 -> 409;
+            case 7 -> 403;
+            case 8 -> 429;
+            case 9 -> 400;
+            case 10 -> 409;
+            case 11 -> 400;
+            case 12 -> 501;
+            case 13 -> 500;
+            case 14 -> 503;
+            case 15 -> 500;
+            case 16 -> 401;
+            default -> 500;
+        };
+    }
+
+    private static String grpcName(int code) {
+        return switch (code) {
+            case 0 -> "ok";
+            case 1 -> "cancelled";
+            case 2 -> "unknown";
+            case 3 -> "invalid_argument";
+            case 4 -> "deadline_exceeded";
+            case 5 -> "not_found";
+            case 6 -> "already_exists";
+            case 7 -> "permission_denied";
+            case 8 -> "resource_exhausted";
+            case 9 -> "failed_precondition";
+            case 10 -> "aborted";
+            case 11 -> "out_of_range";
+            case 12 -> "unimplemented";
+            case 13 -> "internal";
+            case 14 -> "unavailable";
+            case 15 -> "data_loss";
+            case 16 -> "unauthenticated";
+            default -> "unknown";
+        };
+    }
+
+    @Override
+    public byte[] call(String method, CallContext context, byte[] body) {
+        Map<String, String> headers = new LinkedHashMap<>(context.toHeaders());
+        // deadline → 请求超时（剩余时间）
+        long remaining = context.deadlineMs() - System.currentTimeMillis();
+        if (remaining <= 0) throw DubboxException.deadlineExpired(context.deadlineMs());
+        Response resp = send(new Request("/" + method, headers, body));
+        return resp.body();
+    }
+}

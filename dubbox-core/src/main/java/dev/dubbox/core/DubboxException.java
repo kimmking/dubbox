@@ -1,0 +1,123 @@
+package dev.dubbox.core;
+
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/**
+ * 两层错误模型（spec/dubbox-1.md §4）：
+ * 基础码 = gRPC 状态码（生态兼容）；语义 reason = {@code DUBBOX_*} 字符串；
+ * 每个错误 MUST 携带 {@code retryable}、{@code retry_after_ms}、{@code fix_hint}。
+ */
+public final class DubboxException extends RuntimeException {
+    private final String code;
+    private final String grpc;
+    private final int grpcCode;
+    private final int httpStatus;
+    private final boolean retryable;
+    private final long retryAfterMs;
+    private final String fixHint;
+    private final Map<String, String> details;
+
+    private DubboxException(String code, String grpc, int grpcCode, int httpStatus,
+                            boolean retryable, long retryAfterMs, String fixHint,
+                            Map<String, String> details) {
+        super(code + ": " + fixHint);
+        this.code = code;
+        this.grpc = grpc;
+        this.grpcCode = grpcCode;
+        this.httpStatus = httpStatus;
+        this.retryable = retryable;
+        this.retryAfterMs = retryAfterMs;
+        this.fixHint = fixHint;
+        this.details = Collections.unmodifiableMap(new LinkedHashMap<>(details));
+    }
+
+    public static DubboxException of(String code, String grpc, int grpcCode, int httpStatus,
+                                     boolean retryable, long retryAfterMs, String fixHint,
+                                     Map<String, String> details) {
+        return new DubboxException(code, grpc, grpcCode, httpStatus, retryable, retryAfterMs, fixHint, details);
+    }
+
+    // ---- spec §4.2 注册表工厂 ----
+
+    public static DubboxException versionRequired() {
+        return of("DUBBOX_VERSION_REQUIRED", "invalid_argument", 3, 400, false, 0,
+                "Add dubbox-version: 1 to the request headers.", Map.of());
+    }
+
+    public static DubboxException versionUnsupported(String version) {
+        return of("DUBBOX_VERSION_UNSUPPORTED", "invalid_argument", 3, 400, false, 0,
+                "Upgrade the client SDK to Dubbox/1.", Map.of("version", version));
+    }
+
+    public static DubboxException deadlineRequired() {
+        return of("DUBBOX_DEADLINE_REQUIRED", "invalid_argument", 3, 400, false, 0,
+                "Set dubbox-deadline to an absolute Unix millisecond timestamp.", Map.of());
+    }
+
+    public static DubboxException deadlineInvalid(String value) {
+        return of("DUBBOX_DEADLINE_INVALID", "invalid_argument", 3, 400, false, 0,
+                "dubbox-deadline must be a 10-digit decimal Unix millisecond timestamp.", Map.of("value", value));
+    }
+
+    public static DubboxException deadlineExpired(long deadlineMs) {
+        return of("DUBBOX_DEADLINE_EXPIRED", "deadline_exceeded", 4, 504, false, 0,
+                "Re-issue the call with a future dubbox-deadline.", Map.of("deadline_ms", Long.toString(deadlineMs)));
+    }
+
+    public static DubboxException schemaHashRequired() {
+        return of("DUBBOX_SCHEMA_HASH_REQUIRED", "invalid_argument", 3, 400, false, 0,
+                "Add dubbox-schema-hash (SHA-256 hex of the service descriptor).", Map.of());
+    }
+
+    public static DubboxException schemaMismatch(String expected, String actual) {
+        return of("DUBBOX_SCHEMA_MISMATCH", "invalid_argument", 3, 400, false, 0,
+                "Regenerate the client stub from the published descriptor.",
+                Map.of("expected_hash", expected, "actual_hash", actual));
+    }
+
+    public static DubboxException idempotencyKeyRequired(String method) {
+        return of("DUBBOX_IDEMPOTENCY_KEY_REQUIRED", "invalid_argument", 3, 400, false, 0,
+                "Attach a stable dubbox-idempotency-key to make the write retry-safe.", Map.of("method", method));
+    }
+
+    public static DubboxException unknownHeader(String header) {
+        return of("DUBBOX_UNKNOWN_HEADER", "invalid_argument", 3, 400, false, 0,
+                "Remove the unknown dubbox-* header or upgrade the client SDK.", Map.of("header", header));
+    }
+
+    public static DubboxException principalClientSupplied() {
+        return of("DUBBOX_PRINCIPAL_CLIENT_SUPPLIED", "permission_denied", 7, 403, false, 0,
+                "Remove the header; principal is injected from the mTLS layer only.", Map.of());
+    }
+
+    public static DubboxException policyDenied(String policyId) {
+        return of("DUBBOX_POLICY_DENIED", "permission_denied", 7, 403, false, 0,
+                "Request an exemption via the control plane (policy_id below).", Map.of("policy_id", policyId));
+    }
+
+    public static DubboxException budgetExhausted(String scope, long limit, long retryAfterMs) {
+        return of("DUBBOX_BUDGET_EXHAUSTED", "resource_exhausted", 8, 429, false, retryAfterMs,
+                "Do not retry this call; request a new budget token from the control plane.",
+                Map.of("scope", scope, "limit", Long.toString(limit), "retry_after_ms", Long.toString(retryAfterMs)));
+    }
+
+    public static DubboxException unknownMethod(String method) {
+        return of("DUBBOX_UNKNOWN_METHOD", "not_found", 5, 404, false, 0,
+                "Check the service name and method name against the published descriptor.", Map.of("method", method));
+    }
+
+    public static DubboxException internal(String message) {
+        return of("DUBBOX_INTERNAL", "internal", 13, 500, true, 0, message, Map.of());
+    }
+
+    public String code() { return code; }
+    public String grpc() { return grpc; }
+    public int grpcCode() { return grpcCode; }
+    public int httpStatus() { return httpStatus; }
+    public boolean retryable() { return retryable; }
+    public long retryAfterMs() { return retryAfterMs; }
+    public String fixHint() { return fixHint; }
+    public Map<String, String> details() { return details; }
+}

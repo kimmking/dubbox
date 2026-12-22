@@ -1,0 +1,205 @@
+package dev.dubbox.transport;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 只覆盖 unary 请求所需的最小 HPACK 解码器（RFC 7541）：
+ * 静态表 + 动态表 + Huffman 解码 + 两种字面量形式 + 动态表大小更新。
+ * 响应头用预生成的静态字节块（:status 200 + content-type），不做编码计算。
+ */
+final class Hpack {
+    private static final String[][] STATIC = {
+        {":authority", ""}, {":method", "GET"}, {":method", "POST"}, {":path", "/"},
+        {":path", "/index.html"}, {":scheme", "http"}, {":scheme", "https"},
+        {":status", "200"}, {":status", "204"}, {":status", "206"}, {":status", "304"},
+        {":status", "400"}, {":status", "404"}, {":status", "500"},
+        {"accept-charset", ""}, {"accept-encoding", "gzip, deflate"}, {"accept-language", ""},
+        {"accept-ranges", ""}, {"accept", ""}, {"access-control-allow-origin", ""},
+        {"age", ""}, {"allow", ""}, {"authorization", ""}, {"cache-control", ""},
+        {"content-disposition", ""}, {"content-encoding", ""}, {"content-language", ""},
+        {"content-length", ""}, {"content-location", ""}, {"content-range", ""},
+        {"content-type", ""}, {"cookie", ""}, {"date", ""}, {"etag", ""}, {"expect", ""},
+        {"expires", ""}, {"from", ""}, {"host", ""}, {"if-match", ""},
+        {"if-modified-since", ""}, {"if-none-match", ""}, {"if-range", ""},
+        {"if-unmodified-since", ""}, {"last-modified", ""}, {"link", ""}, {"location", ""},
+        {"max-forwards", ""}, {"proxy-authenticate", ""}, {"proxy-authorization", ""},
+        {"range", ""}, {"referer", ""}, {"refresh", ""}, {"retry-after", ""},
+        {"server", ""}, {"set-cookie", ""}, {"strict-transport-security", ""},
+        {"transfer-encoding", ""}, {"user-agent", ""}, {"vary", ""}, {"via", ""},
+        {"www-authenticate", ""}
+    };
+
+    // 响应头：:status 200（静态索引 8）+ content-type: application/dubbox+proto（字面量，不索引）
+    static final byte[] RESPONSE_HEADERS = buildResponseHeaders();
+
+    private static byte[] buildResponseHeaders() {
+        byte[] ct = "application/dubbox+proto".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        byte[] out = new byte[1 + 2 + 1 + ct.length];
+        int p = 0;
+        out[p++] = (byte) 0x88; // indexed :status 200
+        out[p++] = 0x0F;        // literal without indexing, indexed name (4-bit prefix) -> 31
+        out[p++] = 31 - 15;     // continuation for name index 31 (content-type)
+        out[p++] = (byte) ct.length;
+        System.arraycopy(ct, 0, out, p, ct.length);
+        return out;
+    }
+
+    // ---- Huffman trie ----
+    private static final int[] LEFT = new int[6000];
+    private static final int[] RIGHT = new int[6000];
+    private static final int[] SYM = new int[6000];
+    private static int nodes = 1;
+
+    static {
+        java.util.Arrays.fill(SYM, -1);
+        for (int s = 0; s < 257; s++) {
+            int code = Huffman.CODES[s];
+            int len = Huffman.LENS[s];
+            int node = 0;
+            for (int i = len - 1; i >= 0; i--) {
+                int bit = (code >>> i) & 1;
+                int next = bit == 0 ? LEFT[node] : RIGHT[node];
+                if (next == 0) {
+                    next = nodes++;
+                    if (bit == 0) LEFT[node] = next; else RIGHT[node] = next;
+                }
+                node = next;
+            }
+            SYM[node] = s;
+        }
+    }
+
+    private static String huffman(byte[] b, int off, int len) {
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream(len * 2);
+        int node = 0;
+        int bitsSinceSym = 0;
+        for (int i = off; i < off + len; i++) {
+            int x = b[i] & 0xFF;
+            for (int bit = 7; bit >= 0; bit--) {
+                node = ((x >>> bit) & 1) == 0 ? LEFT[node] : RIGHT[node];
+                if (node == 0) throw new IllegalArgumentException("invalid huffman code");
+                bitsSinceSym++;
+                int s = SYM[node];
+                if (s >= 0) {
+                    if (s == 256) throw new IllegalArgumentException("EOS in huffman string");
+                    out.write(s);
+                    node = 0;
+                    bitsSinceSym = 0;
+                }
+            }
+        }
+        if (bitsSinceSym > 7) throw new IllegalArgumentException("invalid huffman padding");
+        return out.toString(java.nio.charset.StandardCharsets.ISO_8859_1);
+    }
+
+    // ---- dynamic table ----
+    private final ArrayDeque<String[]> table = new ArrayDeque<>();
+    private int size = 0;
+    private int maxSize = 4096;
+
+    void setMaxSize(int max) {
+        this.maxSize = max;
+        evict();
+    }
+
+    private void add(String name, String value) {
+        int entry = name.length() + value.length() + 32;
+        if (entry > maxSize) {
+            table.clear();
+            size = 0;
+            return;
+        }
+        table.addFirst(new String[]{name, value});
+        size += entry;
+        evict();
+    }
+
+    private void evict() {
+        while (size > maxSize && !table.isEmpty()) {
+            String[] e = table.removeLast();
+            size -= e[0].length() + e[1].length() + 32;
+        }
+    }
+
+    private String[] lookup(int idx) {
+        if (idx <= 0) throw new IllegalArgumentException("index 0");
+        if (idx <= STATIC.length) return STATIC[idx - 1];
+        int dyn = idx - STATIC.length - 1;
+        if (dyn >= table.size()) throw new IllegalArgumentException("index out of range " + idx);
+        int i = 0;
+        for (String[] e : table) {
+            if (i++ == dyn) return e;
+        }
+        throw new IllegalArgumentException("index out of range");
+    }
+
+    /** 解码一个完整的 header block，返回 name → value（重复头以 ", " 连接）。 */
+    Map<String, String> decode(byte[] block, int off, int len) {
+        Map<String, String> out = new HashMap<>(32);
+        int[] pos = {off};
+        int end = off + len;
+        while (pos[0] < end) {
+            int b = block[pos[0]++] & 0xFF;
+            if ((b & 0x80) != 0) {
+                int idx = readInt(block, pos, b & 0x7F, 7);
+                String[] e = lookup(idx);
+                put(out, e[0], e[1]);
+            } else if ((b & 0xC0) == 0x40) {
+                int nameIdx = readInt(block, pos, b & 0x3F, 6);
+                String name = nameIdx == 0 ? readString(block, pos) : lookup(nameIdx)[0];
+                String value = readString(block, pos);
+                add(name, value);
+                put(out, name, value);
+            } else if ((b & 0xE0) == 0x20) {
+                int newMax = readInt(block, pos, b & 0x1F, 5);
+                setMaxSize(newMax);
+            } else {
+                int nameIdx = readInt(block, pos, b & 0x0F, 4);
+                String name = nameIdx == 0 ? readString(block, pos) : lookup(nameIdx)[0];
+                String value = readString(block, pos);
+                put(out, name, value);
+            }
+        }
+        return out;
+    }
+
+    private static void put(Map<String, String> m, String k, String v) {
+        m.merge(k, v, (a, b) -> a + (a.isEmpty() ? "" : ", ") + b);
+    }
+
+    private static int readInt(byte[] block, int[] pos, int first, int prefixBits) {
+        int mask = (1 << prefixBits) - 1;
+        int val = first & mask;
+        if (val < mask) return val;
+        int shift = 0;
+        while (true) {
+            int b = block[pos[0]++] & 0xFF;
+            val += (b & 0x7F) << shift;
+            if ((b & 0x80) == 0) return val;
+            shift += 7;
+        }
+    }
+
+    private static String readString(byte[] block, int[] pos) {
+        int b = block[pos[0]++] & 0xFF;
+        boolean huff = (b & 0x80) != 0;
+        int len = readInt(block, pos, b & 0x7F, 7);
+        int start = pos[0];
+        pos[0] += len;
+        if (huff) return huffman(block, start, len);
+        return new String(block, start, len, java.nio.charset.StandardCharsets.ISO_8859_1);
+    }
+
+    /** 测试/调试用：列出静态表大小。 */
+    static int staticTableSize() {
+        return STATIC.length;
+    }
+
+    static List<String> debugKeys(Map<String, String> m) {
+        return new ArrayList<>(m.keySet());
+    }
+}

@@ -80,7 +80,7 @@
 
 ## 下一步（若进入实现）
 
-先做第 08 节的五个不写框架代码的实验已完成（见 `experiments/`），结论为 4 项通过 / 1 项有条件通过（E2 已完成根因修复与复测）。P-1 规范 0.1 草案已交付（见 `spec/`：`dubbox-1.md` + 信封/错误体 JSON Schema + conformance 夹具 15 用例全过），下一阶段是 P0 内核 Alpha；若规范期内否证任何假设则回到对应 ADR 重评。
+先做第 08 节的五个不写框架代码的实验已完成（见 `experiments/`），结论为 4 项通过 / 1 项有条件通过（E2 已完成根因修复与复测）。P-1 规范 0.1 草案已交付（见 `spec/`：`dubbox-1.md` + 信封/错误体 JSON Schema + conformance 夹具 15 用例全过）。P0 内核 Alpha 首版已交付（见 `dubbox-core` / `dubbox-codec-proto` / `dubbox-transport-http`，1,434 行、32 个测试全过、启动 2–3 ms；p50 达标、p99 尾延迟未达标，见 `P0-RESULTS.md`）；若规范期内否证任何假设则回到对应 ADR 重评。
 
 ## 说明
 
