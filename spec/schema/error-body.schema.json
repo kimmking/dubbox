@@ -1,0 +1,107 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12",
+  "$id": "https://dubbox.dev/spec/schema/error-body.schema.json",
+  "title": "Dubbox/1 错误体（JSON 形态）",
+  "description": "google.rpc.Status 的 Dubbox 规范投影：code=DUBBOX_* 语义 reason，grpc/grpc_code=基础 gRPC 码，details=ErrorInfo metadata。同一错误在三种形态下必须产出相同 code/grpc/details。",
+  "type": "object",
+  "required": ["code", "grpc", "grpc_code", "message", "retryable", "retry_after_ms", "fix_hint", "details"],
+  "properties": {
+    "code": {
+      "type": "string",
+      "description": "DUBBOX_* 语义 reason（spec/dubbox-1.md §4.2 注册表）",
+      "enum": [
+        "DUBBOX_VERSION_REQUIRED",
+        "DUBBOX_VERSION_UNSUPPORTED",
+        "DUBBOX_DEADLINE_REQUIRED",
+        "DUBBOX_DEADLINE_INVALID",
+        "DUBBOX_DEADLINE_EXPIRED",
+        "DUBBOX_SCHEMA_HASH_REQUIRED",
+        "DUBBOX_SCHEMA_MISMATCH",
+        "DUBBOX_IDEMPOTENCY_KEY_REQUIRED",
+        "DUBBOX_UNKNOWN_HEADER",
+        "DUBBOX_PRINCIPAL_CLIENT_SUPPLIED",
+        "DUBBOX_POLICY_DENIED",
+        "DUBBOX_BUDGET_EXHAUSTED",
+        "DUBBOX_UNKNOWN_METHOD",
+        "DUBBOX_INTERNAL",
+        "DUBBOX_SIMULATED"
+      ]
+    },
+    "grpc": {
+      "type": "string",
+      "description": "gRPC 状态码小写名",
+      "enum": [
+        "ok", "cancelled", "unknown", "invalid_argument", "deadline_exceeded",
+        "not_found", "already_exists", "permission_denied", "resource_exhausted",
+        "failed_precondition", "aborted", "out_of_range", "unimplemented",
+        "internal", "unavailable", "data_loss", "unauthenticated"
+      ]
+    },
+    "grpc_code": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 16,
+      "description": "gRPC 状态码数值"
+    },
+    "http_status": {
+      "type": "integer",
+      "minimum": 200,
+      "maximum": 599,
+      "description": "JSON 形态的 HTTP 状态码，按 spec §4.1 映射表"
+    },
+    "message": { "type": "string", "minLength": 1 },
+    "retryable": { "type": "boolean" },
+    "retry_after_ms": { "type": "integer", "minimum": 0 },
+    "fix_hint": { "type": "string", "minLength": 1 },
+    "details": {
+      "type": "object",
+      "description": "ErrorInfo metadata；必带字段按 reason 区分（见 allOf）",
+      "properties": {
+        "scope": { "type": "string", "enum": ["calls", "bytes", "cost", "depth"] },
+        "limit": { "type": ["string", "integer"] },
+        "retry_after_ms": { "type": ["string", "integer"], "minimum": 0 },
+        "policy_id": { "type": "string" },
+        "expected_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "actual_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "header": { "type": "string" },
+        "version": { "type": "string" },
+        "value": { "type": "string" },
+        "deadline_ms": { "type": ["string", "integer"] },
+        "method": { "type": "string" }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "code": { "const": "DUBBOX_BUDGET_EXHAUSTED" } } },
+      "then": {
+        "properties": {
+          "grpc": { "const": "resource_exhausted" },
+          "grpc_code": { "const": 8 },
+          "http_status": { "const": 429 }
+        },
+        "properties": { "details": { "required": ["scope", "limit", "retry_after_ms"] } }
+      }
+    },
+    {
+      "if": { "properties": { "code": { "const": "DUBBOX_POLICY_DENIED" } } },
+      "then": {
+        "properties": { "grpc": { "const": "permission_denied" }, "grpc_code": { "const": 7 } },
+        "properties": { "details": { "required": ["policy_id"] } }
+      }
+    },
+    {
+      "if": { "properties": { "code": { "const": "DUBBOX_SCHEMA_MISMATCH" } } },
+      "then": {
+        "properties": { "grpc": { "const": "invalid_argument" }, "grpc_code": { "const": 3 } },
+        "properties": { "details": { "required": ["expected_hash", "actual_hash"] } }
+      }
+    },
+    {
+      "if": { "properties": { "code": { "const": "DUBBOX_DEADLINE_EXPIRED" } } },
+      "then": {
+        "properties": { "grpc": { "const": "deadline_exceeded" }, "grpc_code": { "const": 4 } }
+      }
+    }
+  ]
+}

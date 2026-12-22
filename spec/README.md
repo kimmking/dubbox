@@ -1,0 +1,20 @@
+# Dubbox 规范（spec/）
+
+> P-1 阶段产出。规范先行于实现：任何语言的实现都以这里的文档 + Schema + 夹具为唯一真相源。
+
+## 目录
+
+| 文件 | 内容 |
+|---|---|
+| [`dubbox-1.md`](dubbox-1.md) | Dubbox/1 线上协议规范 0.1：术语、线格式、调用信封、错误模型、预算令牌、默认值 |
+| [`schema/envelope-headers.schema.json`](schema/envelope-headers.schema.json) | 信封头集 JSON Schema（draft 2020-12） |
+| [`schema/error-body.schema.json`](schema/error-body.schema.json) | 错误体 JSON Schema（reason ↔ 基础码 ↔ HTTP 联动） |
+| [`conformance/cases.json`](conformance/cases.json) | 一致性用例 0.1：15 个用例（E1 13 用例 + E4 预算超限 + E3 迁移桥） |
+| [`conformance/golden/`](conformance/golden/) | 黄金帧：68 字节消息的 unary gRPC 帧逐字节比对 |
+| [`conformance/validate.py`](conformance/validate.py) | 夹具自检：`python3 validate.py`，15 用例 + 2 黄金帧全过（需 jsonschema ≥ 4） |
+
+## 0.1 的边界
+
+- **吸收实测**：E1 50/50 断言的错误码体系（两层：`DUBBOX_*` reason + 基础 gRPC 码）、E3 的迁移桥端点与 `ErrorInfo` 要求、E4 预算超限的 `scope/limit/retry_after_ms` 字段与 429 语义、E2 的 `TCP_NODELAY=true` 默认值。
+- **未定事项**：HTTP/3 形态的信封头细节、`dubbox-budget` 的 HMAC 算法参数（在 0.2 定稿）、预算令牌的签发端点（属控制面规范，不在 Dubbox/1）。
+- 0.1 的用例与 Schema **可执行**：改任何一条规则后跑 `validate.py`，不一致立刻暴露。

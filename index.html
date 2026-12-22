@@ -1193,7 +1193,7 @@ dubbox:
     <div class="tw"><table>
       <thead><tr><th style="width:118px">阶段</th><th>时间盒</th><th>目标</th><th>交付物</th><th>退出条件（不达标不晋级）</th></tr></thead>
       <tbody>
-        <tr><td class="k">P-1 规范</td><td>4–6 周</td><td>把 Dubbox/1 写到可互操作</td><td><code>spec/dubbox-1.md</code> 0.1；信封与错误体 JSON Schema；conformance 夹具</td><td>一个未参与设计的工程师，1 天内能写出可互通的 server</td></tr>
+        <tr><td class="k">P-1 规范</td><td>4–6 周</td><td>把 Dubbox/1 写到可互操作</td><td><span class="tag green">0.1 草案已交付（2026-12-22）</span> <code>spec/dubbox-1.md</code> 0.1；信封与错误体 JSON Schema；conformance 夹具（15 用例 + 黄金帧，<code>validate.py</code> 全过）</td><td>一个未参与设计的工程师，1 天内能写出可互通的 server（待验证）</td></tr>
         <tr><td class="k">P0 内核 Alpha</td><td>8–10 周</td><td>薄内核 + 三种形态 + 静态模式</td><td>Java 17 core（推荐 Java 21 运行时，虚拟线程）、codec-proto、transport-http（h2 / h1 unary）；grpc / json 互操作</td><td>≤ 20,000 行；core 0 依赖；启动 ≤ 200 ms；单路稳态与 8 路并发 p99 ≤ grpc-java +10%（同轮对照）；全量测试 ≤ 3 分钟</td></tr>
         <tr><td class="k">P1 生产就绪</td><td>1 个季度</td><td>安全、可观测、外置治理闭环</td><td>mTLS / SPIFFE、OTel、retry budget、xDS resolver + policy（delta）、Call Ledger</td><td>3 个内部服务影子流量 2 周，无 P1 事故；控制面断连演练通过</td></tr>
         <tr><td class="k">P2 生态</td><td>2 个季度</td><td>多语言与 Agent 闭环</td><td>Go / TS SDK；MCP / A2A 生成器；Dubbo 迁移 bridge；schema registry 与 CI 门禁；WASM 拦截器原型</td><td>10 个外部服务接入；三语言 conformance 全绿；至少 2 个 Agent 生产用例</td></tr>

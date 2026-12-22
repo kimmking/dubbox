@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dubbox.dev/schema/envelope-headers.schema.json",
+  "title": "Dubbox/1 调用信封（HTTP 头集的 JSON 表示）",
+  "description": "校验一次 Dubbox/1 调用的请求头集。头名一律小写。未知 dubbox-* 头被拒绝（DUBBOX_UNKNOWN_HEADER）；非 dubbox- 前缀的未知头（如 traceparent）被忽略。写方法的 idempotency-key 必填性由 x-dubbox-method-kind 联动表达。",
+  "type": "object",
+  "properties": {
+    "dubbox-version": {
+      "type": "string",
+      "pattern": "^[0-9]+$",
+      "description": "协议大版本；当前规范为 1"
+    },
+    "dubbox-deadline": {
+      "type": "string",
+      "pattern": "^[0-9]{13}$",
+      "description": "Unix 毫秒绝对到期时间"
+    },
+    "dubbox-schema-hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "服务 descriptor 的 SHA-256 小写 hex"
+    },
+    "dubbox-idempotency-key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "dubbox-budget": {
+      "type": "string",
+      "pattern": "^v1;id=[^;]+;calls=[0-9]+;bytes=[0-9]+;cost=[0-9]+;depth=[0-9]+;sig=[0-9a-f]{64}$",
+      "description": "预算令牌 v1：calls/bytes/cost/depth + HMAC-SHA256 签名，控制面签发"
+    },
+    "dubbox-principal": {
+      "type": "string",
+      "pattern": "^spiffe://[^ ]+$",
+      "description": "只允许传输层注入；客户端请求中出现即拒绝（由 forbidden-client-headers 表达）"
+    },
+    "dubbox-tenant": { "type": "string", "minLength": 1 },
+    "dubbox-intent": { "type": "string", "minLength": 1 },
+    "dubbox-delegation": { "type": "string", "minLength": 1 },
+    "dubbox-retry-budget": {
+      "type": "string",
+      "pattern": "^[0-9]{1,3}%$",
+      "default": "10%"
+    },
+    "x-dubbox-method-kind": {
+      "description": "夹具辅助字段（不是 HTTP 头）：read | write。用于表达写方法必须带幂等键的依赖规则。",
+      "type": "string",
+      "enum": ["read", "write"]
+    }
+  },
+  "required": ["dubbox-version", "dubbox-deadline"],
+  "allOf": [
+    {
+      "if": { "required": ["x-dubbox-method-kind"], "properties": { "x-dubbox-method-kind": { "const": "write" } } },
+      "then": { "required": ["dubbox-idempotency-key"] }
+    }
+  ],
+  "additionalProperties": false,
+  "patternProperties": {},
+  "dependencies": {},
+  "x-dubbox-note": "additionalProperties:false + properties 枚举即『未知 dubbox-* 拒绝』：任何 dubbox-* 键若不在上表则校验失败（DUBBOX_UNKNOWN_HEADER）。非 dubbox 头（traceparent、content-type 等）在夹具中放 x-other-headers 数组，不参与本 schema 校验。",
+  "x-dubbox-forbidden-client-headers": ["dubbox-principal"]
+}
