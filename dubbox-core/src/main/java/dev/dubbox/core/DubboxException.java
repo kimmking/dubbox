@@ -93,8 +93,17 @@ public final class DubboxException extends RuntimeException {
     }
 
     public static DubboxException policyDenied(String policyId) {
-        return of("DUBBOX_POLICY_DENIED", "permission_denied", 7, 403, false, 0,
-                "Request an exemption via the control plane (policy_id below).", Map.of("policy_id", policyId));
+        return policyDenied(policyId, null);
+    }
+
+    public static DubboxException policyDenied(String policyId, String fixHint) {
+        String hint = (fixHint == null || fixHint.isBlank())
+                ? "Request an exemption via the control plane (policy_id below)."
+                : fixHint;
+        Map<String, String> md = new LinkedHashMap<>();
+        md.put("policy_id", policyId == null ? "" : policyId);
+        md.put("fix_hint", hint);
+        return of("DUBBOX_POLICY_DENIED", "permission_denied", 7, 403, false, 0, hint, md);
     }
 
     public static DubboxException budgetExhausted(String scope, long limit, long retryAfterMs) {
@@ -106,6 +115,13 @@ public final class DubboxException extends RuntimeException {
     public static DubboxException unknownMethod(String method) {
         return of("DUBBOX_UNKNOWN_METHOD", "not_found", 5, 404, false, 0,
                 "Check the service name and method name against the published descriptor.", Map.of("method", method));
+    }
+
+    /** 客户端侧可重试失败：无健康端点、建连失败、连接中断等（UNAVAILABLE / 503 / retryable=true）。 */
+    public static DubboxException unavailable(String method) {
+        Map<String, String> md = method == null || method.isBlank() ? Map.of() : Map.of("method", method);
+        return of("DUBBOX_UNAVAILABLE", "unavailable", 14, 503, true, 100,
+                "Retry with backoff or pick another endpoint; check endpoint health and dubbox-deadline.", md);
     }
 
     public static DubboxException internal(String message) {

@@ -1,6 +1,6 @@
-# Dubbox/1 线上协议规范 0.1（草案）
+# Dubbox/1 线上协议规范 0.2（草案）
 
-> 状态：**P-1 阶段产出 0.1 草案**（2026-12-22）。对应白皮书 6.3/6.11 节与 ADR-02/ADR-07。
+> 状态：**P1 阶段 0.2 修订**（2026-12-22）：新增 `DUBBOX_UNAVAILABLE`（客户端治理：无健康端点 / 建连失败，可重试）；`DUBBOX_POLICY_DENIED` 的 metadata 补 `fix_hint`。对应白皮书 6.3/6.11 节与 ADR-02/ADR-07。
 > 本文中的 **MUST / MUST NOT / SHOULD / MAY** 依 RFC 2119 解释。
 > 规范性配套：`schema/`（信封头与错误体 JSON Schema）、`conformance/`（与语言无关的一致性夹具）。
 
@@ -89,6 +89,7 @@ Dubbox/1 **不定义帧格式**，只定义「在 HTTP 上怎么用」：路径�
 | `DUBBOX_POLICY_DENIED` | `PERMISSION_DENIED`(7) | 403 | `policy_id`、`fix_hint` |
 | `DUBBOX_BUDGET_EXHAUSTED` | `RESOURCE_EXHAUSTED`(8) | 429 | `scope`、`limit`、`retry_after_ms` |
 | `DUBBOX_UNKNOWN_METHOD` | `NOT_FOUND`(5) | 404 | `method` |
+| `DUBBOX_UNAVAILABLE` | `UNAVAILABLE`(14) | 503 | `method`（可选） |
 | `DUBBOX_INTERNAL` | `INTERNAL`(13) | 500 | — |
 
 白皮书 6.3 的三个语义码（`DUBBOX_BUDGET_EXHAUSTED`/`DUBBOX_POLICY_DENIED`/`DUBBOX_SCHEMA_MISMATCH`）对应上表后三行的特殊映射；信封违例统一落在 `INVALID_ARGUMENT` + 具体 reason（E1 实现即此形态）。
@@ -164,3 +165,4 @@ sig = HMAC-SHA256(控制面密钥, 前述字段规范序列化)
 | 版本 | 日期 | 说明 |
 |---|---|---|
 | 0.1 | 2026-12-22 | 首个草案：三种形态、10 个信封头、两层错误模型（gRPC 码 + DUBBOX_* reason）、预算令牌 v1、安全默认、conformance 夹具与 JSON Schema。吸收 E1（互通矩阵）、E3（桥接三条件）、E4（预算错误体实测）结论 |
+| 0.2 | 2026-12-22 | P1 首个迭代：新增 `DUBBOX_UNAVAILABLE`（14/503，retryable=true，客户端无健康端点或建连失败）；`DUBBOX_POLICY_DENIED` metadata 补 `fix_hint`；明确 mTLS `dubbox-principal` 由传输层从对端证书 SPIFFE SAN URI 注入 |

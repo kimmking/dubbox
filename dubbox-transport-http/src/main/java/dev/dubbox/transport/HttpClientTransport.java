@@ -62,7 +62,7 @@ public final class HttpClientTransport implements Transport, Client {
             httpRequest = cachedHttpRequest.get();
         } else {
             HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(baseUri + request.method()))
-                    .timeout(Duration.ofSeconds(10))
+                    .timeout(requestTimeout(request))
                     .header("content-type", "application/dubbox+proto");
             request.headers().forEach(b::header);
             httpRequest = b.POST(HttpRequest.BodyPublishers.ofByteArray(request.body())).build();
@@ -72,9 +72,18 @@ public final class HttpClientTransport implements Transport, Client {
         HttpResponse<byte[]> resp;
         try {
             resp = http.send(httpRequest, HttpResponse.BodyHandlers.ofByteArray());
-        } catch (IOException | InterruptedException e) {
+        } catch (java.net.http.HttpTimeoutException e) {
+            long deadline = deadlineOf(request);
+            if (deadline > 0 && System.currentTimeMillis() >= deadline) {
+                throw DubboxException.deadlineExpired(deadline);
+            }
+            throw DubboxException.unavailable(request.method());
+        } catch (IOException e) {
+            throw DubboxException.unavailable(request.method());
+        } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw DubboxException.internal("transport: " + e);
+            throw DubboxException.of("DUBBOX_INTERNAL", "cancelled", 1, 499, false, 0,
+                    "Call interrupted.", Map.of());
         }
         // 快路径：成功响应只取 grpc-status（trailers-only 错误才解析全部头）
         String grpcStatus = resp.headers().firstValue("grpc-status").orElse(null);
@@ -95,6 +104,19 @@ public final class HttpClientTransport implements Transport, Client {
                 Boolean.parseBoolean(headers.getOrDefault("dubbox-error-retryable", "false")),
                 Long.parseLong(headers.getOrDefault("dubbox-error-retry-after-ms", "0")),
                 headers.getOrDefault("grpc-message", "error"), details);
+    }
+
+    private static long deadlineOf(Request request) {
+        String dl = request.headers().get("dubbox-deadline");
+        if (dl == null) return 0;
+        try { return Long.parseLong(dl); } catch (NumberFormatException e) { return 0; }
+    }
+
+    private static Duration requestTimeout(Request request) {
+        long deadline = deadlineOf(request);
+        if (deadline <= 0) return Duration.ofSeconds(10);
+        long remaining = deadline - System.currentTimeMillis();
+        return Duration.ofMillis(Math.max(1, Math.min(remaining, 600_000)));
     }
 
     /** spec/dubbox-1.md §4.1：gRPC 码 → HTTP 状态映射。 */

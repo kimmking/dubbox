@@ -82,6 +82,29 @@ public final class CallContext {
         return new CallContext(b);
     }
 
+    /**
+     * 服务端从线上头集构造信封，并注入传输层得到的 principal（mTLS SPIFFE ID）。
+     * {@code principal} 只来自 TLS 对端证书，不来自可被客户端伪造的 header。
+     */
+    public static CallContext fromWire(Map<String, String> headers, String injectedPrincipal) {
+        Builder b = new Builder(0);
+        String dl = headers.get("dubbox-deadline");
+        b.deadlineMs = dl == null ? 0 : Long.parseLong(dl);
+        b.schemaHash = headers.get("dubbox-schema-hash");
+        b.idempotencyKey = headers.get("dubbox-idempotency-key");
+        b.tenant = headers.get("dubbox-tenant");
+        b.intent = headers.get("dubbox-intent");
+        b.delegation = headers.get("dubbox-delegation");
+        b.budgetToken = headers.get("dubbox-budget");
+        b.principal = injectedPrincipal;
+        String rb = headers.get("dubbox-retry-budget");
+        if (rb != null) {
+            try { b.retryBudgetPct = Integer.parseInt(rb.replace("%", "")); }
+            catch (NumberFormatException ignored) { /* 由 EnvelopeValidator 之外保持默认 */ }
+        }
+        return new CallContext(b);
+    }
+
     /** 轻量解析：只取 handler 实际需要的字段（deadline + schemaHash），跳过其余头。 */
     public static CallContext fromHeadersFast(Map<String, String> headers) {
         Builder b = new Builder(0);

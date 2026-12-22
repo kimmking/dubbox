@@ -3,9 +3,16 @@ package dev.dubbox.transport;
 import dev.dubbox.core.CallContext;
 import dev.dubbox.core.DubboxException;
 import dev.dubbox.core.Handler;
+import dev.dubbox.core.Hashes;
 import dev.dubbox.core.Request;
 import dev.dubbox.core.Response;
 import dev.dubbox.core.Server;
+import dev.dubbox.core.TelemetrySink;
+import dev.dubbox.core.gov.CallLedger;
+import dev.dubbox.core.gov.CallRecord;
+import dev.dubbox.core.gov.MethodPolicy;
+import dev.dubbox.core.gov.PolicySource;
+import dev.dubbox.core.gov.SpiffePrincipals;
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.ByteArrayOutputStream;
@@ -44,6 +51,9 @@ public final class H2Server implements Server {
     private final javax.net.ssl.SSLContext sslContext; // null = 明文 prior-knowledge
     private final Map<String, Handler> handlers = new ConcurrentHashMap<>();
     private final Set<String> writeMethods = ConcurrentHashMap.newKeySet();
+    private final PolicySource policySource;
+    private final CallLedger ledger;
+    private final TelemetrySink telemetry;
     private volatile boolean running;
     private ServerSocket listener;
 
@@ -52,9 +62,21 @@ public final class H2Server implements Server {
     }
 
     public H2Server(int port, String expectedSchemaHash, javax.net.ssl.SSLContext sslContext) {
+        this(port, expectedSchemaHash, sslContext, null, null, null);
+    }
+
+    /**
+     * P1 生产装配：mTLS（SPIFFE principal 注入）+ PolicySource（方法级 deny，fail-static）
+     * + CallLedger（元数据/哈希，不落 payload）+ TelemetrySink（OTel 语义命名）。
+     */
+    public H2Server(int port, String expectedSchemaHash, javax.net.ssl.SSLContext sslContext,
+                    PolicySource policySource, CallLedger ledger, TelemetrySink telemetry) {
         this.port = port;
         this.expectedSchemaHash = expectedSchemaHash;
         this.sslContext = sslContext;
+        this.policySource = policySource;
+        this.ledger = ledger;
+        this.telemetry = telemetry;
     }
 
     @Override
@@ -79,6 +101,7 @@ public final class H2Server implements Server {
             params.setProtocols(new String[]{"TLSv1.3"});
             params.setApplicationProtocols(new String[]{"h2"}); // ALPN：协商 HTTP/2
             sslListener.setSSLParameters(params);
+            sslListener.setNeedClientAuth(true); // mTLS 默认开：principal 只从对端证书 SAN URI 提取
             listener = sslListener;
         } else {
             listener = new ServerSocket(port);
@@ -137,9 +160,12 @@ public final class H2Server implements Server {
     // ---- 单连接处理（所有连接状态均为局部变量） ----
 
     private void serve(Socket s) throws Exception {
+        String peerPrincipal = null;
         if (s instanceof javax.net.ssl.SSLSocket ssl) {
             ssl.startHandshake(); // TLS 握手 + ALPN h2 协商，之后才是 h2 帧
+            peerPrincipal = SpiffePrincipals.peerPrincipal(ssl.getSession());
         }
+        final String principal = peerPrincipal;
         InputStream in = new BufferedInputStream(s.getInputStream(), 1 << 16);
         OutputStream out = new BufferedOutputStream(s.getOutputStream(), 1 << 16);
         if (!java.util.Arrays.equals(readNBytes(in, PREFACE.length), PREFACE)) return;
@@ -179,7 +205,7 @@ public final class H2Server implements Server {
                     }
                     Map<String, String> headers = hpack.decode(payload, off, end - off);
                     if ((flags & 0x01) != 0) { // END_STREAM：无 body，立即处理
-                        handleRequest(writer, routes, streamId, headers, EMPTY);
+                        handleRequest(writer, routes, streamId, headers, EMPTY, principal);
                     } else {
                         pending.put(streamId, headers);
                     }
@@ -198,7 +224,7 @@ public final class H2Server implements Server {
                             body = acc.toByteArray();
                         }
                         Map<String, String> headers = pending.remove(streamId);
-                        handleRequest(writer, routes, streamId, headers == null ? Map.of() : headers, body);
+                        handleRequest(writer, routes, streamId, headers == null ? Map.of() : headers, body, principal);
                     } else {
                         bodies.computeIfAbsent(streamId, k -> new ByteArrayOutputStream(128)).write(payload, 0, len);
                     }
@@ -231,20 +257,86 @@ public final class H2Server implements Server {
 
     private record Route(Handler handler, boolean write) {}
 
-    private void handleRequest(Writer writer, Map<String, Route> routes, int streamId, Map<String, String> h, byte[] body) throws IOException {
+    private void handleRequest(Writer writer, Map<String, Route> routes, int streamId,
+                               Map<String, String> h, byte[] body, String principal) throws IOException {
         String path = h.getOrDefault(":path", "");
+        String method = path.startsWith("/") ? path.substring(1) : path;
         Route route = routes.get(path);
         if (route == null) {
-            String method = path.startsWith("/") ? path.substring(1) : path;
-            writer.error(streamId, DubboxException.unknownMethod(method));
+            long started = System.nanoTime();
+            DubboxException e = DubboxException.unknownMethod(method);
+            writer.error(streamId, e);
+            recordServer(null, method, principal, e.code(), e.grpcCode(), 1, body,
+                    System.nanoTime() - started, null);
             return;
         }
+        long started = System.nanoTime();
+        CallContext ctx = null;
+        String status = "OK";
+        int grpcCode = 0;
+        String policyId = null;
         try {
-            dev.dubbox.core.EnvelopeValidator.validate(h, path.substring(1), route.write(), expectedSchemaHash, System.currentTimeMillis());
-            byte[] respBody = route.handler().handle(CallContext.fromHeadersFast(h), body);
+            dev.dubbox.core.EnvelopeValidator.validate(h, method, route.write(), expectedSchemaHash, System.currentTimeMillis());
+            ctx = CallContext.fromWire(h, principal);
+            if (policySource != null) {
+                MethodPolicy mp = policySource.current().method(method);
+                if (mp != null && mp.deny()) {
+                    policyId = mp.policyId();
+                    throw DubboxException.policyDenied(mp.policyId(), mp.fixHint());
+                }
+            }
+            byte[] respBody = route.handler().handle(ctx, body);
             writer.response(streamId, Hpack.RESPONSE_HEADERS, respBody);
         } catch (DubboxException e) {
+            status = e.code();
+            grpcCode = e.grpcCode();
             writer.error(streamId, e);
+        } finally {
+            recordServer(ctx, method, principal, status, grpcCode, 1, body,
+                    System.nanoTime() - started, policyId);
+        }
+    }
+
+    private void recordServer(CallContext ctx, String method, String injectedPrincipal, String status,
+                              int grpcCode, int attempts, byte[] body, long durationNanos, String policyId) {
+        boolean needLedger = ledger != null && ledger != CallLedger.NOOP;
+        boolean needTelemetry = telemetry != null && telemetry != TelemetrySink.NOOP;
+        if (!needLedger && !needTelemetry) return;
+        try {
+            if (needTelemetry) {
+                Map<String, String> attrs = new HashMap<>();
+                attrs.put("rpc.method", method);
+                attrs.put("status", status);
+                attrs.put("rpc.grpc.status_code", Integer.toString(grpcCode));
+                telemetry.emit(TelemetrySink.SERVER_DURATION, "ms", durationNanos / 1_000_000.0, attrs);
+                if ("DUBBOX_POLICY_DENIED".equals(status)) {
+                    telemetry.emit(TelemetrySink.POLICY_DENIED, "1", 1, Map.of("rpc.method", method));
+                } else if ("DUBBOX_BUDGET_EXHAUSTED".equals(status)) {
+                    telemetry.emit(TelemetrySink.BUDGET_EXHAUSTED, "1", 1, Map.of("rpc.method", method));
+                }
+            }
+            if (needLedger) {
+                ledger.record(CallRecord.builder()
+                        .timestampMs(System.currentTimeMillis())
+                        .side("server")
+                        .method(method)
+                        .principal(ctx != null ? ctx.principal() : injectedPrincipal)
+                        .tenant(ctx == null ? null : ctx.tenant())
+                        .intent(ctx == null ? null : ctx.intent())
+                        .delegationHash(ctx == null || ctx.delegation() == null ? null : Hashes.sha256Hex(ctx.delegation()))
+                        .schemaHash(ctx == null ? null : ctx.schemaHash())
+                        .budgetId(CallRecord.budgetIdOf(ctx == null ? null : ctx.budgetToken()))
+                        .attempts(attempts)
+                        .status(status)
+                        .grpcCode(grpcCode)
+                        .latencyNanos(durationNanos)
+                        .requestBytes(body == null ? 0 : body.length)
+                        .requestSha256(body == null ? null : Hashes.sha256Hex(body))
+                        .policyId(policyId)
+                        .build());
+            }
+        } catch (RuntimeException ignored) {
+            // 遥测/审计失败不得影响请求
         }
     }
 

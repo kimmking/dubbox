@@ -48,6 +48,7 @@ REGISTRY = {
     "DUBBOX_POLICY_DENIED": ("permission_denied", 7, 403),
     "DUBBOX_BUDGET_EXHAUSTED": ("resource_exhausted", 8, 429),
     "DUBBOX_UNKNOWN_METHOD": ("not_found", 5, 404),
+    "DUBBOX_UNAVAILABLE": ("unavailable", 14, 503),
     "DUBBOX_INTERNAL": ("internal", 13, 500),
     "DUBBOX_SIMULATED": ("unknown", 2, 500),
 }

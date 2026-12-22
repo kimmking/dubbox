@@ -23,6 +23,7 @@
         "DUBBOX_POLICY_DENIED",
         "DUBBOX_BUDGET_EXHAUSTED",
         "DUBBOX_UNKNOWN_METHOD",
+        "DUBBOX_UNAVAILABLE",
         "DUBBOX_INTERNAL",
         "DUBBOX_SIMULATED"
       ]
@@ -101,6 +102,13 @@
       "if": { "properties": { "code": { "const": "DUBBOX_DEADLINE_EXPIRED" } } },
       "then": {
         "properties": { "grpc": { "const": "deadline_exceeded" }, "grpc_code": { "const": 4 } }
+      }
+    },
+    {
+      "if": { "properties": { "code": { "const": "DUBBOX_UNAVAILABLE" } } },
+      "then": {
+        "properties": { "grpc": { "const": "unavailable" }, "grpc_code": { "const": 14 } },
+        "properties": { "http_status": { "const": 503 } }
       }
     }
   ]

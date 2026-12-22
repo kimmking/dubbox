@@ -1,0 +1,237 @@
+package dev.dubbox.core.gov;
+
+import dev.dubbox.core.CallContext;
+import dev.dubbox.core.Client;
+import dev.dubbox.core.DubboxException;
+import dev.dubbox.core.Hashes;
+import dev.dubbox.core.Request;
+import dev.dubbox.core.Response;
+import dev.dubbox.core.TelemetrySink;
+import dev.dubbox.core.Transport;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.LongSupplier;
+
+/**
+ * 客户端治理执行点（白皮书 6.6 内核最小集）：
+ * Resolver → PolicyCache（deny）→ 3 选 1 Balancer → Transport → RetryBudget（全抖动退避）
+ * → Call Ledger / Telemetry。仅安全方法或带幂等键的写调用允许重试；预算/策略拒绝不重试。
+ */
+public final class GovernedClient implements Client {
+    private static final byte[] EMPTY = new byte[0];
+
+    private final Resolver resolver;
+    private final Balancer balancer;
+    private final PolicySource policySource;
+    private final RetryBudget retryBudget;
+    private final TransportFactory transportFactory;
+    private final CallLedger ledger;
+    private final TelemetrySink telemetry;
+    private final long backoffBaseMs;
+    private final long backoffCapMs;
+    private final LongSupplier clockMs;
+    private final Sleeper sleeper;
+    private final Map<String, Transport> transports = new ConcurrentHashMap<>();
+
+    private GovernedClient(Builder b) {
+        if (b.resolver == null) throw new IllegalArgumentException("resolver required");
+        if (b.transportFactory == null) throw new IllegalArgumentException("transportFactory required");
+        this.resolver = b.resolver;
+        this.balancer = b.balancer == null ? new RoundRobinBalancer() : b.balancer;
+        this.policySource = b.policySource;
+        this.retryBudget = b.retryBudget == null ? new RetryBudget(0.10) : b.retryBudget;
+        this.transportFactory = b.transportFactory;
+        this.ledger = b.ledger == null ? CallLedger.NOOP : b.ledger;
+        this.telemetry = b.telemetry == null ? TelemetrySink.NOOP : b.telemetry;
+        this.backoffBaseMs = Math.max(0, b.backoffBaseMs);
+        this.backoffCapMs = Math.max(this.backoffBaseMs, b.backoffCapMs);
+        this.clockMs = b.clockMs == null ? System::currentTimeMillis : b.clockMs;
+        this.sleeper = b.sleeper == null ? ms -> {
+            if (ms <= 0) return;
+            try {
+                Thread.sleep(ms);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new InterruptedException("call sleep interrupted");
+            }
+        } : b.sleeper;
+    }
+
+    public static Builder builder(Resolver resolver, TransportFactory transportFactory) {
+        return new Builder(resolver, transportFactory);
+    }
+
+    public Balancer balancer() { return balancer; }
+    public RetryBudget retryBudget() { return retryBudget; }
+
+    @Override
+    public byte[] call(String method, CallContext context, byte[] body) throws DubboxException {
+        long startNs = System.nanoTime();
+        String full = method.startsWith("/") ? method.substring(1) : method;
+        String service = full.contains("/") ? full.substring(0, full.indexOf('/')) : full;
+        byte[] requestBody = body == null ? EMPTY : body;
+        int attempts = 0;
+        int grpcCode = 0;
+        String endpointAddress = null;
+        String status = "OK";
+        String policyId = null;
+
+        try {
+            PolicySnapshot snap = policySource == null ? PolicySnapshot.defaults() : policySource.current();
+            if (policySource != null) retryBudget.setRatio(snap.retryBudgetRatio());
+            MethodPolicy mp = snap.method(full);
+            if (mp != null && mp.deny()) {
+                policyId = mp.policyId();
+                throw DubboxException.policyDenied(mp.policyId(), mp.fixHint());
+            }
+            EndpointSet set = resolver.resolve(service);
+            List<Endpoint> healthy = set == null ? List.of() : set.healthy();
+            if (healthy.isEmpty()) throw DubboxException.unavailable(full);
+
+            long deadlineMs = context.deadlineMs();
+            while (true) {
+                if (clockMs.getAsLong() >= deadlineMs) throw DubboxException.deadlineExpired(deadlineMs);
+                Endpoint endpoint = balancer.pick(healthy);
+                if (endpoint == null) throw DubboxException.unavailable(full);
+                endpointAddress = endpoint.address();
+                Transport transport = transports.computeIfAbsent(endpoint.address(), a -> transportFactory.create(endpoint));
+                attempts++;
+                retryBudget.recordCall();
+                balancer.onStart(endpoint);
+                long attemptStart = System.nanoTime();
+                try {
+                    Request request = new Request("/" + full, context.toHeaders(), requestBody);
+                    Response response = transport.send(request);
+                    balancer.onResult(endpoint, System.nanoTime() - attemptStart, null);
+                    return response.body();
+                } catch (DubboxException e) {
+                    balancer.onResult(endpoint, System.nanoTime() - attemptStart, e);
+                    boolean retrySafe = !context.write() || context.idempotencyKey() != null;
+                    boolean codeAllowed = snap.retryableCodes().contains(e.grpcCode());
+                    if (!e.retryable() || !retrySafe || !codeAllowed) throw e;
+                    long delayMs = backoffMs(attempts, e.retryAfterMs());
+                    if (clockMs.getAsLong() + delayMs >= deadlineMs) throw e;
+                    if (!retryBudget.tryRetry()) throw e;
+                    try {
+                        sleeper.sleep(delayMs);
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                        throw DubboxException.of("DUBBOX_INTERNAL", "cancelled", 1, 499, false, 0,
+                                "Call interrupted while waiting to retry.", Map.of("method", full));
+                    }
+                }
+            }
+        } catch (DubboxException e) {
+            status = e.code();
+            grpcCode = e.grpcCode();
+            if (policyId == null && "DUBBOX_POLICY_DENIED".equals(e.code())) {
+                policyId = e.details().get("policy_id");
+            }
+            throw e;
+        } finally {
+            long durationNanos = System.nanoTime() - startNs;
+            recordTelemetry(full, status, grpcCode, durationNanos);
+            recordLedger(context, full, status, grpcCode, attempts, endpointAddress,
+                    policyId, durationNanos, requestBody);
+        }
+    }
+
+    private long backoffMs(int attempt, long retryAfterMs) {
+        if (backoffBaseMs <= 0) return 0;
+        long exp = backoffBaseMs << Math.min(20, Math.max(0, attempt - 1));
+        long cap = Math.min(backoffCapMs, Math.max(exp, 0));
+        long bound = Math.max(cap, retryAfterMs);
+        if (bound <= 0) return 0;
+        return ThreadLocalRandom.current().nextLong(bound + 1); // 全抖动
+    }
+
+    private void recordTelemetry(String fullMethod, String status, int grpcCode, long durationNanos) {
+        if (telemetry == TelemetrySink.NOOP) return;
+        try {
+            Map<String, String> attrs = new LinkedHashMap<>();
+            attrs.put("rpc.method", fullMethod);
+            attrs.put("status", status);
+            attrs.put("rpc.grpc.status_code", Integer.toString(grpcCode));
+            telemetry.emit(TelemetrySink.CLIENT_DURATION, "ms", durationNanos / 1_000_000.0, attrs);
+            telemetry.emit(TelemetrySink.RETRY_BUDGET_REMAINING, "1", retryBudget.remaining(),
+                    Map.of("rpc.method", fullMethod));
+            if ("DUBBOX_POLICY_DENIED".equals(status)) {
+                telemetry.emit(TelemetrySink.POLICY_DENIED, "1", 1, Map.of("rpc.method", fullMethod));
+            } else if ("DUBBOX_BUDGET_EXHAUSTED".equals(status)) {
+                telemetry.emit(TelemetrySink.BUDGET_EXHAUSTED, "1", 1, Map.of("rpc.method", fullMethod));
+            }
+        } catch (RuntimeException ignored) {
+            // 遥测永不阻塞/破坏热路径
+        }
+    }
+
+    private void recordLedger(CallContext context, String fullMethod, String status, int grpcCode,
+                              int attempts, String endpointAddress, String policyId,
+                              long durationNanos, byte[] requestBody) {
+        if (ledger == CallLedger.NOOP) return;
+        try {
+            ledger.record(CallRecord.builder()
+                    .timestampMs(clockMs.getAsLong())
+                    .side("client")
+                    .method(fullMethod)
+                    .principal(context.principal())
+                    .tenant(context.tenant())
+                    .intent(context.intent())
+                    .delegationHash(context.delegation() == null ? null : Hashes.sha256Hex(context.delegation()))
+                    .schemaHash(context.schemaHash())
+                    .budgetId(CallRecord.budgetIdOf(context.budgetToken()))
+                    .attempts(attempts)
+                    .endpoint(endpointAddress)
+                    .status(status)
+                    .grpcCode(grpcCode)
+                    .latencyNanos(durationNanos)
+                    .requestBytes(requestBody.length)
+                    .requestSha256(Hashes.sha256Hex(requestBody))
+                    .policyId(policyId)
+                    .build());
+        } catch (RuntimeException ignored) {
+            // 审计失败不影响调用结果
+        }
+    }
+
+    @FunctionalInterface
+    public interface Sleeper {
+        void sleep(long millis) throws InterruptedException;
+    }
+
+    public static final class Builder {
+        private final Resolver resolver;
+        private final TransportFactory transportFactory;
+        private Balancer balancer;
+        private PolicySource policySource;
+        private RetryBudget retryBudget;
+        private CallLedger ledger;
+        private TelemetrySink telemetry;
+        private long backoffBaseMs = 10;
+        private long backoffCapMs = 200;
+        private LongSupplier clockMs;
+        private Sleeper sleeper;
+
+        private Builder(Resolver resolver, TransportFactory transportFactory) {
+            this.resolver = resolver;
+            this.transportFactory = transportFactory;
+        }
+
+        public Builder balancer(Balancer v) { this.balancer = v; return this; }
+        public Builder policySource(PolicySource v) { this.policySource = v; return this; }
+        public Builder retryBudget(RetryBudget v) { this.retryBudget = v; return this; }
+        public Builder ledger(CallLedger v) { this.ledger = v; return this; }
+        public Builder telemetry(TelemetrySink v) { this.telemetry = v; return this; }
+        public Builder backoff(long baseMs, long capMs) {
+            this.backoffBaseMs = baseMs;
+            this.backoffCapMs = capMs;
+            return this;
+        }
+        public Builder clock(LongSupplier v) { this.clockMs = v; return this; }
+        public Builder sleeper(Sleeper v) { this.sleeper = v; return this; }
+        public GovernedClient build() { return new GovernedClient(this); }
+    }
+}
