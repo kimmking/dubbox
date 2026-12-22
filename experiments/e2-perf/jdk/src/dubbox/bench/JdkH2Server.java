@@ -6,10 +6,13 @@ import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.lang.reflect.Method;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import javax.net.ssl.SSLContext;
@@ -18,11 +21,32 @@ import javax.net.ssl.SSLSocket;
 
 /**
  * 零第三方依赖的 HTTP/2（TLS + ALPN + mTLS）unary 服务端（仅 JDK API）：
- * 手写帧层 + HPACK 解码；每个连接一个虚拟线程；响应回显请求体。
+ * 手写帧层 + HPACK 解码；响应回显请求体。
+ *
+ * 优化开关（环境变量 DUBBOX_BENCH_OPT，逗号分隔；缺省 = E2 基线行为）：
+ *   nodelay     accept 后设置 TCP_NODELAY=true（Java Socket 默认 Nagle 开启）
+ *   batchflush  仅在读端无更多已到达数据（available()==0、即将阻塞）时 flush，
+ *               并发请求同时到达时把多个响应合并为一次 write（近似 Netty 批量 flush）
+ *   window      服务端 SETTINGS INITIAL_WINDOW_SIZE=1MiB：流级 WINDOW_UPDATE 消失，
+ *               连接级窗口增量攒到 ≥32KiB 再写（跟随批量 flush 时机）
+ *   vthread     每连接虚拟线程（Java 21+，反射获取；Java 17 自动回退平台线程池）
  */
 public final class JdkH2Server {
     static final boolean DEBUG = System.getenv("DUBBOX_BENCH_DEBUG") != null;
     private static final byte[] PREFACE = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".getBytes(StandardCharsets.US_ASCII);
+    private static final int CONN_WINDOW_STEP = 32 * 1024;
+
+    static final Set<String> OPT;
+    static final boolean OPT_NODELAY, OPT_BATCH, OPT_WINDOW, OPT_VTHREAD;
+
+    static {
+        String env = System.getenv("DUBBOX_BENCH_OPT");
+        OPT = (env == null || env.isBlank()) ? Set.of() : Set.of(env.trim().split("\\s*,\\s*"));
+        OPT_NODELAY = OPT.contains("nodelay");
+        OPT_BATCH = OPT.contains("batchflush");
+        OPT_WINDOW = OPT.contains("window");
+        OPT_VTHREAD = OPT.contains("vthread");
+    }
 
     public static void main(String[] args) throws Exception {
         int port = Integer.parseInt(args[0]);
@@ -33,10 +57,10 @@ public final class JdkH2Server {
         javax.net.ssl.SSLParameters params = server.getSSLParameters();
         params.setApplicationProtocols(new String[]{"h2"});
         server.setSSLParameters(params);
-        System.out.println("READY jdk-h2 port=" + port);
+        System.out.println("READY jdk-h2 port=" + port + " opt=" + String.join(",", OPT));
         System.out.flush();
 
-        ExecutorService pool = Executors.newCachedThreadPool(); // Java 17：平台线程（虚拟线程需 21+）
+        ExecutorService pool = pool();
         while (true) {
             Socket s = server.accept();
             if (DEBUG) System.err.println("t=" + System.nanoTime() / 1000000 + " ACCEPT");
@@ -53,7 +77,21 @@ public final class JdkH2Server {
         }
     }
 
+    /** vthread 开关：Java 21+ 用虚拟线程（反射获取，17 编译目标可见性兼容），否则平台线程池。 */
+    private static ExecutorService pool() {
+        if (OPT_VTHREAD) {
+            try {
+                Method m = Executors.class.getMethod("newVirtualThreadPerTaskExecutor");
+                return (ExecutorService) m.invoke(null);
+            } catch (ReflectiveOperationException e) {
+                System.err.println("vthread unavailable on this JVM, fallback to platform pool");
+            }
+        }
+        return Executors.newCachedThreadPool();
+    }
+
     private static void handle(SSLSocket sock) throws Exception {
+        if (OPT_NODELAY) sock.setTcpNoDelay(true);
         sock.startHandshake();
         if (DEBUG) System.err.println("t=" + System.nanoTime() / 1000000 + " HANDSHAKE_DONE");
         InputStream in = new BufferedInputStream(sock.getInputStream(), 1 << 16);
@@ -65,12 +103,17 @@ public final class JdkH2Server {
             if (preface[i] != PREFACE[i]) throw new IllegalStateException("bad preface");
         }
         if (DEBUG) System.err.println("t=" + System.nanoTime() / 1000000 + " PREFACE_READ");
-        // 服务端 SETTINGS（空）
-        out.write(new byte[]{0, 0, 0, 4, 0, 0, 0, 0, 0});
+        // 服务端 SETTINGS：window 开关时带 INITIAL_WINDOW_SIZE=1MiB，否则空
+        if (OPT_WINDOW) {
+            out.write(new byte[]{0, 0, 6, 4, 0, 0, 0, 0, 0, 0x00, 0x04, 0x00, 0x10, 0x00, 0x00});
+        } else {
+            out.write(new byte[]{0, 0, 0, 4, 0, 0, 0, 0, 0});
+        }
         out.flush();
 
         Hpack hpack = new Hpack();
         Map<Integer, ByteArrayOutputStream> bodies = new HashMap<>();
+        long connPending = 0; // 连接级窗口增量（window 开关时攒批）
         byte[] fh = new byte[9];
         while (true) {
             if (!readFully(in, fh, fh.length)) return;
@@ -133,8 +176,15 @@ public final class JdkH2Server {
                     }
                     ByteArrayOutputStream body = bodies.computeIfAbsent(streamId, k -> new ByteArrayOutputStream(256));
                     body.write(payload, off, end - off);
-                    // 及时补充流控窗口（连接级 + 流级），避免长连接压测耗尽 64 KiB 窗口
-                    if (len > 0) {
+                    if (OPT_WINDOW) {
+                        // 流级窗口已放大到 1MiB，无需流级 WINDOW_UPDATE；连接级增量攒批
+                        connPending += len;
+                        if (connPending >= CONN_WINDOW_STEP) {
+                            writeWindowUpdate(out, 0, (int) connPending);
+                            connPending = 0;
+                        }
+                    } else if (len > 0) {
+                        // 及时补充流控窗口（连接级 + 流级），避免长连接压测耗尽 64 KiB 窗口
                         writeWindowUpdate(out, 0, len);
                         writeWindowUpdate(out, streamId, len);
                     }
@@ -153,6 +203,9 @@ public final class JdkH2Server {
                 default:
                     break;
             }
+            if (OPT_BATCH && in.available() == 0) {
+                out.flush(); // 即将阻塞读：把攒下的响应帧/窗口更新一次性写出
+            }
         }
     }
 
@@ -161,7 +214,7 @@ public final class JdkH2Server {
         writeFrame(out, 1, 0x4, streamId, Hpack.RESPONSE_HEADERS);
         // DATA: 回显请求体，END_STREAM
         writeFrame(out, 0, 0x1, streamId, body);
-        out.flush();
+        if (!OPT_BATCH) out.flush(); // batch 模式由主循环统一 flush
     }
 
     private static void writeWindowUpdate(OutputStream out, int streamId, int inc) throws Exception {
@@ -188,4 +241,7 @@ public final class JdkH2Server {
         }
         return true;
     }
+
+    @SuppressWarnings("unused")
+    private static final Locale L = Locale.ROOT;
 }

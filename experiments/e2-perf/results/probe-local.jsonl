@@ -1,0 +1,10 @@
+{"round":0,"tcp_ms":7.414,"tls_ms":92.341,"hc_build_ms":20.283,"hc_first_ms":85.558,"hc_second_ms":1.743,"first_minus_tls_tcp_ms":-6.783}
+{"round":1,"tcp_ms":0.312,"tls_ms":7.553,"hc_build_ms":0.267,"hc_first_ms":21.676,"hc_second_ms":1.201,"first_minus_tls_tcp_ms":14.123}
+{"round":2,"tcp_ms":0.229,"tls_ms":5.592,"hc_build_ms":0.306,"hc_first_ms":16.350,"hc_second_ms":1.432,"first_minus_tls_tcp_ms":10.758}
+{"round":3,"tcp_ms":0.216,"tls_ms":6.316,"hc_build_ms":0.339,"hc_first_ms":14.256,"hc_second_ms":0.964,"first_minus_tls_tcp_ms":7.940}
+{"round":4,"tcp_ms":0.272,"tls_ms":4.836,"hc_build_ms":0.188,"hc_first_ms":16.353,"hc_second_ms":0.845,"first_minus_tls_tcp_ms":11.517}
+{"round":5,"tcp_ms":0.257,"tls_ms":5.139,"hc_build_ms":0.168,"hc_first_ms":11.168,"hc_second_ms":0.795,"first_minus_tls_tcp_ms":6.029}
+{"round":6,"tcp_ms":0.196,"tls_ms":4.335,"hc_build_ms":0.153,"hc_first_ms":11.023,"hc_second_ms":0.788,"first_minus_tls_tcp_ms":6.688}
+{"round":7,"tcp_ms":0.196,"tls_ms":4.861,"hc_build_ms":0.266,"hc_first_ms":9.090,"hc_second_ms":1.158,"first_minus_tls_tcp_ms":4.229}
+{"round":8,"tcp_ms":0.334,"tls_ms":4.793,"hc_build_ms":0.227,"hc_first_ms":9.552,"hc_second_ms":0.735,"first_minus_tls_tcp_ms":4.760}
+{"round":9,"tcp_ms":0.231,"tls_ms":4.291,"hc_build_ms":0.167,"hc_first_ms":8.026,"hc_second_ms":0.781,"first_minus_tls_tcp_ms":3.735}
