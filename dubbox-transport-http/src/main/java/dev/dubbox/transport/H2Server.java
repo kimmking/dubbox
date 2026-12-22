@@ -2,8 +2,8 @@ package dev.dubbox.transport;
 
 import dev.dubbox.core.CallContext;
 import dev.dubbox.core.DubboxException;
-import dev.dubbox.core.Request;
 import dev.dubbox.core.Handler;
+import dev.dubbox.core.Request;
 import dev.dubbox.core.Response;
 import dev.dubbox.core.Server;
 import java.io.BufferedInputStream;
@@ -19,9 +19,8 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 /**
  * 零第三方依赖的 HTTP/2 unary 服务端（仅 JDK）：手写帧层 + HPACK 解码，
@@ -29,16 +28,22 @@ import java.util.concurrent.Executors;
  * 内核默认值：{@code TCP_NODELAY=true}（E2 冷启动根因：Nagle × 延迟 ACK）。
  * 错误以 trailers-only 承载：响应头带 {@code grpc-status}/{@code grpc-message} 与
  * {@code dubbox-error-*} 摘要（spec §4.4）。
+ *
+ * <p>P0.2 修正（2026-12-22）：连接状态全部改为 {@link #serve} 局部变量
+ * （原 {@code pendingHeaders}/{@code connPending} 是跨连接共享实例字段，多连接下互相污染）；
+ * 响应 HEADERS+DATA 两帧合并为一次 write；请求体流表在 END_STREAM 时移除（原实现整场压测不清理）；
+ * 补 SETTINGS ACK / PING ACK / RST_STREAM / GOAWAY 处理。
  */
 public final class H2Server implements Server {
     private static final byte[] PREFACE = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".getBytes(StandardCharsets.US_ASCII);
     private static final byte[] SETTINGS = buildSettings();
+    private static final byte[] EMPTY = new byte[0];
 
     private final int port;
     private final String expectedSchemaHash;
     private final javax.net.ssl.SSLContext sslContext; // null = 明文 prior-knowledge
     private final Map<String, Handler> handlers = new ConcurrentHashMap<>();
-    private final java.util.Set<String> writeMethods = ConcurrentHashMap.newKeySet();
+    private final Set<String> writeMethods = ConcurrentHashMap.newKeySet();
     private volatile boolean running;
     private ServerSocket listener;
 
@@ -113,7 +118,11 @@ public final class H2Server implements Server {
                 // Java 17：回退平台线程
             }
         }
-        Executors.newSingleThreadExecutor().submit(task);
+        java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+            Thread t = new Thread(r, "dubbox-h2-conn");
+            t.setDaemon(true);
+            return t;
+        }).submit(task);
     }
 
     private static boolean isVirtualThreadSupported() {
@@ -125,7 +134,7 @@ public final class H2Server implements Server {
         }
     }
 
-    // ---- 单连接处理 ----
+    // ---- 单连接处理（所有连接状态均为局部变量） ----
 
     private void serve(Socket s) throws Exception {
         if (s instanceof javax.net.ssl.SSLSocket ssl) {
@@ -134,84 +143,169 @@ public final class H2Server implements Server {
         InputStream in = new BufferedInputStream(s.getInputStream(), 1 << 16);
         OutputStream out = new BufferedOutputStream(s.getOutputStream(), 1 << 16);
         if (!java.util.Arrays.equals(readNBytes(in, PREFACE.length), PREFACE)) return;
-        writeFrame(out, 0x04, 0x00, 0, SETTINGS); // 服务端 SETTINGS
+        Writer writer = new Writer(out);
+        writer.frame(0x04, 0x00, 0, SETTINGS, 0, SETTINGS.length); // 服务端 SETTINGS
         out.flush();
 
         Hpack hpack = new Hpack(); // 每连接一个：动态表跨 stream 复用（E2 实证：per-stream 新建是 p99 尾延迟主因）
-        Map<Integer, ByteArrayOutputStream> bodies = new HashMap<>();
+        Map<Integer, ByteArrayOutputStream> bodies = new HashMap<>(8);
+        Map<Integer, Map<String, String>> pending = new HashMap<>(8);
+        // 每连接的路由表：路径字符串（HPACK 解码产物）直接查，免去 substring("/") 与 CHM 查找
+        Map<String, Route> routes = new HashMap<>(handlers.size() * 2);
+        for (Map.Entry<String, Handler> e : handlers.entrySet()) {
+            routes.put("/" + e.getKey(), new Route(e.getValue(), writeMethods.contains(e.getKey())));
+        }
         byte[] fh = new byte[9]; // 复用帧头缓冲，避免每帧分配
+        byte[] payload = new byte[1 << 16]; // 复用帧负载缓冲（客户端默认最大帧 16 KiB）
+        int connPending = 0; // 连接级窗口攒批计数
         while (true) {
             if (!readFully(in, fh, fh.length)) return;
             int len = ((fh[0] & 0xFF) << 16) | ((fh[1] & 0xFF) << 8) | (fh[2] & 0xFF);
             int type = fh[3] & 0xFF;
             int flags = fh[4] & 0xFF;
-            int streamId = ((fh[5] & 0xFF) << 24) | ((fh[6] & 0xFF) << 16)
+            int streamId = ((fh[5] & 0x7F) << 24) | ((fh[6] & 0xFF) << 16)
                     | ((fh[7] & 0xFF) << 8) | (fh[8] & 0xFF);
-            byte[] payload = new byte[len];
+            if (len > payload.length) payload = new byte[Math.max(len, payload.length * 2)];
             if (len > 0 && !readFully(in, payload, len)) return;
 
             switch (type) {
-                case 0x01 -> { // HEADERS：先存头，END_STREAM 时（空 body）立即处理
+                case 0x01 -> { // HEADERS
                     int off = (flags & 0x20) != 0 ? 5 : 0; // PRIORITY 字段
-                    Map<String, String> headers = hpack.decode(payload, off, payload.length - off);
-                    pendingHeaders.put(streamId, headers);
-                    if ((flags & 0x01) != 0) { // END_STREAM
-                        handleRequest(out, streamId, headers, new byte[0]);
+                    int end = len;
+                    if ((flags & 0x08) != 0) { // PADDED
+                        int pad = payload[end - 1] & 0xFF;
+                        off++;
+                        end -= pad;
+                    }
+                    Map<String, String> headers = hpack.decode(payload, off, end - off);
+                    if ((flags & 0x01) != 0) { // END_STREAM：无 body，立即处理
+                        handleRequest(writer, routes, streamId, headers, EMPTY);
+                    } else {
+                        pending.put(streamId, headers);
                     }
                 }
                 case 0x09 -> { // CONTINUATION：P0 unary 不处理（客户端应发 END_HEADERS）
                     return;
                 }
-                case 0x00 -> { // DATA：攒 body，END_STREAM 时用已存的头处理
-                    ByteArrayOutputStream body = bodies.computeIfAbsent(streamId, k -> new ByteArrayOutputStream());
-                    body.write(payload, 0, payload.length);
-                    if ((flags & 0x01) != 0) {
-                        Map<String, String> headers = pendingHeaders.remove(streamId);
-                        handleRequest(out, streamId, headers == null ? Map.of() : headers, body.toByteArray());
+                case 0x00 -> { // DATA
+                    if ((flags & 0x01) != 0) { // END_STREAM：单帧 body 直接拷贝一次，不建 ByteArrayOutputStream
+                        ByteArrayOutputStream acc = bodies.remove(streamId);
+                        byte[] body;
+                        if (acc == null) {
+                            body = java.util.Arrays.copyOf(payload, len);
+                        } else {
+                            acc.write(payload, 0, len);
+                            body = acc.toByteArray();
+                        }
+                        Map<String, String> headers = pending.remove(streamId);
+                        handleRequest(writer, routes, streamId, headers == null ? Map.of() : headers, body);
+                    } else {
+                        bodies.computeIfAbsent(streamId, k -> new ByteArrayOutputStream(128)).write(payload, 0, len);
                     }
                 }
-                case 0x04 -> { // SETTINGS：忽略
+                case 0x04 -> { // SETTINGS：非 ACK 时回 ACK
+                    if ((flags & 0x01) == 0) writer.frame(0x04, 0x01, 0, EMPTY, 0, 0);
                 }
-                case 0x08 -> { // WINDOW_UPDATE：忽略（P0 不做流控）
+                case 0x06 -> { // PING：非 ACK 时原样回 ACK
+                    if ((flags & 0x01) == 0 && len == 8) writer.frame(0x06, 0x01, 0, payload, 0, len);
+                }
+                case 0x08 -> { // WINDOW_UPDATE：忽略（P0 不做发送流控） */
+                }
+                case 0x03 -> { // RST_STREAM
+                    bodies.remove(streamId);
+                    pending.remove(streamId);
+                }
+                case 0x07 -> { // GOAWAY
+                    return;
                 }
                 default -> { }
             }
             connPending += len + 9; // 帧头 9 + payload：攒批补连接级窗口
             if (connPending >= 65535) {
-                writeFrame(out, 0x08, 0x00, 0, new byte[] {0, 0, (byte) 0xFF, (byte) 0xFF});
+                writer.windowUpdate(0, connPending);
                 connPending = 0;
             }
             if (in.available() == 0) out.flush(); // 仅当输入缓冲已空（即将阻塞读）时 flush，避免每帧多余 flush
         }
     }
 
-    private final Map<Integer, Map<String, String>> pendingHeaders = new ConcurrentHashMap<>();
-    private int connPending; // 连接级窗口攒批计数（每连接一个）
+    private record Route(Handler handler, boolean write) {}
 
-    private void handleRequest(OutputStream out, int streamId, Map<String, String> h, byte[] body) throws IOException {
-        pendingHeaders.remove(streamId);
+    private void handleRequest(Writer writer, Map<String, Route> routes, int streamId, Map<String, String> h, byte[] body) throws IOException {
         String path = h.getOrDefault(":path", "");
-        String method = path.startsWith("/") ? path.substring(1) : path;
-        Handler handler = handlers.get(method);
-        if (handler == null) {
-            writeError(out, streamId, DubboxException.unknownMethod(method));
+        Route route = routes.get(path);
+        if (route == null) {
+            String method = path.startsWith("/") ? path.substring(1) : path;
+            writer.error(streamId, DubboxException.unknownMethod(method));
             return;
         }
         try {
-            dev.dubbox.core.EnvelopeValidator.validate(h, method, writeMethods.contains(method), expectedSchemaHash, System.currentTimeMillis());
-            byte[] respBody = handler.handle(CallContext.fromHeadersFast(h), body);
-            writeFrame(out, 0x01, 0x04, streamId, Hpack.RESPONSE_HEADERS); // HEADERS END_HEADERS
-            writeFrame(out, 0x00, 0x01, streamId, respBody); // DATA END_STREAM
+            dev.dubbox.core.EnvelopeValidator.validate(h, path.substring(1), route.write(), expectedSchemaHash, System.currentTimeMillis());
+            byte[] respBody = route.handler().handle(CallContext.fromHeadersFast(h), body);
+            writer.response(streamId, Hpack.RESPONSE_HEADERS, respBody);
         } catch (DubboxException e) {
-            writeError(out, streamId, e);
+            writer.error(streamId, e);
         }
-        // 连接级 WINDOW_UPDATE 由帧循环攒批统一补（见 handleConnection）
     }
 
-    private static void writeError(OutputStream out, int streamId, DubboxException e) throws IOException {
-        // trailers-only：HEADERS 携带 grpc-status/grpc-message + dubbox-error-* 摘要，END_STREAM
-        byte[] block = buildErrorHeaders(e);
-        writeFrame(out, 0x01, 0x04 | 0x01, streamId, block); // HEADERS END_HEADERS + END_STREAM
+    /** 连接级写缓冲：把一帧或 HEADERS+DATA 两帧拼进同一缓冲区后一次 write（减少同步 write 调用与 TLS 记录切分）。 */
+    private static final class Writer {
+        private final OutputStream out;
+        private byte[] buf = new byte[1024];
+
+        Writer(OutputStream out) { this.out = out; }
+
+        private void ensure(int n) {
+            if (buf.length < n) buf = new byte[Math.max(n, buf.length * 2)];
+        }
+
+        private int header(int p, int type, int flags, int streamId, int len) {
+            buf[p] = (byte) (len >>> 16);
+            buf[p + 1] = (byte) (len >>> 8);
+            buf[p + 2] = (byte) len;
+            buf[p + 3] = (byte) type;
+            buf[p + 4] = (byte) flags;
+            buf[p + 5] = (byte) ((streamId >>> 24) & 0x7F);
+            buf[p + 6] = (byte) (streamId >>> 16);
+            buf[p + 7] = (byte) (streamId >>> 8);
+            buf[p + 8] = (byte) streamId;
+            return p + 9;
+        }
+
+        void frame(int type, int flags, int streamId, byte[] payload, int off, int len) throws IOException {
+            ensure(9 + len);
+            int p = header(0, type, flags, streamId, len);
+            if (len > 0) System.arraycopy(payload, off, buf, p, len);
+            out.write(buf, 0, p + len);
+        }
+
+        /** HEADERS(END_HEADERS) + DATA(END_STREAM) 合并为一次 write。 */
+        void response(int streamId, byte[] headers, byte[] body) throws IOException {
+            int hl = headers.length, bl = body.length;
+            ensure(18 + hl + bl);
+            int p = header(0, 0x01, 0x04, streamId, hl);
+            System.arraycopy(headers, 0, buf, p, hl);
+            p += hl;
+            p = header(p, 0x00, 0x01, streamId, bl);
+            System.arraycopy(body, 0, buf, p, bl);
+            out.write(buf, 0, p + bl);
+        }
+
+        void error(int streamId, DubboxException e) throws IOException {
+            byte[] block = buildErrorHeaders(e);
+            // trailers-only：HEADERS 携带 grpc-status/grpc-message + dubbox-error-* 摘要，END_STREAM
+            frame(0x01, 0x04 | 0x01, streamId, block, 0, block.length);
+        }
+
+        void windowUpdate(int streamId, int inc) throws IOException {
+            ensure(13);
+            int p = header(0, 0x08, 0x00, streamId, 4);
+            buf[p] = (byte) (inc >>> 24);
+            buf[p + 1] = (byte) (inc >>> 16);
+            buf[p + 2] = (byte) (inc >>> 8);
+            buf[p + 3] = (byte) inc;
+            out.write(buf, 0, p + 4);
+        }
     }
 
     private static byte[] buildErrorHeaders(DubboxException e) {
@@ -245,18 +339,11 @@ public final class H2Server implements Server {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         out.write(0x00);
         out.write(0x04); // SETTINGS_INITIAL_WINDOW_SIZE
-        writeInt(out, 0x00100000);
+        out.write(0x00);
+        out.write(0x10);
+        out.write(0x00);
+        out.write(0x00);
         return out.toByteArray();
-    }
-
-    private static void writeFrame(OutputStream out, int type, int flags, int streamId, byte[] payload) throws IOException {
-        byte[] hdr = {
-                (byte) ((payload.length >>> 16) & 0xFF), (byte) ((payload.length >>> 8) & 0xFF),
-                (byte) (payload.length & 0xFF), (byte) type, (byte) flags,
-                (byte) ((streamId >>> 24) & 0xFF), (byte) ((streamId >>> 16) & 0xFF),
-                (byte) ((streamId >>> 8) & 0xFF), (byte) (streamId & 0xFF)};
-        out.write(hdr);
-        out.write(payload, 0, payload.length);
     }
 
     private static boolean readFully(InputStream in, byte[] b, int len) throws IOException {
@@ -273,17 +360,6 @@ public final class H2Server implements Server {
         byte[] buf = new byte[n];
         if (!readFully(in, buf, n)) throw new EOFException();
         return buf;
-    }
-
-    private static void writeInt(ByteArrayOutputStream out, int v) {
-        out.write((v >>> 24) & 0xFF);
-        out.write((v >>> 16) & 0xFF);
-        out.write((v >>> 8) & 0xFF);
-        out.write(v & 0xFF);
-    }
-
-    private static int readInt(byte[] b, int off) {
-        return ((b[off] & 0xFF) << 24) | ((b[off + 1] & 0xFF) << 16) | ((b[off + 2] & 0xFF) << 8) | (b[off + 3] & 0xFF);
     }
 
     @Override

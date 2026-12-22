@@ -1,0 +1,54 @@
+## round 1
+java21 default(pool=4):
+{"startup_ms":3}
+{"scenario":"sequential","n":20000,"mean_us":48.1,"p50_us":34.7,"p99_us":135.9,"rps":20807}
+{"scenario":"concurrent8","n":24000,"mean_us":119.5,"p50_us":97.7,"p99_us":282.1,"rps":8369}
+java21 pool=1:
+{"scenario":"sequential","n":20000,"mean_us":50.1,"p50_us":40.2,"p99_us":141.7,"rps":19965}
+{"scenario":"concurrent8","n":24000,"mean_us":119.2,"p50_us":102.5,"p99_us":352.4,"rps":8389}
+java21 pool=8:
+{"scenario":"sequential","n":20000,"mean_us":47.2,"p50_us":39.7,"p99_us":133.6,"rps":21185}
+{"scenario":"concurrent8","n":24000,"mean_us":103.3,"p50_us":86.6,"p99_us":232.6,"rps":9676}
+java17 default(pool=4):
+{"scenario":"sequential","n":20000,"mean_us":42.3,"p50_us":30.9,"p99_us":138.3,"rps":23644}
+{"scenario":"concurrent8","n":24000,"mean_us":112.0,"p50_us":95.7,"p99_us":248.2,"rps":8932}
+## round 2
+java21 default(pool=4):
+{"startup_ms":2}
+{"scenario":"sequential","n":20000,"mean_us":48.4,"p50_us":40.6,"p99_us":141.2,"rps":20641}
+{"scenario":"concurrent8","n":24000,"mean_us":106.5,"p50_us":88.4,"p99_us":254.7,"rps":9387}
+java21 pool=1:
+{"scenario":"sequential","n":20000,"mean_us":46.0,"p50_us":30.8,"p99_us":146.1,"rps":21758}
+{"scenario":"concurrent8","n":24000,"mean_us":124.4,"p50_us":101.1,"p99_us":342.8,"rps":8039}
+java21 pool=8:
+{"scenario":"sequential","n":20000,"mean_us":47.7,"p50_us":34.7,"p99_us":135.7,"rps":20962}
+{"scenario":"concurrent8","n":24000,"mean_us":106.4,"p50_us":86.5,"p99_us":240.4,"rps":9398}
+java17 default(pool=4):
+{"scenario":"sequential","n":20000,"mean_us":44.6,"p50_us":29.5,"p99_us":130.0,"rps":22411}
+{"scenario":"concurrent8","n":24000,"mean_us":106.7,"p50_us":88.9,"p99_us":238.2,"rps":9375}
+## round 3
+java21 default(pool=4):
+{"startup_ms":2}
+{"scenario":"sequential","n":20000,"mean_us":49.2,"p50_us":34.4,"p99_us":148.6,"rps":20320}
+{"scenario":"concurrent8","n":24000,"mean_us":116.3,"p50_us":95.1,"p99_us":295.6,"rps":8601}
+java21 pool=1:
+{"scenario":"sequential","n":20000,"mean_us":50.3,"p50_us":32.7,"p99_us":152.4,"rps":19862}
+{"scenario":"concurrent8","n":24000,"mean_us":126.6,"p50_us":105.4,"p99_us":348.2,"rps":7896}
+java21 pool=8:
+{"scenario":"sequential","n":20000,"mean_us":49.5,"p50_us":36.3,"p99_us":140.2,"rps":20201}
+{"scenario":"concurrent8","n":24000,"mean_us":101.7,"p50_us":84.2,"p99_us":222.0,"rps":9836}
+java17 default(pool=4):
+{"scenario":"sequential","n":20000,"mean_us":44.4,"p50_us":28.3,"p99_us":139.2,"rps":22511}
+{"scenario":"concurrent8","n":24000,"mean_us":101.8,"p50_us":84.3,"p99_us":225.9,"rps":9827}
+## grpc-java 21 control p02ctl-grpc21-grpc-java.jsonl
+{"impl":"grpc-java","scenario":"cold_first_call","n":20,"errors":0,"median_ms":5.79,"p90_ms":9.40,"mean_ms":5.93}
+{"impl":"grpc-java","scenario":"sequential","n":20000,"errors":0,"rps":18202,"mean_us":54.8,"p50_us":40.7,"p90_us":96.0,"p99_us":206.0,"p999_us":735.5,"max_us":2233.5}
+{"impl":"grpc-java","scenario":"concurrent8","n":24000,"errors":0,"rps":73533,"mean_us":107.8,"p50_us":82.2,"p90_us":173.8,"p99_us":293.6,"p999_us":1342.0,"max_us":1800.5}
+## grpc-java 21 control (3 rounds, stdout captured; RUN_TAG reused so only final jsonl kept above)
+# round1: sequential p50=38.1 p99=192.4 | concurrent8 p50=81.5 p99=293.9 rps=73904 mean=106.9
+# round2: sequential p50=35.8 p99=192.8 | concurrent8 p50=77.0 p99=260.5 rps=78381 mean=100.6
+# round3: sequential p50=40.7 p99=206.0 | concurrent8 p50=82.2 p99=293.6 rps=73533 mean=107.8
+## protocol
+# KernelBench: java -Xms1g -Xmx1g -XX:+UseG1GC -cp core:codec:transport dev.dubbox.transport.KernelBench <port> <cert> <key> <ca>
+# grpc control: experiments/e2-perf/bench.sh PHASES=grpc JAVA_HOME=java-21 RUN_TAG=p02ctl OPT_TAG=grpc21
+# P0.1 baseline (same session, before P0.2): sequential p99 132.4/130.4/133.6; concurrent8 p99 337.6/384.1/403.9

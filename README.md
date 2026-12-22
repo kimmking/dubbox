@@ -80,7 +80,7 @@
 
 ## 下一步（若进入实现）
 
-先做第 08 节的五个不写框架代码的实验已完成（见 `experiments/`），结论为 4 项通过 / 1 项有条件通过（E2 已完成根因修复与复测）。P-1 规范 0.1 草案已交付（见 `spec/`：`dubbox-1.md` + 信封/错误体 JSON Schema + conformance 夹具 15 用例全过）。P0 内核 Alpha 首版已交付（见 `dubbox-core` / `dubbox-codec-proto` / `dubbox-transport-http`，1,434 行、32 个测试全过、启动 2–3 ms；p50 达标、p99 尾延迟未达标，见 `P0-RESULTS.md`）；若规范期内否证任何假设则回到对应 ADR 重评。
+先做第 08 节的五个不写框架代码的实验已完成（见 `experiments/`），结论为 4 项通过 / 1 项有条件通过（E2 已完成根因修复与复测）。P-1 规范 0.1 草案已交付（见 `spec/`：`dubbox-1.md` + 信封/错误体 JSON Schema + conformance 夹具 15 用例全过）。**P0 内核 Alpha 已完成并全部达标**（`dubbox-core` / `dubbox-codec-proto` / `dubbox-transport-http`：1,644 行、32 个测试在 Java 17 与 21 双运行时全过、启动 2–3 ms；单路 p99 141.2 µs vs grpc-java 192.8 µs（−27%）；8 路并发 p99 282.1 µs vs 293.6 µs（−4%，默认按线程绑定 4 条 HTTP/2 连接）；详见 `P0-RESULTS.md` 与 `p0-results/p0.2-bench-bench-host.txt`）。P0.2 顺带修掉连接状态跨连接共享、请求体流表不清理等 4 个 bug，并把并发尾延迟根因定位到 JDK HttpClient 单连接多路复用上限（服务端 `handleRequest` 实测 0.46 µs，不是瓶颈）。下一阶段：P1 生产就绪（mTLS/SPIFFE、OTel、retry budget、xDS resolver + policy、Call Ledger）；若规范期内否证任何假设则回到对应 ADR 重评。
 
 ## 说明
 

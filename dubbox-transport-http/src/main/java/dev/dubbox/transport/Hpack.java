@@ -48,11 +48,15 @@ final class Hpack {
         return out;
     }
 
-    // ---- Huffman trie ----
+    // ---- Huffman trie + 12-bit 快查表（单符号码长 ≤ 12 的字符一步出符号） ----
     private static final int[] LEFT = new int[6000];
     private static final int[] RIGHT = new int[6000];
     private static final int[] SYM = new int[6000];
     private static int nodes = 1;
+    private static final int FAST_BITS = 12;
+    private static final int FAST_MASK = (1 << FAST_BITS) - 1;
+    private static final int[] FAST_SYM = new int[1 << FAST_BITS];
+    private static final int[] FAST_LEN = new int[1 << FAST_BITS];
 
     static {
         java.util.Arrays.fill(SYM, -1);
@@ -71,29 +75,80 @@ final class Hpack {
             }
             SYM[node] = s;
         }
-    }
-
-    private static String huffman(byte[] b, int off, int len) {
-        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream(len * 2);
-        int node = 0;
-        int bitsSinceSym = 0;
-        for (int i = off; i < off + len; i++) {
-            int x = b[i] & 0xFF;
-            for (int bit = 7; bit >= 0; bit--) {
-                node = ((x >>> bit) & 1) == 0 ? LEFT[node] : RIGHT[node];
-                if (node == 0) throw new IllegalArgumentException("invalid huffman code");
-                bitsSinceSym++;
-                int s = SYM[node];
-                if (s >= 0) {
-                    if (s == 256) throw new IllegalArgumentException("EOS in huffman string");
-                    out.write(s);
-                    node = 0;
-                    bitsSinceSym = 0;
-                }
+        // 快查表：长度 ≤ 12 的码把 [code << (12-len), +2^(12-len)) 全部填成该符号
+        java.util.Arrays.fill(FAST_SYM, -1);
+        for (int s = 0; s < 257; s++) {
+            int len = Huffman.LENS[s];
+            if (len > FAST_BITS) continue;
+            int base = Huffman.CODES[s] << (FAST_BITS - len);
+            int span = 1 << (FAST_BITS - len);
+            for (int k = 0; k < span; k++) {
+                FAST_SYM[base | k] = s;
+                FAST_LEN[base | k] = len;
             }
         }
-        if (bitsSinceSym > 7) throw new IllegalArgumentException("invalid huffman padding");
-        return out.toString(java.nio.charset.StandardCharsets.ISO_8859_1);
+    }
+
+    // 解码输出缓冲（每个 Hpack 仅在其连接线程内使用，可复用）：避免 ByteArrayOutputStream 逐字节同步写。
+    private byte[] outBuf = new byte[512];
+
+    private String huffman(byte[] b, int off, int len) {
+        byte[] out = outBuf;
+        int n = 0;
+        long bitbuf = 0;
+        int bits = 0;
+        int end = off + len;
+        for (int i = off; i < end; i++) {
+            bitbuf = (bitbuf << 8) | (b[i] & 0xFF);
+            bits += 8;
+            while (bits >= FAST_BITS) {
+                int idx = (int) ((bitbuf >>> (bits - FAST_BITS)) & FAST_MASK);
+                int s = FAST_SYM[idx];
+                if (s >= 0) {
+                    if (s == 256) throw new IllegalArgumentException("EOS in huffman string");
+                    if (n == out.length) { outBuf = out = java.util.Arrays.copyOf(out, out.length * 2); }
+                    out[n++] = (byte) s;
+                    bits -= FAST_LEN[idx];
+                } else {
+                    // 码长 > 12 的少数字符：逐位走树
+                    int node = 0;
+                    while (true) {
+                        if (bits == 0) throw new IllegalArgumentException("invalid huffman code");
+                        int bit = (int) ((bitbuf >>> (--bits)) & 1);
+                        node = bit == 0 ? LEFT[node] : RIGHT[node];
+                        if (node == 0) throw new IllegalArgumentException("invalid huffman code");
+                        int sym = SYM[node];
+                        if (sym >= 0) {
+                            if (sym == 256) throw new IllegalArgumentException("EOS in huffman string");
+                            if (n == out.length) { outBuf = out = java.util.Arrays.copyOf(out, out.length * 2); }
+                            out[n++] = (byte) sym;
+                            break;
+                        }
+                    }
+                }
+                bitbuf &= (1L << bits) - 1;
+            }
+        }
+        // 尾部剩余位：可能是若干短码 + ≤7 位全 1 填充
+        while (bits > 0) {
+            if (bits <= 7 && (bitbuf & ((1L << bits) - 1)) == ((1L << bits) - 1)) break; // padding 前缀
+            int node = 0;
+            while (true) {
+                if (bits == 0) throw new IllegalArgumentException("invalid huffman code");
+                int bit = (int) ((bitbuf >>> (--bits)) & 1);
+                node = bit == 0 ? LEFT[node] : RIGHT[node];
+                if (node == 0) throw new IllegalArgumentException("invalid huffman code");
+                int sym = SYM[node];
+                if (sym >= 0) {
+                    if (sym == 256) throw new IllegalArgumentException("EOS in huffman string");
+                    if (n == out.length) { outBuf = out = java.util.Arrays.copyOf(out, out.length * 2); }
+                    out[n++] = (byte) sym;
+                    break;
+                }
+            }
+            bitbuf &= (1L << bits) - 1;
+        }
+        return new String(out, 0, n, java.nio.charset.StandardCharsets.ISO_8859_1);
     }
 
     // ---- dynamic table ----
@@ -137,30 +192,36 @@ final class Hpack {
         throw new IllegalArgumentException("index out of range");
     }
 
+    // 解码游标（每个 Hpack 仅在其连接线程内使用）：避免为每次 readInt/readString 分配 int[] 游标。
+    private byte[] block;
+    private int pos;
+    private int end;
+
     /** 解码一个完整的 header block，返回 name → value（重复头以 ", " 连接）。 */
     Map<String, String> decode(byte[] block, int off, int len) {
-        Map<String, String> out = new HashMap<>(32);
-        int[] pos = {off};
-        int end = off + len;
-        while (pos[0] < end) {
-            int b = block[pos[0]++] & 0xFF;
+        Map<String, String> out = new HashMap<>(16);
+        this.block = block;
+        this.pos = off;
+        this.end = off + len;
+        while (pos < end) {
+            int b = block[pos++] & 0xFF;
             if ((b & 0x80) != 0) {
-                int idx = readInt(block, pos, b & 0x7F, 7);
+                int idx = readInt(b & 0x7F, 7);
                 String[] e = lookup(idx);
                 put(out, e[0], e[1]);
             } else if ((b & 0xC0) == 0x40) {
-                int nameIdx = readInt(block, pos, b & 0x3F, 6);
-                String name = nameIdx == 0 ? readString(block, pos) : lookup(nameIdx)[0];
-                String value = readString(block, pos);
+                int nameIdx = readInt(b & 0x3F, 6);
+                String name = nameIdx == 0 ? readString() : lookup(nameIdx)[0];
+                String value = readString();
                 add(name, value);
                 put(out, name, value);
             } else if ((b & 0xE0) == 0x20) {
-                int newMax = readInt(block, pos, b & 0x1F, 5);
+                int newMax = readInt(b & 0x1F, 5);
                 setMaxSize(newMax);
             } else {
-                int nameIdx = readInt(block, pos, b & 0x0F, 4);
-                String name = nameIdx == 0 ? readString(block, pos) : lookup(nameIdx)[0];
-                String value = readString(block, pos);
+                int nameIdx = readInt(b & 0x0F, 4);
+                String name = nameIdx == 0 ? readString() : lookup(nameIdx)[0];
+                String value = readString();
                 put(out, name, value);
             }
         }
@@ -168,28 +229,32 @@ final class Hpack {
     }
 
     private static void put(Map<String, String> m, String k, String v) {
-        m.merge(k, v, (a, b) -> a + (a.isEmpty() ? "" : ", ") + b);
+        String prev = m.get(k);
+        if (prev == null) m.put(k, v);
+        else m.put(k, prev + (prev.isEmpty() ? "" : ", ") + v);
     }
 
-    private static int readInt(byte[] block, int[] pos, int first, int prefixBits) {
+    private int readInt(int first, int prefixBits) {
+        byte[] block = this.block;
         int mask = (1 << prefixBits) - 1;
         int val = first & mask;
         if (val < mask) return val;
         int shift = 0;
         while (true) {
-            int b = block[pos[0]++] & 0xFF;
+            int b = block[pos++] & 0xFF;
             val += (b & 0x7F) << shift;
             if ((b & 0x80) == 0) return val;
             shift += 7;
         }
     }
 
-    private static String readString(byte[] block, int[] pos) {
-        int b = block[pos[0]++] & 0xFF;
+    private String readString() {
+        byte[] block = this.block;
+        int b = block[pos++] & 0xFF;
         boolean huff = (b & 0x80) != 0;
-        int len = readInt(block, pos, b & 0x7F, 7);
-        int start = pos[0];
-        pos[0] += len;
+        int len = readInt(b & 0x7F, 7);
+        int start = pos;
+        pos += len;
         if (huff) return huffman(block, start, len);
         return new String(block, start, len, java.nio.charset.StandardCharsets.ISO_8859_1);
     }
