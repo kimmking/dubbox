@@ -1,3 +1,3 @@
-{"impl":"jdk-h2","scenario":"cold_first_call","n":20,"errors":0,"median_ms":6.05,"p90_ms":11.58,"mean_ms":6.71,"client_build_ms":0.194,"connect_and_first_rpc_ms":6.05}
-{"impl":"jdk-h2","scenario":"sequential","n":20000,"errors":0,"rps":21440,"mean_us":46.6,"p50_us":35.8,"p90_us":76.4,"p99_us":141.6,"p999_us":273.8,"max_us":1422.4}
-{"impl":"jdk-h2","scenario":"concurrent8","n":24000,"errors":0,"rps":62376,"mean_us":120.8,"p50_us":100.0,"p90_us":147.7,"p99_us":309.6,"p999_us":3444.5,"max_us":24887.8}
+{"impl":"jdk-h2","scenario":"cold_first_call","n":20,"errors":0,"median_ms":5.98,"p90_ms":10.79,"mean_ms":6.67,"client_build_ms":0.255,"connect_and_first_rpc_ms":5.98}
+{"impl":"jdk-h2","scenario":"sequential","n":20000,"errors":0,"rps":22811,"mean_us":43.8,"p50_us":32.7,"p90_us":67.3,"p99_us":132.5,"p999_us":265.3,"max_us":2712.1}
+{"impl":"jdk-h2","scenario":"concurrent8","n":24000,"errors":0,"rps":66787,"mean_us":115.1,"p50_us":97.5,"p90_us":137.2,"p99_us":285.6,"p999_us":3106.8,"max_us":17042.3}

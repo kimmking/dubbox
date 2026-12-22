@@ -33,8 +33,9 @@ wait_ready() {
 }
 
 if [ "$PHASES" = "all" ] || [ "$PHASES" = "jdk" ]; then
-  echo "[jdk-h2] opt=$DUBBOX_BENCH_OPT tag=$OPT_TAG runtime=$JAVA_HOME (mTLS)"
-  DUBBOX_BENCH_OPT="${DUBBOX_BENCH_OPT:-}" "$JAVA" -Xms512m -Xmx512m -XX:+UseG1GC -cp jdk/out dubbox.bench.JdkH2Server 9443 certs/server.pem certs/server.key certs/ca.pem > results/${RUN_TAG}-jdk-$OPT_TAG-server.log 2>&1 &
+  SERVER_CLASS="${SERVER_CLASS:-dubbox.bench.JdkH2Server}"
+  echo "[jdk-h2] server=$SERVER_CLASS opt=$DUBBOX_BENCH_OPT tag=$OPT_TAG runtime=$JAVA_HOME (mTLS)"
+  DUBBOX_BENCH_OPT="${DUBBOX_BENCH_OPT:-}" "$JAVA" -Xms512m -Xmx512m -XX:+UseG1GC -cp jdk/out "$SERVER_CLASS" 9443 certs/server.pem certs/server.key certs/ca.pem > results/${RUN_TAG}-jdk-$OPT_TAG-server.log 2>&1 &
   P1=$!
   trap 'kill $P1 2>/dev/null || true' EXIT
   wait_ready results/${RUN_TAG}-jdk-$OPT_TAG-server.log

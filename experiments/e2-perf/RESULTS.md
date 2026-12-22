@@ -38,7 +38,7 @@
 
 **对设计的意义**：零依赖 transport 必须把 `TCP_NODELAY=true` 写进内核默认值（进「安全默认值」清单）；该问题在 Java 8/17/21、Linux/macOS 上均存在，与 JDK 版本无关。
 
-## 并发优化：p99 达标，p50 / 吞吐差距是结构性而非调参
+## 并发优化：p99 达标，p50 / 吞吐差距与 I/O 模型无关（NIO 对照否证）
 
 | 开关 | 实测效果 |
 |---|---|
@@ -47,7 +47,18 @@
 | `window`（SETTINGS INITIAL_WINDOW_SIZE=1 MiB，流级 WINDOW_UPDATE 消失，连接级增量攒批 ≥32 KiB） | 每请求少 2 帧，单路 p50 由 30.8 → 29.9 µs（轻微），主要价值是简化写路径 |
 | `vthread`（Java 21 虚拟线程，每连接一线程） | 并发 p50 130.1 → 105.3 µs（−19%）、吞吐 +16%，是本轮并发场景最大单项收益 |
 
-剩余差距（p50 105.3 vs 77.7 µs、吞吐 62.2k vs 71.2k）来自**阻塞 I/O 的系统调用模式**：Netty event loop 一次 epoll 批量读多帧、一次 flush 批量写；阻塞模型一读一写各一次系统调用，且无法跨流攒批（客户端 ping-pong 到达稀疏）。若 P1 要追平，内核 transport 需要 NIO 事件循环（估算 +800–1200 行，需重新评估 20k 行预算）或接受该差距——Dubbox 主场景（人、浏览器、Agent、网关代理）中 8 路以上高扇出主要发生在网关，内核可先按观察项处理。
+### NIO 事件循环对照（第二轮，否证「阻塞 I/O 结构性」假设）
+
+为回答「是否为 NIO 事件循环追加预算」，实现了与 Netty event loop 同构的 `NioH2Server`（SocketChannel + SSLEngine，单 Selector 线程、批量 unwrap → 逐帧处理 → 统一 wrap + write，行数 +165 有效行：211 → 361），在同一矩阵口径下重测（3 轮中位数）：
+
+| 变体 | 冷启动 | 顺序 p50 / p99 | 8 路并发 p50 / p99 / 吞吐 |
+|---|---|---|---|
+| 阻塞 opt（17） | 6.5 ms | 31.2 / 124.2 µs | 120.9 / 302.1 µs / 58,282 rps |
+| 阻塞 opt+vt（21） | **5.8 ms** | 33.2 / 132.5 µs | **97.5** / 305.6 µs / **66,787 rps** |
+| **NIO 事件循环（21）** | 6.8 ms | 30.5 / 138.3 µs | 101.9 / **416.7 µs** / 65,930 rps |
+| grpc（21） | 6.1 ms | 38.7 / 198.8 µs | 75.0 / 274.2 µs / 78,512 rps |
+
+**结论：否决为 NIO 事件循环追加预算。** 与阻塞+虚拟线程相比，NIO 版并发 p50 持平略差（101.9 vs 97.5 µs）、吞吐持平略差（65.9k vs 66.8k rps）、p99 恶化 36%（416.7 vs 305.6 µs）；与 grpc 的 p50 / 吞吐差距（+39% / −17%）**没有缩小**——「差距来自阻塞 I/O」的假设被实测否证。剩余差距的真正来源是 Netty 的内存池化与零拷贝、HPACK / 帧处理实现质量、响应写路径合并——这些属于 P0 实现阶段的内核优化项（池化、批量、编码），不是 I/O 模型选型问题。NIO 版还引入了 SSLEngine 状态机的复杂度与 p99 尾部抖动；unary-only 口径下 +165 行有效行，生产口径（流式、完整状态机、多连接管理）只会更多。
 
 **其它观察**：Java 21 + 虚拟线程在并发场景全面优于 Java 17（p50 −24%、吞吐 +20%），但顺序场景 p99 略差（134.7 vs 123.5 µs，仍在 grpc −35% 线内）；21 版出现单次 24.9 ms 毛刺（p999 2.5 ms 中位不受影响），疑与虚拟线程调度/G1 交互有关，进入实现阶段需在 conformance 里加长稳压测。
 
@@ -59,8 +70,8 @@
 ## 复现
 
 ```
-./remote_run.sh   # bench-host 上 3 轮 × {jdk17-base, jdk17-opt, jdk21-opt-vt, grpc17, grpc21}，同步 results/bench-host/
-# 服务端变体开关：DUBBOX_BENCH_OPT=nodelay,batchflush,window,vthread
+./remote_run.sh   # bench-host 后台跑 3 轮 × {jdk17-base, jdk17-opt, jdk21-opt-vt, jdk21-nio, grpc17, grpc21}，轮询完成后同步 results/bench-host/
+# 服务端变体开关：DUBBOX_BENCH_OPT=nodelay,batchflush,window,vthread；SERVER_CLASS=dubbox.bench.NioH2Server
 # 冷启动分段探针：ColdStartProbe（TCP / 裸 TLS / HttpClient 首调 / 复用连接 四段计时）
 ```
 

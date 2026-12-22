@@ -1,1 +1,1 @@
-READY jdk-h2 port=9443 opt=window,vthread,nodelay,batchflush
+READY jdk-h2 port=9443 opt=batchflush,nodelay,vthread,window
