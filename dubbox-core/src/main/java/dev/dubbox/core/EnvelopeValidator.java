@@ -25,12 +25,8 @@ public final class EnvelopeValidator {
      */
     public static void validate(Map<String, String> headers, String method, boolean write,
                                 String expectedSchemaHash, long nowMs) {
-        // 1) 未知 dubbox-* 头拒绝（非 dubbox- 前缀的未知头忽略）
-        for (String name : headers.keySet()) {
-            if (name.startsWith("dubbox-") && !KNOWN_HEADERS.contains(name)) {
-                throw DubboxException.unknownHeader(name);
-            }
-        }
+        // 快路径：先校验最热的两个字段（version + deadline），命中即快速失败；
+        // 未知头扫描放最后（绝大多数请求不命中，省一次 keySet 遍历的常数开销）。
         // 2) version 必填且为 1
         String version = headers.get("dubbox-version");
         if (version == null) throw DubboxException.versionRequired();
@@ -45,6 +41,12 @@ public final class EnvelopeValidator {
             throw DubboxException.deadlineInvalid(dl);
         }
         if (deadlineMs <= nowMs) throw DubboxException.deadlineExpired(deadlineMs);
+        // 1) 未知 dubbox-* 头拒绝（非 dubbox- 前缀的未知头忽略）
+        for (String name : headers.keySet()) {
+            if (name.startsWith("dubbox-") && !KNOWN_HEADERS.contains(name)) {
+                throw DubboxException.unknownHeader(name);
+            }
+        }
         // 4) principal 客户端自设即拒绝（传输层注入的值由服务端单独写入，不走此校验）
         if (headers.containsKey("dubbox-principal")) throw DubboxException.principalClientSupplied();
         // 5) schema-hash 必填且与服务端期望一致

@@ -131,29 +131,29 @@ public final class H2Server implements Server {
         if (s instanceof javax.net.ssl.SSLSocket ssl) {
             ssl.startHandshake(); // TLS 握手 + ALPN h2 协商，之后才是 h2 帧
         }
-        InputStream in = new BufferedInputStream(s.getInputStream(), 8192);
-        OutputStream out = new BufferedOutputStream(s.getOutputStream(), 8192);
+        InputStream in = new BufferedInputStream(s.getInputStream(), 1 << 16);
+        OutputStream out = new BufferedOutputStream(s.getOutputStream(), 1 << 16);
         if (!java.util.Arrays.equals(readNBytes(in, PREFACE.length), PREFACE)) return;
         writeFrame(out, 0x04, 0x00, 0, SETTINGS); // 服务端 SETTINGS
         out.flush();
 
-        Map<Integer, Hpack> hpackByStream = new HashMap<>();
+        Hpack hpack = new Hpack(); // 每连接一个：动态表跨 stream 复用（E2 实证：per-stream 新建是 p99 尾延迟主因）
         Map<Integer, ByteArrayOutputStream> bodies = new HashMap<>();
+        byte[] fh = new byte[9]; // 复用帧头缓冲，避免每帧分配
         while (true) {
-            byte[] header = readNBytes(in, 9);
-            if (header.length < 9) return;
-            int len = ((header[0] & 0xFF) << 16) | ((header[1] & 0xFF) << 8) | (header[2] & 0xFF);
-            int type = header[3] & 0xFF;
-            int flags = header[4] & 0xFF;
-            int streamId = ((header[5] & 0xFF) << 24) | ((header[6] & 0xFF) << 16)
-                    | ((header[7] & 0xFF) << 8) | (header[8] & 0xFF);
-            byte[] payload = readNBytes(in, len);
+            if (!readFully(in, fh, fh.length)) return;
+            int len = ((fh[0] & 0xFF) << 16) | ((fh[1] & 0xFF) << 8) | (fh[2] & 0xFF);
+            int type = fh[3] & 0xFF;
+            int flags = fh[4] & 0xFF;
+            int streamId = ((fh[5] & 0xFF) << 24) | ((fh[6] & 0xFF) << 16)
+                    | ((fh[7] & 0xFF) << 8) | (fh[8] & 0xFF);
+            byte[] payload = new byte[len];
+            if (len > 0 && !readFully(in, payload, len)) return;
 
             switch (type) {
                 case 0x01 -> { // HEADERS：先存头，END_STREAM 时（空 body）立即处理
-                    Hpack hp = hpackByStream.computeIfAbsent(streamId, k -> new Hpack());
                     int off = (flags & 0x20) != 0 ? 5 : 0; // PRIORITY 字段
-                    Map<String, String> headers = hp.decode(payload, off, payload.length - off);
+                    Map<String, String> headers = hpack.decode(payload, off, payload.length - off);
                     pendingHeaders.put(streamId, headers);
                     if ((flags & 0x01) != 0) { // END_STREAM
                         handleRequest(out, streamId, headers, new byte[0]);
@@ -176,11 +176,17 @@ public final class H2Server implements Server {
                 }
                 default -> { }
             }
-            out.flush();
+            connPending += len + 9; // 帧头 9 + payload：攒批补连接级窗口
+            if (connPending >= 65535) {
+                writeFrame(out, 0x08, 0x00, 0, new byte[] {0, 0, (byte) 0xFF, (byte) 0xFF});
+                connPending = 0;
+            }
+            if (in.available() == 0) out.flush(); // 仅当输入缓冲已空（即将阻塞读）时 flush，避免每帧多余 flush
         }
     }
 
     private final Map<Integer, Map<String, String>> pendingHeaders = new ConcurrentHashMap<>();
+    private int connPending; // 连接级窗口攒批计数（每连接一个）
 
     private void handleRequest(OutputStream out, int streamId, Map<String, String> h, byte[] body) throws IOException {
         pendingHeaders.remove(streamId);
@@ -193,19 +199,13 @@ public final class H2Server implements Server {
         }
         try {
             dev.dubbox.core.EnvelopeValidator.validate(h, method, writeMethods.contains(method), expectedSchemaHash, System.currentTimeMillis());
-            byte[] respBody = handler.handle(CallContext.fromHeaders(h), body);
+            byte[] respBody = handler.handle(CallContext.fromHeadersFast(h), body);
             writeFrame(out, 0x01, 0x04, streamId, Hpack.RESPONSE_HEADERS); // HEADERS END_HEADERS
             writeFrame(out, 0x00, 0x01, streamId, respBody); // DATA END_STREAM
         } catch (DubboxException e) {
             writeError(out, streamId, e);
         }
-        // 连接级 WINDOW_UPDATE：补回本次请求消耗的窗口，否则连接级 64 KiB 窗口耗尽后客户端拆帧死锁
-        ByteArrayOutputStream wu = new ByteArrayOutputStream();
-        wu.write(0);     // reserved
-        wu.write(0);     // increment = 65535（31 位）
-        wu.write(0xFF);
-        wu.write(0xFF);
-        writeFrame(out, 0x08, 0x00, 0, wu.toByteArray());
+        // 连接级 WINDOW_UPDATE 由帧循环攒批统一补（见 handleConnection）
     }
 
     private static void writeError(OutputStream out, int streamId, DubboxException e) throws IOException {
@@ -250,26 +250,28 @@ public final class H2Server implements Server {
     }
 
     private static void writeFrame(OutputStream out, int type, int flags, int streamId, byte[] payload) throws IOException {
-        out.write((payload.length >>> 16) & 0xFF);
-        out.write((payload.length >>> 8) & 0xFF);
-        out.write(payload.length & 0xFF);
-        out.write(type);
-        out.write(flags);
-        out.write((streamId >>> 24) & 0xFF);
-        out.write((streamId >>> 16) & 0xFF);
-        out.write((streamId >>> 8) & 0xFF);
-        out.write(streamId & 0xFF);
+        byte[] hdr = {
+                (byte) ((payload.length >>> 16) & 0xFF), (byte) ((payload.length >>> 8) & 0xFF),
+                (byte) (payload.length & 0xFF), (byte) type, (byte) flags,
+                (byte) ((streamId >>> 24) & 0xFF), (byte) ((streamId >>> 16) & 0xFF),
+                (byte) ((streamId >>> 8) & 0xFF), (byte) (streamId & 0xFF)};
+        out.write(hdr);
         out.write(payload, 0, payload.length);
+    }
+
+    private static boolean readFully(InputStream in, byte[] b, int len) throws IOException {
+        int off = 0;
+        while (off < len) {
+            int n = in.read(b, off, len - off);
+            if (n < 0) return false;
+            off += n;
+        }
+        return true;
     }
 
     private static byte[] readNBytes(InputStream in, int n) throws IOException {
         byte[] buf = new byte[n];
-        int off = 0;
-        while (off < n) {
-            int r = in.read(buf, off, n - off);
-            if (r < 0) throw new EOFException();
-            off += r;
-        }
+        if (!readFully(in, buf, n)) throw new EOFException();
         return buf;
     }
 

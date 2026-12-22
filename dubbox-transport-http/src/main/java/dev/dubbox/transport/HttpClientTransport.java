@@ -51,10 +51,14 @@ public final class HttpClientTransport implements Transport, Client {
             Thread.currentThread().interrupt();
             throw DubboxException.internal("transport: " + e);
         }
+        // 快路径：成功响应只取 grpc-status（trailers-only 错误才解析全部头）
+        String grpcStatus = resp.headers().firstValue("grpc-status").orElse(null);
+        if (grpcStatus == null || "0".equals(grpcStatus)) {
+            return new Response(resp.statusCode(), "ok", 0, Map.of(), resp.body());
+        }
         Map<String, String> headers = new LinkedHashMap<>();
         resp.headers().map().forEach((k, v) -> headers.put(k.toLowerCase(), String.join(", ", v)));
-        String grpcStatus = headers.get("grpc-status");
-        if (grpcStatus != null && !"0".equals(grpcStatus)) {
+        if (true) {
             int grpcCode = Integer.parseInt(grpcStatus);
             Map<String, String> details = new LinkedHashMap<>();
             headers.forEach((k, v) -> {

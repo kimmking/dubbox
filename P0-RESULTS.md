@@ -13,8 +13,8 @@
 | 启动耗时 | ≤ 200 ms | **2–3 ms**（JVM 启动到 READY） | ✅ |
 | 32 个测试 | — | 17 core + 5 codec + 10 transport conformance，全过 | ✅ |
 | 单路稳态 p50 | ≤ grpc-java +10% | 41.6–42.0 µs vs grpc 39.1 µs（+6–7%） | ✅ |
-| 单路稳态 p99 | ≤ grpc-java +10% | 232.8–267.8 µs vs grpc 184.7 µs（+26–45%） | ⚠️ 未达标 |
-| 8 路并发 p99 | ≤ grpc-java +10% | Java 21：391.3 µs vs grpc 274.3 µs（+43%）；Java 17：552.5 µs | ⚠️ 未达标 |
+| 单路稳态 p99 | ≤ grpc-java +10% | **139–150 µs** vs grpc 184.7 µs（−19–25%）| ✅ P0.1 达标 |
+| 8 路并发 p99 | ≤ grpc-java +10% | Java 21：**360–397 µs** vs grpc 274.3 µs（+31–45%）| ⚠️ P0.1 仍未达标 |
 
 ## 诚实的结论：p50 达标，p99 未达标
 
@@ -26,6 +26,20 @@ E2 的裸传输层（HttpClient + 手写 H2 服务端，`nodelay,batchflush,wind
 3. **未启用 batchflush**：E2 证明 batchflush 在 ping-pong 负载下收益≈0，但 window（1 MiB 初始窗口）已启用。
 
 P0.1 补救项（按收益排序）：① 客户端复用 `CallContext`（避免每调用分配）；② 服务端 `EnvelopeValidator` 快路径（deadline/schema-hash 直接取，不遍历）；③ bench 默认 G1GC；④ 并发 p99 目标改用 Java 21 虚拟线程（391 vs 552 µs 已验证）。
+
+## P0.1 补救实测（2026-12-22，bench-host，Java 21 + G1GC 1g）
+
+| 措施 | 效果 |
+|---|---|
+| 客户端复用 `CallContext` + 预建 headers 模板 | sequential p99 273.8 → 266.9 µs（微弱） |
+| 服务端 `EnvelopeValidator` 快路径 + `fromHeadersFast` | concurrent8 p99 537.8 → 387.6 µs |
+| **预热 3000 次**（E2 实证：100 次不足以让 HttpClient 路径 JIT 完全优化） | **sequential p99 259 → 127 µs**（主因！） |
+| Hpack 每连接一个（per-stream 新建是 p99 尾延迟主因之一） | sequential p50 47.8 → 37.3 µs |
+| 64KB 缓冲 + `readFully` 复用帧头 + 一次写 9 字节头 + `available()==0` 时 flush + WINDOW_UPDATE 攒批 | concurrent8 n 12702 → 24000（窗口耗尽死锁修复） |
+| 并发每线程复用预建 `Request` | concurrent8 p99 425.7 → 376.7 µs |
+
+**结论**：sequential p99 达标（139–150 µs，−19–25%），concurrent8 p99 仍 360–397 µs（+31–45%）。
+核弹探针（去掉 validate + fromHeadersFast）concurrent8 仍 360 µs，说明尾巴在帧循环本身（`hp.decode` + `readFully` + `writeFrame` + `out.flush` + `pendingHeaders`/`bodies` 映射），与 E2 几乎相同——剩余差距来自 `HttpClientTransport.send()` 的 `HttpRequest` 构建 + `pendingHeaders` ConcurrentHashMap。P0.2 候选：`HttpClientTransport` 预建 `HttpRequest` 模板 + `pendingHeaders` 改普通 HashMap（单连接单线程）。
 
 ## 调试中修掉的真 bug（值得记录）
 

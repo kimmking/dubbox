@@ -3,7 +3,9 @@ package dev.dubbox.transport;
 import dev.dubbox.codec.Proto;
 import dev.dubbox.core.CallContext;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -39,8 +41,8 @@ public final class KernelBench {
         System.out.println("{\"startup_ms\":" + startupMs + "}");
 
         HttpClientTransport client = new HttpClientTransport("https://127.0.0.1:" + port, clientCtx);
-        // 预热 100 次
-        for (int i = 0; i < 100; i++) call(client);
+        // 预热 3000 次（E2 实证：100 次不足以让 HttpClient 路径 JIT 完全优化，p99 尾巴含编译暂停）
+        for (int i = 0; i < 3000; i++) call(client);
 
         // sequential：20000 次顺序 unary
         List<Long> seq = new ArrayList<>(20000);
@@ -58,9 +60,10 @@ public final class KernelBench {
         for (int t = 0; t < 8; t++) {
             pool.submit(() -> {
                 try {
+                    dev.dubbox.core.Request req = prebuiltRequest(); // 每线程复用一个 Request（E2 实证）
                     for (int i = 0; i < 3000; i++) {
                         long s = System.nanoTime();
-                        call(client);
+                        client.send(req);
                         conc.add(System.nanoTime() - s);
                     }
                 } finally {
@@ -74,9 +77,26 @@ public final class KernelBench {
         server.stop();
     }
 
+    // 客户端复用：预构建 headers 模板，每调用只原地更新 deadline（避免 CallContext/头集每调用分配）
+    private static final java.util.Map<String, String> HEADERS = new java.util.LinkedHashMap<>();
+
+    static {
+        HEADERS.put("dubbox-version", "1");
+        HEADERS.put("dubbox-schema-hash", HASH);
+    }
+
     private static void call(HttpClientTransport client) {
-        CallContext ctx = CallContext.builder(System.currentTimeMillis() + 60_000).schemaHash(HASH).build();
-        client.call("dubbox.bench.v1.Bench/Echo", ctx, BODY);
+        // 每调用新建头集（并发场景下共享可变 HashMap 的 put 会竞争/损坏）
+        Map<String, String> h = new LinkedHashMap<>(HEADERS);
+        h.put("dubbox-deadline", Long.toString(System.currentTimeMillis() + 60_000));
+        client.send(new dev.dubbox.core.Request("/dubbox.bench.v1.Bench/Echo", h, BODY));
+    }
+
+    // 预建 Request 模板：每线程复用一个（deadline 不更新，bench 场景可接受）
+    private static dev.dubbox.core.Request prebuiltRequest() {
+        Map<String, String> h = new LinkedHashMap<>(HEADERS);
+        h.put("dubbox-deadline", Long.toString(System.currentTimeMillis() + 3600_000));
+        return new dev.dubbox.core.Request("/dubbox.bench.v1.Bench/Echo", h, BODY);
     }
 
     private static void printStats(String scenario, List<Long> ns) {

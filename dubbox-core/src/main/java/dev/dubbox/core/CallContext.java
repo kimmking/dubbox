@@ -65,7 +65,7 @@ public final class CallContext {
         return h;
     }
 
-    /** 从 HTTP 头集解析（仅用于服务端读取；校验由 EnvelopeValidator 负责）。 */
+    /** 从 HTTP 头集解析（仅用于服务端读取；校验由 EnvelopeValidator 负责）。快路径：直赋字段。 */
     public static CallContext fromHeaders(Map<String, String> headers) {
         Builder b = new Builder(0);
         String dl = headers.get("dubbox-deadline");
@@ -79,6 +79,15 @@ public final class CallContext {
         b.principal = headers.get("dubbox-principal");
         String rb = headers.get("dubbox-retry-budget");
         if (rb != null) b.retryBudgetPct = Integer.parseInt(rb.replace("%", ""));
+        return new CallContext(b);
+    }
+
+    /** 轻量解析：只取 handler 实际需要的字段（deadline + schemaHash），跳过其余头。 */
+    public static CallContext fromHeadersFast(Map<String, String> headers) {
+        Builder b = new Builder(0);
+        String dl = headers.get("dubbox-deadline");
+        b.deadlineMs = dl == null ? 0 : Long.parseLong(dl);
+        b.schemaHash = headers.get("dubbox-schema-hash");
         return new CallContext(b);
     }
 
