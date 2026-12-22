@@ -1,6 +1,7 @@
 // controlplane 是实验中最小 delta xDS 控制面：
-// 一条 ADS DeltaAggregatedResources 流上依次下发 v1 → v2 → stale v1（回退），
-// 用来验证 SDK 侧热更新、版本单调与 last-known-good。
+// 一条 ADS DeltaAggregatedResources 流上，按客户端订阅的 type_url 分别下发脚本：
+//   - DubboxPolicy：v1 → v2 → stale v1（回退），验证 SDK 侧热更新、版本单调与 last-known-good；
+//   - EDS（ClusterLoadAssignment）：v1 → v2 → stale v1 → removed，验证端点解析/换端点/NACK/下线。
 package main
 
 import (
@@ -8,16 +9,22 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"sync"
 	"time"
 
+	corev3 "github.com/envoyproxy/go-control-plane/envoy/config/core/v3"
+	endpointv3 "github.com/envoyproxy/go-control-plane/envoy/config/endpoint/v3"
 	discovery "github.com/envoyproxy/go-control-plane/envoy/service/discovery/v3"
 	rpcstatus "google.golang.org/genproto/googleapis/rpc/status"
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/types/known/anypb"
+	"google.golang.org/protobuf/types/known/wrapperspb"
 
 	policyv1 "dubbox.local/experiments/e5/gen/policyv1"
 	"dubbox.local/experiments/e5/internal/policycache"
 )
+
+const edstype = "type.googleapis.com/envoy.config.endpoint.v3.ClusterLoadAssignment"
 
 type server struct {
 	discovery.UnimplementedAggregatedDiscoveryServiceServer
@@ -54,13 +61,92 @@ func policyV2() *policyv1.DubboxPolicy {
 	}
 }
 
+func lbEndpoint(host string, port uint32, health corev3.HealthStatus, weight uint32) *endpointv3.LbEndpoint {
+	ep := &endpointv3.LbEndpoint{
+		HealthStatus: health,
+		HostIdentifier: &endpointv3.LbEndpoint_Endpoint{
+			Endpoint: &endpointv3.Endpoint{
+				Address: &corev3.Address{
+					Address: &corev3.Address_SocketAddress{
+						SocketAddress: &corev3.SocketAddress{
+							Address:       host,
+							PortSpecifier: &corev3.SocketAddress_PortValue{PortValue: port},
+						},
+					},
+				},
+			},
+		},
+	}
+	if weight > 0 {
+		ep.LoadBalancingWeight = wrapperspb.UInt32(weight)
+	}
+	return ep
+}
+
+func locality(zone string, zoneWeight uint32, eps ...*endpointv3.LbEndpoint) *endpointv3.LocalityLbEndpoints {
+	loc := &endpointv3.LocalityLbEndpoints{
+		Locality: &corev3.Locality{Zone: zone},
+	}
+	if zoneWeight > 0 {
+		loc.LoadBalancingWeight = wrapperspb.UInt32(zoneWeight)
+	}
+	for _, e := range eps {
+		loc.LbEndpoints = append(loc.LbEndpoints, e)
+	}
+	return loc
+}
+
+// edsV1：两个 zone 三个端点（1 健康权重 3、1 不健康、1 UNKNOWN），zone-b 无端点权重。
+func edsV1(service string) *endpointv3.ClusterLoadAssignment {
+	return &endpointv3.ClusterLoadAssignment{
+		ClusterName: service,
+		Endpoints: []*endpointv3.LocalityLbEndpoints{
+			locality("zone-a", 2,
+				lbEndpoint("127.0.0.1", 8443, corev3.HealthStatus_HEALTHY, 3),
+				lbEndpoint("127.0.0.1", 8444, corev3.HealthStatus_UNHEALTHY, 0)),
+			locality("zone-b", 0,
+				lbEndpoint("127.0.0.1", 8445, corev3.HealthStatus_UNKNOWN, 0)),
+		},
+	}
+}
+
+// edsV2：换成一个新 zone 的单端点（模拟滚动发布后只剩新实例）。
+func edsV2(service string) *endpointv3.ClusterLoadAssignment {
+	return &endpointv3.ClusterLoadAssignment{
+		ClusterName: service,
+		Endpoints: []*endpointv3.LocalityLbEndpoints{
+			locality("zone-c", 0, lbEndpoint("127.0.0.1", 9443, corev3.HealthStatus_HEALTHY, 0)),
+		},
+	}
+}
+
+type streamState struct {
+	stream grpc.BidiStreamingServer[discovery.DeltaDiscoveryRequest, discovery.DeltaDiscoveryResponse]
+	mu     sync.Mutex
+	sent   map[string]bool
+}
+
+func (st *streamState) send(resp *discovery.DeltaDiscoveryResponse) error {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return st.stream.Send(resp)
+}
+
+func (st *streamState) startOnce(typeURL string, fn func()) bool {
+	if st.sent[typeURL] {
+		return false
+	}
+	st.sent[typeURL] = true
+	go fn()
+	return true
+}
+
 func (s *server) DeltaAggregatedResources(stream grpc.BidiStreamingServer[discovery.DeltaDiscoveryRequest, discovery.DeltaDiscoveryResponse]) error {
 	ctx := stream.Context()
 	log.Printf("OPEN delta xDS stream")
-	// 读客户端 ACK / NACK
-	done := make(chan struct{})
+	st := &streamState{stream: stream, sent: map[string]bool{}}
+	// 读客户端 ACK / NACK，并按订阅的 type_url 触发对应脚本
 	go func() {
-		defer close(done)
 		for {
 			req, err := stream.Recv()
 			if err != nil {
@@ -69,9 +155,38 @@ func (s *server) DeltaAggregatedResources(stream grpc.BidiStreamingServer[discov
 			}
 			log.Printf("ACK type=%s nonce=%s subscribe=%v initial=%v err=%q",
 				req.TypeUrl, req.ResponseNonce, req.ResourceNamesSubscribe, req.InitialResourceVersions, errText(req.ErrorDetail))
+			if len(req.ResourceNamesSubscribe) == 0 && req.TypeUrl == "" {
+				continue
+			}
+			switch req.TypeUrl {
+			case policycache.TypeURL:
+				st.startOnce(policycache.TypeURL, func() { s.runPolicyScript(ctx, st) })
+			case edstype:
+				service := ""
+				if len(req.ResourceNamesSubscribe) > 0 {
+					service = req.ResourceNamesSubscribe[0]
+				}
+				st.startOnce(edstype, func() { s.runEdsScript(ctx, st, service) })
+			}
 		}
 	}()
+	<-ctx.Done()
+	return nil
+}
 
+func (s *server) waitStep(ctx interface{ Done() <-chan struct{} }, delay time.Duration) bool {
+	if delay <= 0 {
+		return true
+	}
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(delay):
+		return true
+	}
+}
+
+func (s *server) runPolicyScript(ctx interface{ Done() <-chan struct{} }, st *streamState) {
 	script := []struct {
 		name  string
 		delay time.Duration
@@ -82,18 +197,13 @@ func (s *server) DeltaAggregatedResources(stream grpc.BidiStreamingServer[discov
 		{"stale-v1", s.stepDelay, policyV1()},
 	}
 	for i, item := range script {
-		if item.delay > 0 {
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-done:
-				return nil
-			case <-time.After(item.delay):
-			}
+		if !s.waitStep(ctx, item.delay) {
+			return
 		}
 		any, err := anypb.New(item.p)
 		if err != nil {
-			return err
+			log.Printf("pack policy %s failed: %v", item.name, err)
+			return
 		}
 		ver := fmt.Sprintf("%d", item.p.Version)
 		resp := &discovery.DeltaDiscoveryResponse{
@@ -106,15 +216,62 @@ func (s *server) DeltaAggregatedResources(stream grpc.BidiStreamingServer[discov
 				Resource: any,
 			}},
 		}
-		if err := stream.Send(resp); err != nil {
+		if err := st.send(resp); err != nil {
 			log.Printf("SEND %s failed: %v", item.name, err)
-			return err
+			return
 		}
-		log.Printf("SENT %s version=%d nonce=%s retry=%.2f max_bytes=%d", item.name, item.p.Version, resp.Nonce, item.p.RetryBudgetRatio, item.p.MaxMessageBytes)
+		log.Printf("SENT policy %s version=%d nonce=%s retry=%.2f max_bytes=%d",
+			item.name, item.p.Version, resp.Nonce, item.p.RetryBudgetRatio, item.p.MaxMessageBytes)
 	}
-	<-ctx.Done()
-	<-done
-	return nil
+}
+
+func (s *server) runEdsScript(ctx interface{ Done() <-chan struct{} }, st *streamState, service string) {
+	if service == "" {
+		service = "shop.v1.OrderService"
+	}
+	type step struct {
+		name    string
+		delay   time.Duration
+		version string
+		nonce   string
+		cla     *endpointv3.ClusterLoadAssignment
+		removed []string
+	}
+	script := []step{
+		{"v1", 0, "1", "e-1-v1", edsV1(service), nil},
+		{"v2", s.stepDelay, "2", "e-2-v2", edsV2(service), nil},
+		{"stale-v1", s.stepDelay, "1", "e-3-stale-v1", edsV1(service), nil},
+		{"removed", s.stepDelay, "3", "e-4-removed", nil, []string{service}},
+	}
+	for _, item := range script {
+		if !s.waitStep(ctx, item.delay) {
+			return
+		}
+		resp := &discovery.DeltaDiscoveryResponse{
+			TypeUrl:           edstype,
+			SystemVersionInfo: item.version,
+			Nonce:             item.nonce,
+			RemovedResources:  item.removed,
+		}
+		if item.cla != nil {
+			any, err := anypb.New(item.cla)
+			if err != nil {
+				log.Printf("pack eds %s failed: %v", item.name, err)
+				return
+			}
+			resp.Resources = []*discovery.Resource{{
+				Name:     service,
+				Version:  item.version,
+				Resource: any,
+			}}
+		}
+		if err := st.send(resp); err != nil {
+			log.Printf("SEND eds %s failed: %v", item.name, err)
+			return
+		}
+		log.Printf("SENT eds %s service=%s version=%s nonce=%s removed=%v",
+			item.name, service, item.version, resp.Nonce, item.removed)
+	}
 }
 
 func errText(s *rpcstatus.Status) string {
@@ -126,7 +283,7 @@ func errText(s *rpcstatus.Status) string {
 
 func main() {
 	addr := flag.String("addr", "127.0.0.1:50061", "listen address")
-	step := flag.Duration("step", 800*time.Millisecond, "delay between v1, v2, stale v1 pushes")
+	step := flag.Duration("step", 800*time.Millisecond, "delay between scripted pushes (policy and EDS)")
 	flag.Parse()
 	log.SetFlags(log.Ltime | log.Lmicroseconds)
 	lis, err := net.Listen("tcp", *addr)

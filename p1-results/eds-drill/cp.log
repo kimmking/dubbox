@@ -1,0 +1,12 @@
+READY controlplane=127.0.0.1:50071
+01:22:21.924502 OPEN delta xDS stream
+01:22:21.986749 ACK type=type.googleapis.com/envoy.config.endpoint.v3.ClusterLoadAssignment nonce= subscribe=[shop.v1.OrderService] initial=map[] err=""
+01:22:21.987029 SENT eds v1 service=shop.v1.OrderService version=1 nonce=e-1-v1 removed=[]
+01:22:22.020173 ACK type=type.googleapis.com/envoy.config.endpoint.v3.ClusterLoadAssignment nonce=e-1-v1 subscribe=[] initial=map[] err=""
+01:22:22.488131 SENT eds v2 service=shop.v1.OrderService version=2 nonce=e-2-v2 removed=[]
+01:22:22.490328 ACK type=type.googleapis.com/envoy.config.endpoint.v3.ClusterLoadAssignment nonce=e-2-v2 subscribe=[] initial=map[] err=""
+01:22:22.989443 SENT eds stale-v1 service=shop.v1.OrderService version=1 nonce=e-3-stale-v1 removed=[]
+01:22:22.995608 ACK type=type.googleapis.com/envoy.config.endpoint.v3.ClusterLoadAssignment nonce=e-3-stale-v1 subscribe=[] initial=map[] err="stale endpoint version 1 (current 2)"
+01:22:23.490761 SENT eds removed service=shop.v1.OrderService version=3 nonce=e-4-removed removed=[shop.v1.OrderService]
+01:22:23.492903 ACK type=type.googleapis.com/envoy.config.endpoint.v3.ClusterLoadAssignment nonce=e-4-removed subscribe=[] initial=map[] err=""
+01:22:25.014671 RECV closed: EOF

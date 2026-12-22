@@ -36,6 +36,22 @@ P1 退出条件中的「3 个内部服务影子流量 2 周」需要真实业务
 
 原始产物：`p1-results/xds-drill/`（`probe.txt`、`static.txt`、`policy.lkg`、`cp.log`）、`p1-results/xds-kill-drill/`（`probe.txt`、`cp.log`、`policy.lkg`）。
 
+### 2.1 P1.3 EDS 端点演练（Go 控制面 + `XdsEndpointProbe`，本机 macOS Java 17）
+
+E5 的 Go 控制面（`experiments/e5-xds/cmd/controlplane`）已扩展为**按订阅的 `type_url` 分派脚本**：`DubboxPolicy` 仍发 v1→v2→stale v1；
+EDS（`ClusterLoadAssignment`）对订阅的服务下发 **v1 → v2 → stale v1 → removed**。客户端探针 `dev.dubbox.xds.XdsEndpointProbe`
+（`dubbox-resolver-xds`，Java 17 运行时，`-step 500ms`）。
+
+| 演练 | 结果 | 关键输出 |
+|---|---|---|
+| EDS v1 映射 | ✅ | `EVENT version=1 endpoints=3 healthy=2 [https://127.0.0.1:8443(zone=zone-a,w=3,healthy=true), https://127.0.0.1:8444(zone=zone-a,w=2,healthy=false), https://127.0.0.1:8445(zone=zone-b,w=1,healthy=true)]`（zone/权重/健康映射与 CLA 一致：8444 为 UNHEALTHY，8444 端点权重回落 locality 权重 2，8445 回落 1） |
+| EDS v2 换端点 | ✅ | `EVENT version=2 endpoints=1 healthy=1 [https://127.0.0.1:9443(zone=zone-c,w=1,healthy=true)]` |
+| stale v1 被 NACK | ✅ | 控制面日志 `ACK ... nonce=e-3-stale-v1 err="stale endpoint version 1 (current 2)"`；客户端保持 v2 |
+| removed 清空 | ✅ | `EVENT version=3 endpoints=0 healthy=0 []`；`RESULT ... version=3 endpoints=0 acks=3 nacks=1 updates=3 removals=1` |
+| 策略演练回归 | ✅ | 改控制面后重跑 `XdsPolicyProbe`：`EVENT version=1` → `EVENT version=2`，`RESULT ... version=2, stale_rejected=1, updates=2, acks=2, nacks=1, lkg_version=2`（行为不变） |
+
+原始产物：`p1-results/eds-drill/`（`probe.txt`、`cp.log`）。
+
 复现（bench-host 上）：
 
 ```bash

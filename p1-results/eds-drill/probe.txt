@@ -1,0 +1,4 @@
+EVENT version=1 endpoints=3 healthy=2 [https://127.0.0.1:8443(zone=zone-a,w=3,healthy=true), https://127.0.0.1:8444(zone=zone-a,w=2,healthy=false), https://127.0.0.1:8445(zone=zone-b,w=1,healthy=true)]
+EVENT version=2 endpoints=1 healthy=1 [https://127.0.0.1:9443(zone=zone-c,w=1,healthy=true)]
+EVENT version=3 endpoints=0 healthy=0 []
+RESULT service=shop.v1.OrderService version=3 endpoints=0 acks=3 nacks=1 updates=3 removals=1
