@@ -6,7 +6,7 @@
 
 | 顺序 | 实验 | 可行性 | 主要依据 | 执行环境 | 状态 |
 |---|---|---|---|---|---|
-| 1 | **E1 互通** | 最高 | 单个 Go 模块即可：`grpc-go` 服务端 + `connect-go` 客户端；依赖仅 protobuf/grpc/connect 三个模块；本机已装 protoc 34.1、Go 1.25.5，插件可即时安装；无外部服务、无账号 | 本机 macOS arm64 | 进行中 |
+| 1 | **E1 互通** | 最高 | 单个 Go 模块即可：`grpc-go` 服务端 + `connect-go` 客户端；依赖仅 protobuf/grpc/connect 三个模块；本机已装 protoc 34.1、Go 1.25.5，插件可即时安装；无外部服务、无账号 | 本机 macOS arm64 | **通过**：50/50 断言，见 `e1-interop/RESULTS.md` |
 | 2 | **E5 外置治理** | 高 | 复用 E1 的 Go+gRPC 栈；delta xDS 只需 envoy discovery 两个消息类型；控制面与客户端都在同一仓库、同一进程组可控；唯一工作量是客户端 ~300 行与 LKG 状态机 | 本机 | 待执行 |
 | 3 | **E2 性能下限** | 中 | 客户端 `java.net.http.HttpClient` 现成；难点是 **JDK 没有内置 HTTP/2 服务端**，要用 `ServerSocket` + 最小 HPACK/帧解析自写（零依赖的代价要实测）；基准需独占机器，放 bench-host（32 核 / 125 GB，Linux 6/7） | bench-host（Linux x86_64）+ Java 17 | 待执行 |
 | 4 | **E4 Agent** | 中 | proto→MCP tools / A2A Agent Card 生成器纯解析 descriptor，简单；LLM 用 bench-host 上已运行的 `llama-server`（Qwen4-35B-A3B，OpenAI 兼容，:8082，需验证工具调用）；预算 429 逻辑在 E1 服务端上增量很小 | 本机生成 + bench-host 推理 | 待执行 |

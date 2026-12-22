@@ -1,0 +1,645 @@
+{
+  "all_pass": true,
+  "generated_at": "2026-12-22T09:42:41+08:00",
+  "passed": 50,
+  "results": [
+    {
+      "case": "unary_get_ok",
+      "target": "grpc-go  \u003c- connect-go(gRPC)",
+      "protocol": "gRPC",
+      "expected": "ok",
+      "got": "ok",
+      "pass": true,
+      "elapsed": "3ms"
+    },
+    {
+      "case": "unary_create_idempotent",
+      "target": "grpc-go  \u003c- connect-go(gRPC)",
+      "protocol": "gRPC",
+      "expected": "ok",
+      "got": "ok",
+      "pass": true,
+      "elapsed": "1ms",
+      "note": "两次同键调用返回同一对象"
+    },
+    {
+      "case": "missing_deadline",
+      "target": "grpc-go  \u003c- connect-go(gRPC)",
+      "protocol": "gRPC",
+      "expected": "invalid_argument / DUBBOX_DEADLINE_REQUIRED",
+      "got": "invalid_argument / DUBBOX_DEADLINE_REQUIRED",
+      "pass": true,
+      "reason": "DUBBOX_DEADLINE_REQUIRED",
+      "meta": {
+        "method": "/shop.v1.OrderService/GetOrder"
+      },
+      "elapsed": "1ms"
+    },
+    {
+      "case": "expired_deadline",
+      "target": "grpc-go  \u003c- connect-go(gRPC)",
+      "protocol": "gRPC",
+      "expected": "deadline_exceeded / DUBBOX_DEADLINE_EXPIRED",
+      "got": "deadline_exceeded / DUBBOX_DEADLINE_EXPIRED",
+      "pass": true,
+      "reason": "DUBBOX_DEADLINE_EXPIRED",
+      "meta": {
+        "method": "/shop.v1.OrderService/GetOrder"
+      },
+      "elapsed": "0s"
+    },
+    {
+      "case": "unknown_dubbox_header",
+      "target": "grpc-go  \u003c- connect-go(gRPC)",
+      "protocol": "gRPC",
+      "expected": "invalid_argument / DUBBOX_UNKNOWN_HEADER",
+      "got": "invalid_argument / DUBBOX_UNKNOWN_HEADER",
+      "pass": true,
+      "reason": "DUBBOX_UNKNOWN_HEADER",
+      "meta": {
+        "header": "dubbox-routing-hint",
+        "method": "/shop.v1.OrderService/GetOrder"
+      },
+      "elapsed": "0s"
+    },
+    {
+      "case": "client_supplied_principal",
+      "target": "grpc-go  \u003c- connect-go(gRPC)",
+      "protocol": "gRPC",
+      "expected": "permission_denied / DUBBOX_PRINCIPAL_CLIENT_SUPPLIED",
+      "got": "permission_denied / DUBBOX_PRINCIPAL_CLIENT_SUPPLIED",
+      "pass": true,
+      "reason": "DUBBOX_PRINCIPAL_CLIENT_SUPPLIED",
+      "meta": {
+        "method": "/shop.v1.OrderService/GetOrder"
+      },
+      "elapsed": "0s"
+    },
+    {
+      "case": "schema_hash_mismatch",
+      "target": "grpc-go  \u003c- connect-go(gRPC)",
+      "protocol": "gRPC",
+      "expected": "invalid_argument / DUBBOX_SCHEMA_MISMATCH",
+      "got": "invalid_argument / DUBBOX_SCHEMA_MISMATCH",
+      "pass": true,
+      "reason": "DUBBOX_SCHEMA_MISMATCH",
+      "meta": {
+        "actual_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "expected_hash": "f68924144f6a6112383e0e3287dfb9452a591fde4f20353684e325eebef359cc",
+        "method": "/shop.v1.OrderService/GetOrder"
+      },
+      "elapsed": "0s"
+    },
+    {
+      "case": "write_missing_idempotency_key",
+      "target": "grpc-go  \u003c- connect-go(gRPC)",
+      "protocol": "gRPC",
+      "expected": "invalid_argument / DUBBOX_IDEMPOTENCY_KEY_REQUIRED",
+      "got": "invalid_argument / DUBBOX_IDEMPOTENCY_KEY_REQUIRED",
+      "pass": true,
+      "reason": "DUBBOX_IDEMPOTENCY_KEY_REQUIRED",
+      "meta": {
+        "method": "/shop.v1.OrderService/CreateOrder"
+      },
+      "elapsed": "0s"
+    },
+    {
+      "case": "error_policy_denied",
+      "target": "grpc-go  \u003c- connect-go(gRPC)",
+      "protocol": "gRPC",
+      "expected": "permission_denied / DUBBOX_POLICY_DENIED",
+      "got": "permission_denied / DUBBOX_POLICY_DENIED",
+      "pass": true,
+      "reason": "DUBBOX_POLICY_DENIED",
+      "meta": {
+        "dubbox_code": "DUBBOX_POLICY_DENIED",
+        "fix_hint": "request an allow policy from the control plane",
+        "policy_id": "pol-deny-1"
+      },
+      "elapsed": "0s"
+    },
+    {
+      "case": "error_budget_exhausted",
+      "target": "grpc-go  \u003c- connect-go(gRPC)",
+      "protocol": "gRPC",
+      "expected": "resource_exhausted / DUBBOX_BUDGET_EXHAUSTED",
+      "got": "resource_exhausted / DUBBOX_BUDGET_EXHAUSTED",
+      "pass": true,
+      "reason": "DUBBOX_BUDGET_EXHAUSTED",
+      "meta": {
+        "dubbox_code": "DUBBOX_BUDGET_EXHAUSTED",
+        "limit": "20",
+        "retry_after_ms": "1000",
+        "scope": "calls"
+      },
+      "elapsed": "0s"
+    },
+    {
+      "case": "error_grpc_code_passthrough",
+      "target": "grpc-go  \u003c- connect-go(gRPC)",
+      "protocol": "gRPC",
+      "expected": "unavailable / DUBBOX_SIMULATED",
+      "got": "unavailable / DUBBOX_SIMULATED",
+      "pass": true,
+      "reason": "DUBBOX_SIMULATED",
+      "meta": {
+        "grpc_code": "14"
+      },
+      "elapsed": "0s"
+    },
+    {
+      "case": "server_stream_ok",
+      "target": "grpc-go  \u003c- connect-go(gRPC)",
+      "protocol": "gRPC",
+      "expected": "ok (3 msgs)",
+      "got": "ok (3 msgs)",
+      "pass": true,
+      "elapsed": "0s",
+      "note": "信封头在流上存活"
+    },
+    {
+      "case": "bidi_chat_ok",
+      "target": "grpc-go  \u003c- connect-go(gRPC)",
+      "protocol": "gRPC",
+      "expected": "ok (3 echoes)",
+      "got": "ok",
+      "pass": true,
+      "elapsed": "1ms",
+      "note": "双向流上信封头与 deadline 生效"
+    },
+    {
+      "case": "unary_get_ok",
+      "target": "connect-go \u003c- connect-go(gRPC-Web)",
+      "protocol": "gRPC-Web",
+      "expected": "ok",
+      "got": "ok",
+      "pass": true,
+      "elapsed": "4ms"
+    },
+    {
+      "case": "unary_create_idempotent",
+      "target": "connect-go \u003c- connect-go(gRPC-Web)",
+      "protocol": "gRPC-Web",
+      "expected": "ok",
+      "got": "ok",
+      "pass": true,
+      "elapsed": "2ms",
+      "note": "两次同键调用返回同一对象"
+    },
+    {
+      "case": "missing_deadline",
+      "target": "connect-go \u003c- connect-go(gRPC-Web)",
+      "protocol": "gRPC-Web",
+      "expected": "invalid_argument / DUBBOX_DEADLINE_REQUIRED",
+      "got": "invalid_argument / DUBBOX_DEADLINE_REQUIRED",
+      "pass": true,
+      "reason": "DUBBOX_DEADLINE_REQUIRED",
+      "meta": {
+        "method": "/shop.v1.OrderService/GetOrder"
+      },
+      "elapsed": "1ms"
+    },
+    {
+      "case": "expired_deadline",
+      "target": "connect-go \u003c- connect-go(gRPC-Web)",
+      "protocol": "gRPC-Web",
+      "expected": "deadline_exceeded / DUBBOX_DEADLINE_EXPIRED",
+      "got": "deadline_exceeded / DUBBOX_DEADLINE_EXPIRED",
+      "pass": true,
+      "reason": "DUBBOX_DEADLINE_EXPIRED",
+      "meta": {
+        "method": "/shop.v1.OrderService/GetOrder"
+      },
+      "elapsed": "0s"
+    },
+    {
+      "case": "unknown_dubbox_header",
+      "target": "connect-go \u003c- connect-go(gRPC-Web)",
+      "protocol": "gRPC-Web",
+      "expected": "invalid_argument / DUBBOX_UNKNOWN_HEADER",
+      "got": "invalid_argument / DUBBOX_UNKNOWN_HEADER",
+      "pass": true,
+      "reason": "DUBBOX_UNKNOWN_HEADER",
+      "meta": {
+        "header": "dubbox-routing-hint",
+        "method": "/shop.v1.OrderService/GetOrder"
+      },
+      "elapsed": "0s"
+    },
+    {
+      "case": "client_supplied_principal",
+      "target": "connect-go \u003c- connect-go(gRPC-Web)",
+      "protocol": "gRPC-Web",
+      "expected": "permission_denied / DUBBOX_PRINCIPAL_CLIENT_SUPPLIED",
+      "got": "permission_denied / DUBBOX_PRINCIPAL_CLIENT_SUPPLIED",
+      "pass": true,
+      "reason": "DUBBOX_PRINCIPAL_CLIENT_SUPPLIED",
+      "meta": {
+        "method": "/shop.v1.OrderService/GetOrder"
+      },
+      "elapsed": "0s"
+    },
+    {
+      "case": "schema_hash_mismatch",
+      "target": "connect-go \u003c- connect-go(gRPC-Web)",
+      "protocol": "gRPC-Web",
+      "expected": "invalid_argument / DUBBOX_SCHEMA_MISMATCH",
+      "got": "invalid_argument / DUBBOX_SCHEMA_MISMATCH",
+      "pass": true,
+      "reason": "DUBBOX_SCHEMA_MISMATCH",
+      "meta": {
+        "actual_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "expected_hash": "f68924144f6a6112383e0e3287dfb9452a591fde4f20353684e325eebef359cc",
+        "method": "/shop.v1.OrderService/GetOrder"
+      },
+      "elapsed": "1ms"
+    },
+    {
+      "case": "write_missing_idempotency_key",
+      "target": "connect-go \u003c- connect-go(gRPC-Web)",
+      "protocol": "gRPC-Web",
+      "expected": "invalid_argument / DUBBOX_IDEMPOTENCY_KEY_REQUIRED",
+      "got": "invalid_argument / DUBBOX_IDEMPOTENCY_KEY_REQUIRED",
+      "pass": true,
+      "reason": "DUBBOX_IDEMPOTENCY_KEY_REQUIRED",
+      "meta": {
+        "method": "/shop.v1.OrderService/CreateOrder"
+      },
+      "elapsed": "0s"
+    },
+    {
+      "case": "error_policy_denied",
+      "target": "connect-go \u003c- connect-go(gRPC-Web)",
+      "protocol": "gRPC-Web",
+      "expected": "permission_denied / DUBBOX_POLICY_DENIED",
+      "got": "permission_denied / DUBBOX_POLICY_DENIED",
+      "pass": true,
+      "reason": "DUBBOX_POLICY_DENIED",
+      "meta": {
+        "dubbox_code": "DUBBOX_POLICY_DENIED",
+        "fix_hint": "request an allow policy from the control plane",
+        "policy_id": "pol-deny-1"
+      },
+      "elapsed": "0s"
+    },
+    {
+      "case": "error_budget_exhausted",
+      "target": "connect-go \u003c- connect-go(gRPC-Web)",
+      "protocol": "gRPC-Web",
+      "expected": "resource_exhausted / DUBBOX_BUDGET_EXHAUSTED",
+      "got": "resource_exhausted / DUBBOX_BUDGET_EXHAUSTED",
+      "pass": true,
+      "reason": "DUBBOX_BUDGET_EXHAUSTED",
+      "meta": {
+        "dubbox_code": "DUBBOX_BUDGET_EXHAUSTED",
+        "limit": "20",
+        "retry_after_ms": "1000",
+        "scope": "calls"
+      },
+      "elapsed": "0s"
+    },
+    {
+      "case": "error_grpc_code_passthrough",
+      "target": "connect-go \u003c- connect-go(gRPC-Web)",
+      "protocol": "gRPC-Web",
+      "expected": "unavailable / DUBBOX_SIMULATED",
+      "got": "unavailable / DUBBOX_SIMULATED",
+      "pass": true,
+      "reason": "DUBBOX_SIMULATED",
+      "meta": {
+        "grpc_code": "14"
+      },
+      "elapsed": "0s"
+    },
+    {
+      "case": "server_stream_ok",
+      "target": "connect-go \u003c- connect-go(gRPC-Web)",
+      "protocol": "gRPC-Web",
+      "expected": "ok (3 msgs)",
+      "got": "ok (3 msgs)",
+      "pass": true,
+      "elapsed": "1ms",
+      "note": "信封头在流上存活"
+    },
+    {
+      "case": "unary_get_ok",
+      "target": "connect-go \u003c- connect-go(Connect+JSON)",
+      "protocol": "Connect(JSON)",
+      "expected": "ok",
+      "got": "ok",
+      "pass": true,
+      "elapsed": "4ms"
+    },
+    {
+      "case": "unary_create_idempotent",
+      "target": "connect-go \u003c- connect-go(Connect+JSON)",
+      "protocol": "Connect(JSON)",
+      "expected": "ok",
+      "got": "ok",
+      "pass": true,
+      "elapsed": "2ms",
+      "note": "两次同键调用返回同一对象"
+    },
+    {
+      "case": "missing_deadline",
+      "target": "connect-go \u003c- connect-go(Connect+JSON)",
+      "protocol": "Connect(JSON)",
+      "expected": "invalid_argument / DUBBOX_DEADLINE_REQUIRED",
+      "got": "invalid_argument / DUBBOX_DEADLINE_REQUIRED",
+      "pass": true,
+      "reason": "DUBBOX_DEADLINE_REQUIRED",
+      "meta": {
+        "method": "/shop.v1.OrderService/GetOrder"
+      },
+      "elapsed": "1ms"
+    },
+    {
+      "case": "expired_deadline",
+      "target": "connect-go \u003c- connect-go(Connect+JSON)",
+      "protocol": "Connect(JSON)",
+      "expected": "deadline_exceeded / DUBBOX_DEADLINE_EXPIRED",
+      "got": "deadline_exceeded / DUBBOX_DEADLINE_EXPIRED",
+      "pass": true,
+      "reason": "DUBBOX_DEADLINE_EXPIRED",
+      "meta": {
+        "method": "/shop.v1.OrderService/GetOrder"
+      },
+      "elapsed": "1ms"
+    },
+    {
+      "case": "unknown_dubbox_header",
+      "target": "connect-go \u003c- connect-go(Connect+JSON)",
+      "protocol": "Connect(JSON)",
+      "expected": "invalid_argument / DUBBOX_UNKNOWN_HEADER",
+      "got": "invalid_argument / DUBBOX_UNKNOWN_HEADER",
+      "pass": true,
+      "reason": "DUBBOX_UNKNOWN_HEADER",
+      "meta": {
+        "header": "dubbox-routing-hint",
+        "method": "/shop.v1.OrderService/GetOrder"
+      },
+      "elapsed": "0s"
+    },
+    {
+      "case": "client_supplied_principal",
+      "target": "connect-go \u003c- connect-go(Connect+JSON)",
+      "protocol": "Connect(JSON)",
+      "expected": "permission_denied / DUBBOX_PRINCIPAL_CLIENT_SUPPLIED",
+      "got": "permission_denied / DUBBOX_PRINCIPAL_CLIENT_SUPPLIED",
+      "pass": true,
+      "reason": "DUBBOX_PRINCIPAL_CLIENT_SUPPLIED",
+      "meta": {
+        "method": "/shop.v1.OrderService/GetOrder"
+      },
+      "elapsed": "0s"
+    },
+    {
+      "case": "schema_hash_mismatch",
+      "target": "connect-go \u003c- connect-go(Connect+JSON)",
+      "protocol": "Connect(JSON)",
+      "expected": "invalid_argument / DUBBOX_SCHEMA_MISMATCH",
+      "got": "invalid_argument / DUBBOX_SCHEMA_MISMATCH",
+      "pass": true,
+      "reason": "DUBBOX_SCHEMA_MISMATCH",
+      "meta": {
+        "actual_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "expected_hash": "f68924144f6a6112383e0e3287dfb9452a591fde4f20353684e325eebef359cc",
+        "method": "/shop.v1.OrderService/GetOrder"
+      },
+      "elapsed": "0s"
+    },
+    {
+      "case": "write_missing_idempotency_key",
+      "target": "connect-go \u003c- connect-go(Connect+JSON)",
+      "protocol": "Connect(JSON)",
+      "expected": "invalid_argument / DUBBOX_IDEMPOTENCY_KEY_REQUIRED",
+      "got": "invalid_argument / DUBBOX_IDEMPOTENCY_KEY_REQUIRED",
+      "pass": true,
+      "reason": "DUBBOX_IDEMPOTENCY_KEY_REQUIRED",
+      "meta": {
+        "method": "/shop.v1.OrderService/CreateOrder"
+      },
+      "elapsed": "1ms"
+    },
+    {
+      "case": "error_policy_denied",
+      "target": "connect-go \u003c- connect-go(Connect+JSON)",
+      "protocol": "Connect(JSON)",
+      "expected": "permission_denied / DUBBOX_POLICY_DENIED",
+      "got": "permission_denied / DUBBOX_POLICY_DENIED",
+      "pass": true,
+      "reason": "DUBBOX_POLICY_DENIED",
+      "meta": {
+        "dubbox_code": "DUBBOX_POLICY_DENIED",
+        "fix_hint": "request an allow policy from the control plane",
+        "policy_id": "pol-deny-1"
+      },
+      "elapsed": "0s"
+    },
+    {
+      "case": "error_budget_exhausted",
+      "target": "connect-go \u003c- connect-go(Connect+JSON)",
+      "protocol": "Connect(JSON)",
+      "expected": "resource_exhausted / DUBBOX_BUDGET_EXHAUSTED",
+      "got": "resource_exhausted / DUBBOX_BUDGET_EXHAUSTED",
+      "pass": true,
+      "reason": "DUBBOX_BUDGET_EXHAUSTED",
+      "meta": {
+        "dubbox_code": "DUBBOX_BUDGET_EXHAUSTED",
+        "limit": "20",
+        "retry_after_ms": "1000",
+        "scope": "calls"
+      },
+      "elapsed": "0s"
+    },
+    {
+      "case": "error_grpc_code_passthrough",
+      "target": "connect-go \u003c- connect-go(Connect+JSON)",
+      "protocol": "Connect(JSON)",
+      "expected": "unavailable / DUBBOX_SIMULATED",
+      "got": "unavailable / DUBBOX_SIMULATED",
+      "pass": true,
+      "reason": "DUBBOX_SIMULATED",
+      "meta": {
+        "grpc_code": "14"
+      },
+      "elapsed": "0s"
+    },
+    {
+      "case": "server_stream_ok",
+      "target": "connect-go \u003c- connect-go(Connect+JSON)",
+      "protocol": "Connect(JSON)",
+      "expected": "ok (3 msgs)",
+      "got": "ok (3 msgs)",
+      "pass": true,
+      "elapsed": "1ms",
+      "note": "信封头在流上存活"
+    },
+    {
+      "case": "unary_get_ok",
+      "target": "connect-go \u003c- connect-go(gRPC)",
+      "protocol": "gRPC",
+      "expected": "ok",
+      "got": "ok",
+      "pass": true,
+      "elapsed": "4ms"
+    },
+    {
+      "case": "unary_create_idempotent",
+      "target": "connect-go \u003c- connect-go(gRPC)",
+      "protocol": "gRPC",
+      "expected": "ok",
+      "got": "ok",
+      "pass": true,
+      "elapsed": "2ms",
+      "note": "两次同键调用返回同一对象"
+    },
+    {
+      "case": "missing_deadline",
+      "target": "connect-go \u003c- connect-go(gRPC)",
+      "protocol": "gRPC",
+      "expected": "invalid_argument / DUBBOX_DEADLINE_REQUIRED",
+      "got": "invalid_argument / DUBBOX_DEADLINE_REQUIRED",
+      "pass": true,
+      "reason": "DUBBOX_DEADLINE_REQUIRED",
+      "meta": {
+        "method": "/shop.v1.OrderService/GetOrder"
+      },
+      "elapsed": "1ms"
+    },
+    {
+      "case": "expired_deadline",
+      "target": "connect-go \u003c- connect-go(gRPC)",
+      "protocol": "gRPC",
+      "expected": "deadline_exceeded / DUBBOX_DEADLINE_EXPIRED",
+      "got": "deadline_exceeded / DUBBOX_DEADLINE_EXPIRED",
+      "pass": true,
+      "reason": "DUBBOX_DEADLINE_EXPIRED",
+      "meta": {
+        "method": "/shop.v1.OrderService/GetOrder"
+      },
+      "elapsed": "1ms"
+    },
+    {
+      "case": "unknown_dubbox_header",
+      "target": "connect-go \u003c- connect-go(gRPC)",
+      "protocol": "gRPC",
+      "expected": "invalid_argument / DUBBOX_UNKNOWN_HEADER",
+      "got": "invalid_argument / DUBBOX_UNKNOWN_HEADER",
+      "pass": true,
+      "reason": "DUBBOX_UNKNOWN_HEADER",
+      "meta": {
+        "header": "dubbox-routing-hint",
+        "method": "/shop.v1.OrderService/GetOrder"
+      },
+      "elapsed": "0s"
+    },
+    {
+      "case": "client_supplied_principal",
+      "target": "connect-go \u003c- connect-go(gRPC)",
+      "protocol": "gRPC",
+      "expected": "permission_denied / DUBBOX_PRINCIPAL_CLIENT_SUPPLIED",
+      "got": "permission_denied / DUBBOX_PRINCIPAL_CLIENT_SUPPLIED",
+      "pass": true,
+      "reason": "DUBBOX_PRINCIPAL_CLIENT_SUPPLIED",
+      "meta": {
+        "method": "/shop.v1.OrderService/GetOrder"
+      },
+      "elapsed": "0s"
+    },
+    {
+      "case": "schema_hash_mismatch",
+      "target": "connect-go \u003c- connect-go(gRPC)",
+      "protocol": "gRPC",
+      "expected": "invalid_argument / DUBBOX_SCHEMA_MISMATCH",
+      "got": "invalid_argument / DUBBOX_SCHEMA_MISMATCH",
+      "pass": true,
+      "reason": "DUBBOX_SCHEMA_MISMATCH",
+      "meta": {
+        "actual_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "expected_hash": "f68924144f6a6112383e0e3287dfb9452a591fde4f20353684e325eebef359cc",
+        "method": "/shop.v1.OrderService/GetOrder"
+      },
+      "elapsed": "1ms"
+    },
+    {
+      "case": "write_missing_idempotency_key",
+      "target": "connect-go \u003c- connect-go(gRPC)",
+      "protocol": "gRPC",
+      "expected": "invalid_argument / DUBBOX_IDEMPOTENCY_KEY_REQUIRED",
+      "got": "invalid_argument / DUBBOX_IDEMPOTENCY_KEY_REQUIRED",
+      "pass": true,
+      "reason": "DUBBOX_IDEMPOTENCY_KEY_REQUIRED",
+      "meta": {
+        "method": "/shop.v1.OrderService/CreateOrder"
+      },
+      "elapsed": "1ms"
+    },
+    {
+      "case": "error_policy_denied",
+      "target": "connect-go \u003c- connect-go(gRPC)",
+      "protocol": "gRPC",
+      "expected": "permission_denied / DUBBOX_POLICY_DENIED",
+      "got": "permission_denied / DUBBOX_POLICY_DENIED",
+      "pass": true,
+      "reason": "DUBBOX_POLICY_DENIED",
+      "meta": {
+        "dubbox_code": "DUBBOX_POLICY_DENIED",
+        "fix_hint": "request an allow policy from the control plane",
+        "policy_id": "pol-deny-1"
+      },
+      "elapsed": "0s"
+    },
+    {
+      "case": "error_budget_exhausted",
+      "target": "connect-go \u003c- connect-go(gRPC)",
+      "protocol": "gRPC",
+      "expected": "resource_exhausted / DUBBOX_BUDGET_EXHAUSTED",
+      "got": "resource_exhausted / DUBBOX_BUDGET_EXHAUSTED",
+      "pass": true,
+      "reason": "DUBBOX_BUDGET_EXHAUSTED",
+      "meta": {
+        "dubbox_code": "DUBBOX_BUDGET_EXHAUSTED",
+        "limit": "20",
+        "retry_after_ms": "1000",
+        "scope": "calls"
+      },
+      "elapsed": "0s"
+    },
+    {
+      "case": "error_grpc_code_passthrough",
+      "target": "connect-go \u003c- connect-go(gRPC)",
+      "protocol": "gRPC",
+      "expected": "unavailable / DUBBOX_SIMULATED",
+      "got": "unavailable / DUBBOX_SIMULATED",
+      "pass": true,
+      "reason": "DUBBOX_SIMULATED",
+      "meta": {
+        "grpc_code": "14"
+      },
+      "elapsed": "0s"
+    },
+    {
+      "case": "server_stream_ok",
+      "target": "connect-go \u003c- connect-go(gRPC)",
+      "protocol": "gRPC",
+      "expected": "ok (3 msgs)",
+      "got": "ok (3 msgs)",
+      "pass": true,
+      "elapsed": "1ms",
+      "note": "信封头在流上存活"
+    },
+    {
+      "case": "bidi_chat_ok",
+      "target": "connect-go \u003c- connect-go(gRPC)",
+      "protocol": "gRPC",
+      "expected": "ok (3 echoes)",
+      "got": "ok",
+      "pass": true,
+      "elapsed": "1ms",
+      "note": "双向流上信封头与 deadline 生效"
+    }
+  ],
+  "schema_hash": "f68924144f6a6112383e0e3287dfb9452a591fde4f20353684e325eebef359cc",
+  "total": 50
+}
