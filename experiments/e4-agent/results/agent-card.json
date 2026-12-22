@@ -1,0 +1,119 @@
+{
+  "name": "shop.v1.OrderService",
+  "description": "订单服务：用于验证 Dubbox/1 路径、调用信封与 gRPC 生态互通。",
+  "version": "0.1.0",
+  "protocolVersion": "0.3.0",
+  "url": "https://shop.example.com/dubbox",
+  "preferredTransport": "HTTP+JSON",
+  "capabilities": {
+    "pushNotifications": false,
+    "stateTransitionHistory": false,
+    "streaming": true
+  },
+  "defaultInputModes": [
+    "application/json"
+  ],
+  "defaultOutputModes": [
+    "application/json"
+  ],
+  "skills": [
+    {
+      "id": "shop_v1_OrderService_GetOrder",
+      "name": "GetOrder",
+      "description": "读取一笔订单。只读方法（safe），不要求幂等键。",
+      "tags": [
+        "shop.v1.OrderService"
+      ],
+      "inputModes": [
+        "application/json"
+      ],
+      "outputModes": [
+        "application/json"
+      ],
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "orderId": {
+            "description": "订单号。",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
+    },
+    {
+      "id": "shop_v1_OrderService_CreateOrder",
+      "name": "CreateOrder",
+      "description": "创建一笔订单。写方法，必须携带 dubbox-idempotency-key。",
+      "tags": [
+        "shop.v1.OrderService"
+      ],
+      "inputModes": [
+        "application/json"
+      ],
+      "outputModes": [
+        "application/json"
+      ],
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "orderId": {
+            "description": "订单号（同时作为幂等键的业务来源）。",
+            "type": "string"
+          },
+          "qty": {
+            "description": "数量，必须大于 0。",
+            "type": "integer"
+          },
+          "sku": {
+            "description": "商品 SKU。",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
+    },
+    {
+      "id": "shop_v1_OrderService_Fail",
+      "name": "Fail",
+      "description": "按指定错误码失败，用于验证错误体映射到 gRPC 状态码。",
+      "tags": [
+        "shop.v1.OrderService"
+      ],
+      "inputModes": [
+        "application/json"
+      ],
+      "outputModes": [
+        "application/json"
+      ],
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "dubboxCode": {
+            "description": "期望附带的 Dubbox 扩展错误码，例如 DUBBOX_POLICY_DENIED。",
+            "type": "string"
+          },
+          "grpcCode": {
+            "description": "期望的 gRPC 状态码（0-16）。",
+            "type": "integer"
+          },
+          "message": {
+            "description": "错误消息。",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
+    }
+  ],
+  "securitySchemes": {
+    "mtls": {
+      "type": "mutualTLS"
+    }
+  },
+  "security": [
+    {
+      "mtls": []
+    }
+  ]
+}

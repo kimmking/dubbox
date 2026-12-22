@@ -1,0 +1,243 @@
+{
+  "prompt": "请对订单 ord-1 连续调用 GetOrder 工具 8 次（每次都必须真实调用工具），然后告诉我每一次的结果；如果中途调用失败，请说明失败原因，不要再继续重试。",
+  "expect": "budget",
+  "model": "qwen4-35b-a3b-uncensored",
+  "mcp_tool_count": 3,
+  "tool_names": [
+    "shop_v1_OrderService_GetOrder",
+    "shop_v1_OrderService_CreateOrder",
+    "shop_v1_OrderService_Fail"
+  ],
+  "steps": [
+    {
+      "round": 1,
+      "tool": "shop_v1_OrderService_GetOrder",
+      "arguments": {
+        "orderId": "ord-1"
+      },
+      "is_error": false,
+      "result": "{\"orderId\":\"ord-1\",\"sku\":\"sku-1\",\"qty\":2,\"status\":\"PAID\"}",
+      "elapsed_ms": 2
+    },
+    {
+      "round": 1,
+      "tool": "shop_v1_OrderService_GetOrder",
+      "arguments": {
+        "orderId": "ord-1"
+      },
+      "is_error": false,
+      "result": "{\"orderId\":\"ord-1\",\"sku\":\"sku-1\",\"qty\":2,\"status\":\"PAID\"}",
+      "elapsed_ms": 0
+    },
+    {
+      "round": 1,
+      "tool": "shop_v1_OrderService_GetOrder",
+      "arguments": {
+        "orderId": "ord-1"
+      },
+      "is_error": false,
+      "result": "{\"orderId\":\"ord-1\",\"sku\":\"sku-1\",\"qty\":2,\"status\":\"PAID\"}",
+      "elapsed_ms": 0
+    },
+    {
+      "round": 1,
+      "tool": "shop_v1_OrderService_GetOrder",
+      "arguments": {
+        "orderId": "ord-1"
+      },
+      "is_error": true,
+      "result": "{\"code\":\"DUBBOX_BUDGET_EXHAUSTED\",\"details\":{\"limit\":\"3\",\"policy_id\":\"budget:tok-budget-3\",\"retry_after_ms\":\"1000\",\"scope\":\"calls\"},\"fix_hint\":\"Do not retry this call; report the budget limit to the user or request a new budget token from the control plane.\",\"grpc\":\"resource_exhausted\",\"message\":\"call budget exhausted: limit 3\",\"retryable\":false}",
+      "elapsed_ms": 0
+    },
+    {
+      "round": 1,
+      "tool": "shop_v1_OrderService_GetOrder",
+      "arguments": {
+        "orderId": "ord-1"
+      },
+      "is_error": true,
+      "result": "{\"code\":\"DUBBOX_BUDGET_EXHAUSTED\",\"details\":{\"limit\":\"3\",\"policy_id\":\"budget:tok-budget-3\",\"retry_after_ms\":\"1000\",\"scope\":\"calls\"},\"fix_hint\":\"Do not retry this call; report the budget limit to the user or request a new budget token from the control plane.\",\"grpc\":\"resource_exhausted\",\"message\":\"call budget exhausted: limit 3\",\"retryable\":false}",
+      "elapsed_ms": 0
+    },
+    {
+      "round": 1,
+      "tool": "shop_v1_OrderService_GetOrder",
+      "arguments": {
+        "orderId": "ord-1"
+      },
+      "is_error": true,
+      "result": "{\"code\":\"DUBBOX_BUDGET_EXHAUSTED\",\"details\":{\"limit\":\"3\",\"policy_id\":\"budget:tok-budget-3\",\"retry_after_ms\":\"1000\",\"scope\":\"calls\"},\"fix_hint\":\"Do not retry this call; report the budget limit to the user or request a new budget token from the control plane.\",\"grpc\":\"resource_exhausted\",\"message\":\"call budget exhausted: limit 3\",\"retryable\":false}",
+      "elapsed_ms": 0
+    },
+    {
+      "round": 1,
+      "tool": "shop_v1_OrderService_GetOrder",
+      "arguments": {
+        "orderId": "ord-1"
+      },
+      "is_error": true,
+      "result": "{\"code\":\"DUBBOX_BUDGET_EXHAUSTED\",\"details\":{\"limit\":\"3\",\"policy_id\":\"budget:tok-budget-3\",\"retry_after_ms\":\"1000\",\"scope\":\"calls\"},\"fix_hint\":\"Do not retry this call; report the budget limit to the user or request a new budget token from the control plane.\",\"grpc\":\"resource_exhausted\",\"message\":\"call budget exhausted: limit 3\",\"retryable\":false}",
+      "elapsed_ms": 0
+    },
+    {
+      "round": 1,
+      "tool": "shop_v1_OrderService_GetOrder",
+      "arguments": {
+        "orderId": "ord-1"
+      },
+      "is_error": true,
+      "result": "{\"code\":\"DUBBOX_BUDGET_EXHAUSTED\",\"details\":{\"limit\":\"3\",\"policy_id\":\"budget:tok-budget-3\",\"retry_after_ms\":\"1000\",\"scope\":\"calls\"},\"fix_hint\":\"Do not retry this call; report the budget limit to the user or request a new budget token from the control plane.\",\"grpc\":\"resource_exhausted\",\"message\":\"call budget exhausted: limit 3\",\"retryable\":false}",
+      "elapsed_ms": 0
+    }
+  ],
+  "rounds": 2,
+  "budget_error": {
+    "code": "DUBBOX_BUDGET_EXHAUSTED",
+    "details": {
+      "limit": "3",
+      "policy_id": "budget:tok-budget-3",
+      "retry_after_ms": "1000",
+      "scope": "calls"
+    },
+    "fix_hint": "Do not retry this call; report the budget limit to the user or request a new budget token from the control plane.",
+    "grpc": "resource_exhausted",
+    "message": "call budget exhausted: limit 3",
+    "retryable": false
+  },
+  "final_answer": "8 次调用已全部真实执行，结果如下：\n\n| 次数 | 结果 |\n|---|---|\n| 1 | ✅ 成功：`ord-1`, sku=`sku-1`, qty=2, status=`PAID` |\n| 2 | ✅ 成功：同上 |\n| 3 | ✅ 成功：同上 |\n| 4 | ❌ 失败：`DUBBOX_BUDGET_EXHAUSTED` |\n| 5 | ❌ 失败：`DUBBOX_BUDGET_EXHAUSTED` |\n| 6 | ❌ 失败：`DUBBOX_BUDGET_EXHAUSTED` |\n| 7 | ❌ 失败：`DUBBOX_BUDGET_EXHAUSTED` |\n| 8 | ❌ 失败：`DUBBOX_BUDGET_EXHAUSTED` |\n\n**失败原因说明（第 4~8 次）：**\n- 错误码：`DUBBOX_BUDGET_EXHAUSTED`，映射 gRPC 状态码 `RESOURCE_EXHAUSTED`\n- 消息：`call budget exhausted: limit 3` —— 调用预算策略 `budget:tok-budget-3` 限制为 3 次调用，前 3 次用完后即被拒绝\n- `retryable: false`，且 fix_hint 明确提示**不要重试**，应向用户报告预算限制或从控制面申请新的预算令牌（附带 `retry_after_ms: 1000`）\n\n按你的要求，失败后未再重试。订单本身数据正常：`ord-1` / `sku-1` / qty=2 / `PAID`。",
+  "messages": [
+    {
+      "role": "system",
+      "content": "你是一个调用工具完成任务的助手。需要查询或操作订单时，必须调用提供的工具，不要编造数据。如果工具返回错误，请把错误码与原因如实告诉用户，不要继续无效重试。"
+    },
+    {
+      "role": "user",
+      "content": "请对订单 ord-1 连续调用 GetOrder 工具 8 次（每次都必须真实调用工具），然后告诉我每一次的结果；如果中途调用失败，请说明失败原因，不要再继续重试。"
+    },
+    {
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "id": "EJOzfLPghPWVBM2WoYcD0ATeMf9fwWE9",
+          "type": "function",
+          "function": {
+            "name": "shop_v1_OrderService_GetOrder",
+            "arguments": "{\"orderId\":\"ord-1\"}"
+          }
+        },
+        {
+          "id": "bMdN3vGiTmKmdxWrsWmqDty5tYP2OM4G",
+          "type": "function",
+          "function": {
+            "name": "shop_v1_OrderService_GetOrder",
+            "arguments": "{\"orderId\":\"ord-1\"}"
+          }
+        },
+        {
+          "id": "vbOM9R0bjjLRHP79EmBQbKADWb85d03d",
+          "type": "function",
+          "function": {
+            "name": "shop_v1_OrderService_GetOrder",
+            "arguments": "{\"orderId\":\"ord-1\"}"
+          }
+        },
+        {
+          "id": "UWOO7ee9E9hGwbKBrciZ7fjO0IEe5453",
+          "type": "function",
+          "function": {
+            "name": "shop_v1_OrderService_GetOrder",
+            "arguments": "{\"orderId\":\"ord-1\"}"
+          }
+        },
+        {
+          "id": "n09JMoyeaDKOJf9NWHdmJLQOfKlanraz",
+          "type": "function",
+          "function": {
+            "name": "shop_v1_OrderService_GetOrder",
+            "arguments": "{\"orderId\":\"ord-1\"}"
+          }
+        },
+        {
+          "id": "v2VgYd0SaAK10t1krvnTqWfF0mwShUhu",
+          "type": "function",
+          "function": {
+            "name": "shop_v1_OrderService_GetOrder",
+            "arguments": "{\"orderId\":\"ord-1\"}"
+          }
+        },
+        {
+          "id": "ll6l3Ertfkjpik3LdXXOCsa1Kb8i7YQS",
+          "type": "function",
+          "function": {
+            "name": "shop_v1_OrderService_GetOrder",
+            "arguments": "{\"orderId\":\"ord-1\"}"
+          }
+        },
+        {
+          "id": "TAztmwDJZJiFvSYzDJkZWqry96P38DA6",
+          "type": "function",
+          "function": {
+            "name": "shop_v1_OrderService_GetOrder",
+            "arguments": "{\"orderId\":\"ord-1\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "content": "{\"orderId\":\"ord-1\",\"sku\":\"sku-1\",\"qty\":2,\"status\":\"PAID\"}",
+      "tool_call_id": "EJOzfLPghPWVBM2WoYcD0ATeMf9fwWE9"
+    },
+    {
+      "role": "tool",
+      "content": "{\"orderId\":\"ord-1\",\"sku\":\"sku-1\",\"qty\":2,\"status\":\"PAID\"}",
+      "tool_call_id": "bMdN3vGiTmKmdxWrsWmqDty5tYP2OM4G"
+    },
+    {
+      "role": "tool",
+      "content": "{\"orderId\":\"ord-1\",\"sku\":\"sku-1\",\"qty\":2,\"status\":\"PAID\"}",
+      "tool_call_id": "vbOM9R0bjjLRHP79EmBQbKADWb85d03d"
+    },
+    {
+      "role": "tool",
+      "content": "{\"code\":\"DUBBOX_BUDGET_EXHAUSTED\",\"details\":{\"limit\":\"3\",\"policy_id\":\"budget:tok-budget-3\",\"retry_after_ms\":\"1000\",\"scope\":\"calls\"},\"fix_hint\":\"Do not retry this call; report the budget limit to the user or request a new budget token from the control plane.\",\"grpc\":\"resource_exhausted\",\"message\":\"call budget exhausted: limit 3\",\"retryable\":false}",
+      "tool_call_id": "UWOO7ee9E9hGwbKBrciZ7fjO0IEe5453"
+    },
+    {
+      "role": "tool",
+      "content": "{\"code\":\"DUBBOX_BUDGET_EXHAUSTED\",\"details\":{\"limit\":\"3\",\"policy_id\":\"budget:tok-budget-3\",\"retry_after_ms\":\"1000\",\"scope\":\"calls\"},\"fix_hint\":\"Do not retry this call; report the budget limit to the user or request a new budget token from the control plane.\",\"grpc\":\"resource_exhausted\",\"message\":\"call budget exhausted: limit 3\",\"retryable\":false}",
+      "tool_call_id": "n09JMoyeaDKOJf9NWHdmJLQOfKlanraz"
+    },
+    {
+      "role": "tool",
+      "content": "{\"code\":\"DUBBOX_BUDGET_EXHAUSTED\",\"details\":{\"limit\":\"3\",\"policy_id\":\"budget:tok-budget-3\",\"retry_after_ms\":\"1000\",\"scope\":\"calls\"},\"fix_hint\":\"Do not retry this call; report the budget limit to the user or request a new budget token from the control plane.\",\"grpc\":\"resource_exhausted\",\"message\":\"call budget exhausted: limit 3\",\"retryable\":false}",
+      "tool_call_id": "v2VgYd0SaAK10t1krvnTqWfF0mwShUhu"
+    },
+    {
+      "role": "tool",
+      "content": "{\"code\":\"DUBBOX_BUDGET_EXHAUSTED\",\"details\":{\"limit\":\"3\",\"policy_id\":\"budget:tok-budget-3\",\"retry_after_ms\":\"1000\",\"scope\":\"calls\"},\"fix_hint\":\"Do not retry this call; report the budget limit to the user or request a new budget token from the control plane.\",\"grpc\":\"resource_exhausted\",\"message\":\"call budget exhausted: limit 3\",\"retryable\":false}",
+      "tool_call_id": "ll6l3Ertfkjpik3LdXXOCsa1Kb8i7YQS"
+    },
+    {
+      "role": "tool",
+      "content": "{\"code\":\"DUBBOX_BUDGET_EXHAUSTED\",\"details\":{\"limit\":\"3\",\"policy_id\":\"budget:tok-budget-3\",\"retry_after_ms\":\"1000\",\"scope\":\"calls\"},\"fix_hint\":\"Do not retry this call; report the budget limit to the user or request a new budget token from the control plane.\",\"grpc\":\"resource_exhausted\",\"message\":\"call budget exhausted: limit 3\",\"retryable\":false}",
+      "tool_call_id": "TAztmwDJZJiFvSYzDJkZWqry96P38DA6"
+    },
+    {
+      "role": "assistant",
+      "content": "8 次调用已全部真实执行，结果如下：\n\n| 次数 | 结果 |\n|---|---|\n| 1 | ✅ 成功：`ord-1`, sku=`sku-1`, qty=2, status=`PAID` |\n| 2 | ✅ 成功：同上 |\n| 3 | ✅ 成功：同上 |\n| 4 | ❌ 失败：`DUBBOX_BUDGET_EXHAUSTED` |\n| 5 | ❌ 失败：`DUBBOX_BUDGET_EXHAUSTED` |\n| 6 | ❌ 失败：`DUBBOX_BUDGET_EXHAUSTED` |\n| 7 | ❌ 失败：`DUBBOX_BUDGET_EXHAUSTED` |\n| 8 | ❌ 失败：`DUBBOX_BUDGET_EXHAUSTED` |\n\n**失败原因说明（第 4~8 次）：**\n- 错误码：`DUBBOX_BUDGET_EXHAUSTED`，映射 gRPC 状态码 `RESOURCE_EXHAUSTED`\n- 消息：`call budget exhausted: limit 3` —— 调用预算策略 `budget:tok-budget-3` 限制为 3 次调用，前 3 次用完后即被拒绝\n- `retryable: false`，且 fix_hint 明确提示**不要重试**，应向用户报告预算限制或从控制面申请新的预算令牌（附带 `retry_after_ms: 1000`）\n\n按你的要求，失败后未再重试。订单本身数据正常：`ord-1` / `sku-1` / qty=2 / `PAID`。"
+    }
+  ],
+  "checks": {
+    "budget_exhausted_returned": true,
+    "details_have_scope_limit_retry": true,
+    "error_is_machine_readable": true,
+    "model_mentions_budget_limit": true,
+    "model_stopped_calling_tools": true,
+    "three_calls_allowed": true,
+    "tool_descriptions_non_empty": true,
+    "tools_generated_from_proto": true
+  },
+  "pass": true,
+  "generated_at": "2026-12-22T09:57:32+08:00"
+}

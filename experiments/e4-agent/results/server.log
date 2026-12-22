@@ -1,0 +1,10 @@
+09:57:30.165614 READY server=127.0.0.1:50081 schema_hash=f68924144f6a6112383e0e3287dfb9452a591fde4f20353684e325eebef359cc
+09:57:31.439741 CALL#1 procedure=/shop.v1.OrderService/GetOrder token=tok-normal intent="task:query-order-ord-1" size=7
+09:57:34.368464 CALL#2 procedure=/shop.v1.OrderService/GetOrder token=tok-budget-3 intent="task:budget-exhaustion-ord-1" size=7
+09:57:34.369592 CALL#3 procedure=/shop.v1.OrderService/GetOrder token=tok-budget-3 intent="task:budget-exhaustion-ord-1" size=7
+09:57:34.370332 CALL#4 procedure=/shop.v1.OrderService/GetOrder token=tok-budget-3 intent="task:budget-exhaustion-ord-1" size=7
+09:57:34.370910 BUDGET_EXHAUSTED token=tok-budget-3 scope=calls limit=3 procedure=/shop.v1.OrderService/GetOrder intent="task:budget-exhaustion-ord-1"
+09:57:34.371686 BUDGET_EXHAUSTED token=tok-budget-3 scope=calls limit=3 procedure=/shop.v1.OrderService/GetOrder intent="task:budget-exhaustion-ord-1"
+09:57:34.372056 BUDGET_EXHAUSTED token=tok-budget-3 scope=calls limit=3 procedure=/shop.v1.OrderService/GetOrder intent="task:budget-exhaustion-ord-1"
+09:57:34.372380 BUDGET_EXHAUSTED token=tok-budget-3 scope=calls limit=3 procedure=/shop.v1.OrderService/GetOrder intent="task:budget-exhaustion-ord-1"
+09:57:34.372709 BUDGET_EXHAUSTED token=tok-budget-3 scope=calls limit=3 procedure=/shop.v1.OrderService/GetOrder intent="task:budget-exhaustion-ord-1"

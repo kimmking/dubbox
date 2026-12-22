@@ -1,0 +1,1 @@
+{"checks":{"answer_grounded_in_tool_result":true,"no_fabrication":true,"tool_called":true,"tool_descriptions_non_empty":true,"tools_generated_from_proto":true},"err_calls":0,"final_answer":"查询结果如下：\n\n- **订单号**：ord-1\n- **SKU**：sku-1\n- **数量**：2\n- **状态**：PAID（已支付）\n\n订单 ord-1 当前处于 **已支付** 状态。","ok_calls":1,"pass":true,"rounds":2}

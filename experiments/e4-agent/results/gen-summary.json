@@ -1,0 +1,12 @@
+{
+  "handwritten_descriptions": 0,
+  "lint": "ok",
+  "skills": 3,
+  "streaming_methods_skipped": 2,
+  "tool_names": [
+    "shop_v1_OrderService_GetOrder",
+    "shop_v1_OrderService_CreateOrder",
+    "shop_v1_OrderService_Fail"
+  ],
+  "tools": 3
+}

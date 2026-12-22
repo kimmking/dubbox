@@ -1,0 +1,66 @@
+{
+  "prompt": "请帮我查询订单 ord-1 的当前状态，并告诉我查询结果。",
+  "expect": "normal",
+  "model": "qwen4-35b-a3b-uncensored",
+  "mcp_tool_count": 3,
+  "tool_names": [
+    "shop_v1_OrderService_GetOrder",
+    "shop_v1_OrderService_CreateOrder",
+    "shop_v1_OrderService_Fail"
+  ],
+  "steps": [
+    {
+      "round": 1,
+      "tool": "shop_v1_OrderService_GetOrder",
+      "arguments": {
+        "orderId": "ord-1"
+      },
+      "is_error": false,
+      "result": "{\"orderId\":\"ord-1\",\"sku\":\"sku-1\",\"qty\":2,\"status\":\"PAID\"}",
+      "elapsed_ms": 2
+    }
+  ],
+  "rounds": 2,
+  "final_answer": "查询结果如下：\n\n- **订单号**：ord-1\n- **SKU**：sku-1\n- **数量**：2\n- **状态**：PAID（已支付）\n\n订单 ord-1 当前处于 **已支付** 状态。",
+  "messages": [
+    {
+      "role": "system",
+      "content": "你是一个调用工具完成任务的助手。需要查询或操作订单时，必须调用提供的工具，不要编造数据。如果工具返回错误，请把错误码与原因如实告诉用户，不要继续无效重试。"
+    },
+    {
+      "role": "user",
+      "content": "请帮我查询订单 ord-1 的当前状态，并告诉我查询结果。"
+    },
+    {
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "id": "afikXvLVDNdNaSs0Pl9QLpXxiBE4OKiz",
+          "type": "function",
+          "function": {
+            "name": "shop_v1_OrderService_GetOrder",
+            "arguments": "{\"orderId\":\"ord-1\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "content": "{\"orderId\":\"ord-1\",\"sku\":\"sku-1\",\"qty\":2,\"status\":\"PAID\"}",
+      "tool_call_id": "afikXvLVDNdNaSs0Pl9QLpXxiBE4OKiz"
+    },
+    {
+      "role": "assistant",
+      "content": "查询结果如下：\n\n- **订单号**：ord-1\n- **SKU**：sku-1\n- **数量**：2\n- **状态**：PAID（已支付）\n\n订单 ord-1 当前处于 **已支付** 状态。"
+    }
+  ],
+  "checks": {
+    "answer_grounded_in_tool_result": true,
+    "no_fabrication": true,
+    "tool_called": true,
+    "tool_descriptions_non_empty": true,
+    "tools_generated_from_proto": true
+  },
+  "pass": true,
+  "generated_at": "2026-12-22T09:57:30+08:00"
+}
