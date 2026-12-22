@@ -3,9 +3,10 @@
 **结论**：P1 中可在本仓库闭环的两块已完成并实测通过——
 **P1.1 内核治理执行点**（Resolver + 3 均衡器 + PolicyCache LKG + RetryBudget + SPIFFE principal 注入 + Call Ledger + 遥测）与
 **P1.2 xDS delta 策略客户端**（可选 artifact `dubbox-resolver-xds`，对 E5 Go 控制面完成 v1→v2→stale NACK、LKG 重启恢复、`kill -9` 控制面后 fail-static）。
-全量 **66 个测试**（含 P1.3 新增）在 Java 21 与 Java 17 运行时均通过（0 失败）。
+全量 **70 个测试**（含 P1.3 / P1.4 新增）在 Java 21 与 Java 17 运行时均通过（0 失败）。
 P1 退出条件中的「3 个内部服务影子流量 2 周」需要真实业务环境，尚未执行；其余可离线验证项已闭环。
 
+**P1.4 补丁（2026-12-23）**：OTLP/HTTP JSON 指标导出器（可选模块 `dubbox-telemetry-otel`，仅 JDK），补上 P1 里最后一个可离线闭环的可观测缺口。
 **P1.3 补丁（2026-12-23）**：上一轮遗留的两项已闭环——xDS **EDS 端点解析**（`XdsEndpointClient`，delta EDS/ClusterLoadAssignment）
 与**策略字段执行语义**（spec 0.3 的两个新语义码 `DUBBOX_MESSAGE_TOO_LARGE` / `DUBBOX_RATE_LIMITED`，数据面执行 `max_message_bytes` / `max_qps_per_principal`）。
 全量测试 **66 个**（core 40 + codec 5 + transport 18 + xds 3），Java 17 与 21 运行时均通过。
@@ -19,7 +20,7 @@ P1 退出条件中的「3 个内部服务影子流量 2 周」需要真实业务
 | xDS policy（delta）+ LKG | ✅ 已实现 | `PolicyCache`（版本严格递增、stale 拒绝计数、Properties LKG 原子写盘/重启加载/损坏回落默认）；可选模块 `dubbox-resolver-xds` 的 `XdsPolicyClient`（ADS `DeltaAggregatedResources`、resource `default`、type URL `dubbox.policy.v1.DubboxPolicy`、ACK/NACK error_detail） | bench-host 上对 E5 Go 控制面实测：v1→v2 热更新、stale v1 被 NACK（`stale policy version 1 (current 2)`）、LKG 落盘 version=2、重启静态读取 version=2；`kill -9` 控制面后保持 v2 并后台重连（reconnects=4） |
 | xDS resolver（endpoints） | ✅ 已实现（P1.3） | 可选模块 `dubbox-resolver-xds` 的 `XdsEndpointClient implements Resolver`：delta ADS 订阅 `type.googleapis.com/envoy.config.endpoint.v3.ClusterLoadAssignment`，资源名 = 服务名；CLA → `EndpointSet`（locality.zone → zone、端点/局部权重、UNHEALTHY/DEGRADED/TIMEOUT → 不健康、socket address → `https://host:port`）；版本严格递增（stale NACK）、断连保持 LKG 并按 `initial_resource_versions` 续传、`removed_resources` 清空端点（下线语义，不保留 LKG） | `XdsEndpointClientTest` 2 个测试：v1 三端点（zone/权重/健康映射）→ v2 单端点 → stale v1 NACK 保持 v2 → removed 清空端点，ACK≥3；并作为 Resolver 驱动 `GovernedClient`，v2 更新后调用自动切到新端点 |
 | Call Ledger | ✅ 已实现 | `CallRecord` + `JsonlCallLedger`；client（GovernedClient）与 server（H2Server）双端记录：method、principal、tenant、intent、delegation_sha256、schema_hash、budget_id、attempts、endpoint、status、grpc_code、latency_us、request_bytes、request_sha256、policy_id；**不落 payload 原文** | 集成测试逐字段断言；`request_sha256` 与请求体 SHA-256 一致；`delegation_sha256` 为委派链哈希；JSON 中无 payload 字段 |
-| OTel 可观测 | ◐ 接口与命名已实现 | `TelemetrySink`（只发射、不阻塞热路径）+ `JsonlTelemetrySink`；指标名按 OTel 语义：`rpc.dubbox.client.duration`、`rpc.dubbox.server.duration`、`rpc.dubbox.retry.budget.remaining`、`rpc.dubbox.budget.exhausted`、`rpc.dubbox.policy.denied`（属性 `rpc.method`、`status`、`rpc.grpc.status_code`） | 集成测试断言五类指标均发射；**真实 OTLP 导出器**（`/v1/metrics`）未实现，需要时作为可选 artifact `dubbox-telemetry-otel` |
+| OTel 可观测 | ✅ 已实现（含 P1.4 OTLP 导出） | `TelemetrySink`（只发射、不阻塞热路径）+ `JsonlTelemetrySink`；指标名按 OTel 语义：`rpc.dubbox.client.duration`、`rpc.dubbox.server.duration`、`rpc.dubbox.retry.budget.remaining`、`rpc.dubbox.budget.exhausted`、`rpc.dubbox.policy.denied`、`rpc.dubbox.rate.limited`、`rpc.dubbox.message.too.large`（属性 `rpc.method`、`status`、`rpc.grpc.status_code`）；可选模块 `dubbox-telemetry-otel` 的 `OtlpHttpTelemetrySink`：OTLP/HTTP JSON（`ExportMetricsServiceRequest`，`/v1/metrics`，仅 JDK HttpClient，0 第三方依赖），emit 入队无锁、后台 daemon 线程按 `flushIntervalMs` 批量导出 | 集成测试断言七类指标均发射；`OtlpHttpTelemetrySinkTest` 4 测试：真实 `HttpServer` 收包核对 `resourceMetrics`/`resource.attributes`（service.name）/`scopeMetrics`/`gauge.dataPoints`/`timeUnixNano` 字符串/`asDouble`/点级 attributes、周期 flush、端点不可达只计数不抛（`failedExports=1`）、有界缓冲丢弃计数（`maxBufferedPoints=2` → `droppedPoints=1`）；导出样例用 Python `json.load` 验证为合法 JSON |
 | 安全默认（mTLS） | ✅ | TLS 1.3 + ALPN h2 + 必选客户端证书；明文仅测试/loopback 显式构造 | Conformance 10 测试 + Governance 5 测试均在 mTLS 下通过 |
 
 ## 2. 端到端实测（bench-host，xDS delta 演练）
@@ -66,10 +67,11 @@ sleep 2.2; kill -9 $CONTROL_PLANE_PID; wait
 | dubbox-codec-proto | 5 | 既有 |
 | dubbox-transport-http | 18 | Conformance 10 + `GovernanceIntegrationTest` 5 + `PolicyLimitsIntegrationTest` 3（413 / 429 / 指标） |
 | dubbox-resolver-xds | 3 | `XdsPolicyClientTest` 1 + `XdsEndpointClientTest` 2（EDS 映射/更新/NACK/移除 + 驱动 GovernedClient） |
-| **合计** | **66** | Java 17 与 Java 21 运行时均全过 |
+| dubbox-telemetry-otel | 4 | OTLP JSON 形状 / 周期 flush / 失败计数 / 有界缓冲（P1.4） |
+| **合计** | **70** | Java 17 与 Java 21 运行时均全过 |
 
-- 主代码：**3,796 行**（core 1,865 + codec 124 + transport 1,179 + xds 628），仍远低于内核预算 ≤ 20,000 行 / core 6,000 行。
-- 依赖纪律：`dubbox-core/codec/transport` 仍 **0 第三方运行时依赖**；xDS 依赖只存在于可选模块 `dubbox-resolver-xds`（classpath 32 jar / 53 MB，含 33 MB 的 controlplane api 全量 envoy proto）。
+- 主代码：**4,075 行**（core 1,865 + codec 124 + transport 1,179 + xds 628 + telemetry-otel 279），仍远低于内核预算 ≤ 20,000 行 / core 6,000 行。`dubbox-core/codec/transport` 仍 0 第三方运行时依赖；`dubbox-resolver-xds` 与 `dubbox-telemetry-otel` 为可选 artifact。
+- 依赖纪律：`dubbox-core/codec/transport` 仍 **0 第三方运行时依赖**；xDS 依赖只存在于可选模块 `dubbox-resolver-xds`（classpath 32 jar / 53 MB，含 33 MB 的 controlplane api 全量 envoy proto）；`dubbox-telemetry-otel` 只用 JDK `HttpClient`（0 第三方依赖）。
 - 错误模型 0.2：新增 `DUBBOX_UNAVAILABLE`（gRPC 14 / HTTP 503 / retryable=true）；`DUBBOX_POLICY_DENIED` metadata 补 `fix_hint`。
 - 错误模型 0.3：新增 `DUBBOX_MESSAGE_TOO_LARGE`（8/413，`limit_bytes`/`actual_bytes`）与 `DUBBOX_RATE_LIMITED`（8/429，`limit_qps`/`retry_after_ms`，retryable=true）。`spec/dubbox-1.md` §4.2/§4.5、`spec/schema/error-body.schema.json`、`spec/conformance/cases.json`（17 用例）、`validate.py` REGISTRY 已同步，`validate.py` 全 PASS。
 
@@ -82,6 +84,6 @@ sleep 2.2; kill -9 $CONTROL_PLANE_PID; wait
    `DUBBOX_MESSAGE_TOO_LARGE`（8/413，`limit_bytes`/`actual_bytes`，不重试）、`DUBBOX_RATE_LIMITED`（8/429，`retryable=true`，`limit_qps`/`retry_after_ms`）。
    实现：`DubboxException` 两个工厂、`QpsLimiter`（方法 × principal 令牌桶，拒绝不排队）、`GovernedClient` 客户端同口径预检、`H2Server` 服务端执行；
    遥测新增 `rpc.dubbox.rate.limited` / `rpc.dubbox.message.too.large`。`PolicyLimitsIntegrationTest` 3 测试实测边界（64 放行 / 65 拒）、10 qps 前 10 放行第 11 拒（retry_after_ms=100）退避 150ms 后恢复、指标发射。
-4. **OTLP 导出**：当前 `JsonlTelemetrySink` 为 OTel 命名 JSONL；真正 OTLP/HTTP 导出器留给 `dubbox-telemetry-otel` 可选模块。
+4. ~~**OTLP 导出**~~（P1.4 已闭环）：可选模块 `dubbox-telemetry-otel` 的 `OtlpHttpTelemetrySink` 实现 OTLP/HTTP JSON 导出（`/v1/metrics`）；仅用 JDK `HttpClient`，无第三方依赖；有界缓冲（默认 10,000 点，满了丢新点计数）与失败计数（不重试、不反噬数据面）。**未做**：OTLP gRPC（`:4317`）形态与 Trace/Log 桥接；真实 OTel Collector 端到端联调（测试用本地 `HttpServer` 收包）。
 5. **P1.3 性能影响与验证边界**：服务端限额检查全部在 `policySource != null` 分支内（KernelBench 无策略源，零开销）；客户端 `GovernedClient` 只多一次 `requestBody.length > maxMessageBytes()` 比较（无分配）。本轮 bench-host 不可达，**未重跑 grpc 同轮对照**；本机 macOS Java 17 冒烟 `KernelBench` 通过（sequential n=20,000 / concurrent8 n=24,000，无错误；跨机数字不与 bench-host 对照）。
 6. **P0.2 性能回归（已重跑，bench-host，Java 21 + G1GC 1g）**：治理钩子在 `ledger == NOOP && telemetry == NOOP && policySource == null` 时不解析额外信封字段/不做哈希/JSON（KernelBench 路径）。P1 构建 3 轮中位 vs grpc-java 21 同轮对照：sequential p99 **137.6 µs vs 189.3 µs（−27%）**、concurrent8 p99 **267.8 µs vs 332.7 µs（−19.5%）**，启动 2 ms，均在「≤ grpc +10%」阈值内；原始输出 `p1-results/p1-bench-bench-host.txt`。KernelBench 已适配强制 mTLS（同目录 `client.pem/client.key`，并把服务线程设为 daemon 防止异常时悬挂退出）。
