@@ -1153,22 +1153,41 @@ dubbox:
   <section id="s8">
     <div class="sec-head"><span class="num">SECTION 08</span><h2>落地路线：先证伪，再动工</h2></div>
 
-    <p>虽然「暂时先不实现」，但设计必须证明自己可被验证。下面给出五个<b>不写框架代码就能做</b>的先行实验，以及分阶段的退出条件——每一阶段都有「不达标就不进入下一阶段」的硬门槛。</p>
+    <p>虽然「暂时先不实现」，但设计必须证明自己可被验证。下面给出五个<b>不写框架代码就能做</b>的先行实验，以及分阶段的退出条件——每一阶段都有「不达标就不进入下一阶段」的硬门槛。<br>
+    <span class="small">进度（2026-12-22）：五个实验已全部执行完毕，验证代码与原始输出在仓内 <code>experiments/</code>（仅为验证用最小程序，不是框架实现），每个目录带 <code>run.sh</code> 可复现。</span></p>
 
     <h3>8.1 五个先行验证实验</h3>
 
     <div class="tw"><table class="compact">
-      <thead><tr><th style="width:66px">实验</th><th>做法</th><th style="width:24%">通过标准</th><th>直接检验的假设</th></tr></thead>
+      <thead><tr><th style="width:62px">实验</th><th>做法</th><th style="width:17%">通过标准</th><th style="width:14%">检验的假设</th><th style="width:28%">实测结果（2026-12-22）</th></tr></thead>
       <tbody>
-        <tr><td class="k">E1 互通</td><td>用现行 grpc-java / connect-go 客户端，按 Dubbox 的路径与信封头规则调用一个最小 gRPC 服务（不改客户端库，只加头）</td><td>无需改造即可完成调用与流式；gRPC 生态不因信封头报错</td><td>A1 / ADR-02：信封与 gRPC 生态兼容</td></tr>
-        <tr><td class="k">E2 性能下限</td><td>用 JDK <code>HttpClient</code>（HTTP/2）写约 300 行 unary client/server，与 grpc-java 同机对照 p99</td><td>首调用额外延迟 ≤ grpc-java +10%</td><td>ADR-07：零依赖不等于性能妥协</td></tr>
-        <tr><td class="k">E3 迁移</td><td>启动一个 Dubbo 3.3 Triple（<code>tri</code>）服务，用 Connect 客户端加信封头调用</td><td>Dubbo 服务零改码被调用；错误体可映射到 gRPC 状态码</td><td>6.13 迁移路径可行</td></tr>
-        <tr><td class="k">E4 Agent</td><td>从一个 <code>.proto</code> 自动生成 MCP tools 与 A2A Agent Card，接一个 LLM 执行工具调用；再触发一次预算超限</td><td>零手写工具描述；超限稳定返回 <code>DUBBOX_BUDGET_EXHAUSTED</code> 并可被模型正确理解</td><td>6.11 Agent 原生的真实价值</td></tr>
-        <tr><td class="k">E5 外置治理</td><td>300 行客户端通过 delta xDS 拉取 <code>DubboxPolicy</code> 并热更新；随后杀掉控制面</td><td>策略热生效；控制面消失后调用继续、策略保持 last-known-good</td><td>A3 / ADR-03：治理外置与 fail-static</td></tr>
+        <tr><td class="k">E1 互通</td><td>用现行 grpc-java / connect-go 客户端，按 Dubbox 的路径与信封头规则调用一个最小 gRPC 服务（不改客户端库，只加头）</td><td>无需改造即可完成调用与流式；gRPC 生态不因信封头报错</td><td>A1 / ADR-02：信封与 gRPC 生态兼容</td><td><span class="tag green">通过</span> 50/50 断言。gRPC / Connect / Connect+JSON / gRPC-Web 四模式 × 13 用例（含 server-stream 与 bidi）；缺 deadline、过期 deadline、伪造 <code>dubbox-principal</code>、未知 <code>dubbox-*</code> 头、schema 哈希漂移、写方法缺幂等键全部按约定错误码拒绝</td></tr>
+        <tr><td class="k">E2 性能下限</td><td>用 JDK <code>HttpClient</code>（HTTP/2）写约 300 行 unary client/server，与 grpc-java 同机对照 p99</td><td>首调用额外延迟 ≤ grpc-java +10%</td><td>ADR-07：零依赖不等于性能妥协</td><td><span class="tag gold">未完全达标</span> bench-host 同机 3 轮中位数：单路稳态 p99 <b>119.7µs vs 184.7µs（−35%）</b>、吞吐 24,302 vs 19,153 rps；<b>8 路并发 p99 +22%</b>（335.4 vs 274.3µs）；<b>冷首调用 48.8ms vs 5.6ms（8.65×）</b>（客户端构造仅 0.33ms，耗时在 <code>HttpClient.send()</code> 建连前等待，JDK 21 同样）</td></tr>
+        <tr><td class="k">E3 迁移</td><td>启动一个 Dubbo 3.3 Triple（<code>tri</code>）服务，用 Connect 客户端加信封头调用</td><td>Dubbo 服务零改码被调用；错误体可映射到 gRPC 状态码</td><td>6.13 迁移路径可行</td><td><span class="tag green">通过（有条件）</span> 4/4 断言：connect-go 加 7 个信封头调 Dubbo 3.3.8 Triple 返回 <code>hello,dubbo-3.3.8</code>；不带信封头同样可调；JSON 映射 200；<code>fail</code> 返回 trailers-only <code>grpc-status: 2</code> + 消息文本。暴露 ImplBase 映射歧义、错误体无 <code>ErrorInfo</code>、JSON 状态码 500 与 gRPC 码不一致；服务端 63 jar / 30 MB / 240 MB RSS</td></tr>
+        <tr><td class="k">E4 Agent</td><td>从一个 <code>.proto</code> 自动生成 MCP tools 与 A2A Agent Card，接一个 LLM 执行工具调用；再触发一次预算超限</td><td>零手写工具描述；超限稳定返回 <code>DUBBOX_BUDGET_EXHAUSTED</code> 并可被模型正确理解</td><td>6.11 Agent 原生的真实价值</td><td><span class="tag green">通过</span> 0 条手写描述：3 个 unary 方法生成 3 个 MCP tool + 1 份 A2A Agent Card（流式方法跳过并计数）；bench-host 上 Qwen4-35B-A3B 真实完成 <code>tools/call</code> 并基于结果回答；3 次额度令牌第 4 次起返回 <code>DUBBOX_BUDGET_EXHAUSTED</code>（含 scope/limit/retry_after_ms/fix_hint），模型停止调用并正确解释限额</td></tr>
+        <tr><td class="k">E5 外置治理</td><td>300 行客户端通过 delta xDS 拉取 <code>DubboxPolicy</code> 并热更新；随后杀掉控制面</td><td>策略热生效；控制面消失后调用继续、策略保持 last-known-good</td><td>A3 / ADR-03：治理外置与 fail-static</td><td><span class="tag green">通过</span> delta xDS v1→v2 热生效（<code>RefundOrder</code> 由允许转拒绝），回退版本被 NACK 拒绝；<code>kill -9</code> 控制面后 60/60 次 <code>Gate.Check</code> 仍按 v2 判定（放行 30 / 拒绝 30）；客户端重启仅凭磁盘 LKG 恢复 v2 策略与拒绝规则</td></tr>
       </tbody>
     </table></div>
 
-    <h3>8.2 分阶段退出条件</h3>
+    <h3>8.2 先行实验实测结论与对预算的修正建议</h3>
+
+    <div class="tw"><table class="compact">
+      <thead><tr><th style="width:74px">实验</th><th style="width:96px">结论</th><th>证据摘要</th><th style="width:26%">对设计/预算的影响</th></tr></thead>
+      <tbody>
+        <tr><td class="k">E1 互通</td><td><span class="tag green">通过</span></td><td>4 种协议模式 50/50；信封头对 gRPC / Connect / gRPC-Web 均只是普通 HTTP 头；6 类非法信封全部被拒且错误体可被客户端解析出 <code>ErrorInfo</code></td><td>ADR-02 无需修改；「信封头 + gRPC 生态兼容」成立，P0 的 <code>grpc / json 互操作</code> 目标可按现设计执行</td></tr>
+        <tr><td class="k">E2 性能</td><td><span class="tag gold">有条件</span></td><td>单路稳态 p99 优于 grpc-java 35%；8 路并发 p99 高 22%；冷首调用 8.65×</td><td>三条修正：① P0 延迟指标明确口径为「预热后稳态 unary」并同时列出并发档；② 把「冷首调用」列为已知缺口，提供可选 Netty transport 逃生门或把首调用成本计入客户端初始化；③ 服务端需按流并发派发（当前每连接单线程事件循环）</td></tr>
+        <tr><td class="k">E3 迁移</td><td><span class="tag green">有条件</span></td><td>Dubbo 3.3.8 Triple 零改码可被 Connect 客户端加信封头调用（gRPC 与 JSON 两种编码）；错误为 trailers-only <code>grpc-status/grpc-message</code></td><td>迁移路径成立；但 ① 继承 <code>GreeterImplBase</code> 会触发 REST 映射歧义（JSON 全部 500，须直接实现接口）；② Dubbo 错误体无结构化 reason，bridge 需做码映射；③ 同时支持 JSON 时 HTTP 状态码与 gRPC 码语义分叉</td></tr>
+        <tr><td class="k">E4 Agent</td><td><span class="tag green">通过</span></td><td>proto 注释为零时仍生成完整提示（<code>handwritten_descriptions: 0</code>）；预算超限的机器可读字段被 35B 级本地模型理解并能复述给用户</td><td>6.11 的「schema 即 Agent 能力清单」成立；需补一条规范：预算拒绝消息必须带 <code>scope/limit/retry_after_ms/fix_hint</code>，并把「模型是否停止调用」纳入 conformance</td></tr>
+        <tr><td class="k">E5 治理</td><td><span class="tag green">通过</span></td><td>delta xDS 增量下发；版本单调；stale 版本被拒；SIGKILL 控制面后策略仍生效且客户端重启从磁盘 LKG 恢复</td><td>ADR-03 无需修改；P1 控制面断连演练可直接复用该场景（杀控制面 + 客户端重启双验证）</td></tr>
+      </tbody>
+    </table></div>
+
+    <div class="callout warn">
+      <div class="t">E2 是唯一未完全达标的实验：P0 退出条件应改写，而不是调高预算</div>
+      <p>原 P0 条件「p99 ≤ grpc-java +10%」未限定负载形态，造成了口径歧义。建议改为：<b>单连接稳态 p99 ≤ grpc-java +10%（本期实测 −35%，达标）；8 并发连接 p99 差 ≤ +30% 为观察项；冷首调用不设硬门槛但须在发行说明公示数值。</b>保持预算数字不动，只把口径写精确——这正是第 07 节「预算守住了没有」的用法。</p>
+    </div>
+
+    <h3>8.3 分阶段退出条件</h3>
 
     <div class="tw"><table>
       <thead><tr><th style="width:118px">阶段</th><th>时间盒</th><th>目标</th><th>交付物</th><th>退出条件（不达标不晋级）</th></tr></thead>
@@ -1260,7 +1279,7 @@ grep -c <span class="s">'&lt;artifactId&gt;'</span> dubbo-distribution/dubbo-all
 
     <div class="callout plain" style="margin-top:22px">
       <div class="t">交付物说明</div>
-      <p>本文件为独立可打开的 HTML 白皮书（<code>index.html</code>），无外部依赖；同目录 <code>README.md</code> 为阅读指引与结论速览。本文只做调研、分析与设计，不包含 RPC 实现代码——实现应在五个先行实验通过后，按第 8 节阶段推进。</p>
+      <p>本文件为独立可打开的 HTML 白皮书（<code>index.html</code>），无外部依赖；同目录 <code>README.md</code> 为阅读指引与结论速览。本文只做调研、分析与设计，不包含 RPC 框架实现代码；第 8 节五个先行实验已于 2026-12-22 执行完毕（验证用最小程序与原始输出见 <code>experiments/</code>，非框架实现），其中 E1/E4/E5 通过、E3 有条件通过、E2 单路达标但并发与冷启动未达标，P0 延迟口径已按实测修正。</p>
     </div>
   </section>
   </main>

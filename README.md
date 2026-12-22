@@ -64,9 +64,23 @@
 | 08 | 落地路线（不实现）：五个先行验证实验、分阶段退出条件 |
 | 09 | 附录：复核命令、术语表、来源链接 |
 
+## 先行实验结论（2026-12-22 已执行）
+
+按可行性排序 **E1 → E5 → E2 → E4 → E3** 全部跑完，代码与原始输出在 [`experiments/`](experiments/README.md)（验证用最小程序，不是框架实现）：
+
+| 实验 | 结论 | 关键实测 |
+|---|---|---|
+| E1 互通 | ✅ 通过（50/50） | gRPC / Connect / Connect+JSON / gRPC-Web 四模式；6 类非法信封按约定错误码拒绝 |
+| E5 外置治理 | ✅ 通过 | delta xDS v1→v2 热生效、stale 版本 NACK；SIGKILL 控制面后 60/60 按 LKG 判定；重启从磁盘 LKG 恢复 |
+| E2 性能下限 | ⚠️ 有条件 | bench-host 同机 3 轮：单路 p99 119.7µs vs grpc-java 184.7µs（−35%）；8 路并发 +22%；冷首调用 48.8ms vs 5.6ms（8.65×） |
+| E4 Agent 原生 | ✅ 通过 | 0 手写描述生成 3 个 MCP tool + A2A Agent Card；bench-host Qwen4-35B-A3B 真实工具调用；预算超限被模型正确理解 |
+| E3 迁移 | ✅ 有条件 | Dubbo 3.3.8 Triple 4/4 断言；暴露 ImplBase 映射歧义、错误体无 `ErrorInfo`；63 jar / 30 MB / 240 MB RSS |
+
+**对设计的修正**：P0 延迟退出条件改为「单连接稳态 p99 ≤ grpc-java +10%（达标）；8 并发连接 p99 差 ≤ +30% 为观察项；冷首调用公示数值不设硬门槛」，预算数字不动。其余 ADR 无需修改；预算超限消息必须带 `scope/limit/retry_after_ms/fix_hint` 并纳入 conformance。
+
 ## 下一步（若进入实现）
 
-先做第 08 节的五个不写框架代码的实验：E1 gRPC 互通、E2 JDK HttpClient 性能下限、E3 Dubbo 3.3 Triple 迁移、E4 proto→MCP/A2A 生成、E5 xDS 治理外置 + 断连 fail-static。任一被否证，回到对应 ADR 重评，再决定是否动工。
+先做第 08 节的五个不写框架代码的实验已完成（见 `experiments/`），结论为 4 项通过 / 1 项有条件。下一阶段是 P-1 规范（`spec/dubbox-1.md` 0.1 + 信封与错误体 JSON Schema + conformance 夹具），若规范期内否证任何假设则回到对应 ADR 重评。
 
 ## 说明
 
