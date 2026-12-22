@@ -74,4 +74,4 @@ sleep 2.2; kill -9 $CONTROL_PLANE_PID; wait
 2. **xDS 端点解析（EDS）**：`XdsPolicyClient` 当前只订阅 `DubboxPolicy`；`EndpointSet` 的 xDS 来源（EDS/CLA 解析、健康/区域/权重映射）未接入。
 3. **策略字段执行语义**：`max_qps_per_principal` 与 `max_message_bytes` 已解析、持久化但尚未在数据面执行（需先在 spec 0.3 明确拒绝码与 metadata，再实现）。
 4. **OTLP 导出**：当前 `JsonlTelemetrySink` 为 OTel 命名 JSONL；真正 OTLP/HTTP 导出器留给 `dubbox-telemetry-otel` 可选模块。
-5. **P0.2 性能回归**：治理钩子在 `ledger == NOOP && telemetry == NOOP && policySource == null` 时不额外做哈希/JSON（KernelBench 路径不受影响），但尚未在 bench-host 上重跑 P0.2 基准数字，列入下一轮回归。
+5. **P0.2 性能回归（已重跑，bench-host，Java 21 + G1GC 1g）**：治理钩子在 `ledger == NOOP && telemetry == NOOP && policySource == null` 时不解析额外信封字段/不做哈希/JSON（KernelBench 路径）。P1 构建 3 轮中位 vs grpc-java 21 同轮对照：sequential p99 **137.6 µs vs 189.3 µs（−27%）**、concurrent8 p99 **267.8 µs vs 332.7 µs（−19.5%）**，启动 2 ms，均在「≤ grpc +10%」阈值内；原始输出 `p1-results/p1-bench-bench-host.txt`。KernelBench 已适配强制 mTLS（同目录 `client.pem/client.key`，并把服务线程设为 daemon 防止异常时悬挂退出）。

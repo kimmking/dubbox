@@ -23,13 +23,20 @@ public final class KernelBench {
     public static void main(String[] args) throws Exception {
         int port = Integer.parseInt(args[0]);
         javax.net.ssl.SSLContext serverCtx = Pem.context(args[1], args[2], args[3]);
-        javax.net.ssl.SSLContext clientCtx = Pem.context(args[1], args[2], args[3]);
+        // P1：H2Server 强制 mTLS 后，客户端使用同目录的 client.pem / client.key（存在时）
+        java.nio.file.Path certDir = java.nio.file.Path.of(args[1]).toAbsolutePath().getParent();
+        String clientCert = java.nio.file.Files.exists(certDir.resolve("client.pem"))
+                ? certDir.resolve("client.pem").toString() : args[1];
+        String clientKey = java.nio.file.Files.exists(certDir.resolve("client.key"))
+                ? certDir.resolve("client.key").toString() : args[2];
+        javax.net.ssl.SSLContext clientCtx = Pem.context(clientCert, clientKey, args[3]);
 
         H2Server server = new H2Server(port, HASH, serverCtx);
         server.register("dubbox.bench.v1.Bench/Echo", (ctx, body) -> body);
         Thread serverThread = new Thread(() -> {
             try { server.start(); } catch (Exception ignored) {}
         });
+        serverThread.setDaemon(true);
         long t0 = System.nanoTime();
         serverThread.start();
         // 等就绪

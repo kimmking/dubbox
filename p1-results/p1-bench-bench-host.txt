@@ -1,0 +1,19 @@
+## round 1
+{"startup_ms":2}
+{"scenario":"sequential","n":20000,"mean_us":48.4,"p50_us":31.1,"p99_us":137.6,"rps":20661}
+{"scenario":"concurrent8","n":24000,"mean_us":111.2,"p50_us":93.7,"p99_us":276.2,"rps":8993}
+## round 2
+{"startup_ms":2}
+{"scenario":"sequential","n":20000,"mean_us":46.7,"p50_us":31.7,"p99_us":146.2,"rps":21403}
+{"scenario":"concurrent8","n":24000,"mean_us":107.2,"p50_us":92.2,"p99_us":264.1,"rps":9325}
+## round 3
+{"startup_ms":2}
+{"scenario":"sequential","n":20000,"mean_us":46.1,"p50_us":35.9,"p99_us":129.9,"rps":21692}
+{"scenario":"concurrent8","n":24000,"mean_us":110.1,"p50_us":93.4,"p99_us":267.8,"rps":9082}
+## grpc-java 21 control (same session, 1 round, RUN_TAG=p1ctl OPT_TAG=grpc21 PHASES=grpc ./bench.sh)
+{"impl":"grpc-java","scenario":"cold_first_call","n":20,"errors":0,"median_ms":5.92,"p90_ms":8.42,"mean_ms":6.01}
+{"impl":"grpc-java","scenario":"sequential","n":20000,"errors":0,"rps":18441,"mean_us":54.2,"p50_us":35.6,"p90_us":99.1,"p99_us":189.3,"p999_us":436.1,"max_us":2085.1}
+{"impl":"grpc-java","scenario":"concurrent8","n":24000,"errors":0,"rps":72850,"mean_us":108.8,"p50_us":78.7,"p90_us":177.4,"p99_us":332.7,"p999_us":1321.8,"max_us":1608.3}
+## protocol
+# KernelBench: java -Xms1g -Xmx1g -XX:+UseG1GC -cp core:codec:transport dev.dubbox.transport.KernelBench <port> certs/server.pem certs/server.key certs/ca.pem
+# (P1: H2Server forces needClientAuth; KernelBench uses certs/client.pem+client.key when present)
