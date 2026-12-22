@@ -4,7 +4,16 @@
   "title": "Dubbox/1 错误体（JSON 形态）",
   "description": "google.rpc.Status 的 Dubbox 规范投影：code=DUBBOX_* 语义 reason，grpc/grpc_code=基础 gRPC 码，details=ErrorInfo metadata。同一错误在三种形态下必须产出相同 code/grpc/details。",
   "type": "object",
-  "required": ["code", "grpc", "grpc_code", "message", "retryable", "retry_after_ms", "fix_hint", "details"],
+  "required": [
+    "code",
+    "grpc",
+    "grpc_code",
+    "message",
+    "retryable",
+    "retry_after_ms",
+    "fix_hint",
+    "details"
+  ],
   "properties": {
     "code": {
       "type": "string",
@@ -25,17 +34,32 @@
         "DUBBOX_UNKNOWN_METHOD",
         "DUBBOX_UNAVAILABLE",
         "DUBBOX_INTERNAL",
-        "DUBBOX_SIMULATED"
+        "DUBBOX_SIMULATED",
+        "DUBBOX_MESSAGE_TOO_LARGE",
+        "DUBBOX_RATE_LIMITED"
       ]
     },
     "grpc": {
       "type": "string",
       "description": "gRPC 状态码小写名",
       "enum": [
-        "ok", "cancelled", "unknown", "invalid_argument", "deadline_exceeded",
-        "not_found", "already_exists", "permission_denied", "resource_exhausted",
-        "failed_precondition", "aborted", "out_of_range", "unimplemented",
-        "internal", "unavailable", "data_loss", "unauthenticated"
+        "ok",
+        "cancelled",
+        "unknown",
+        "invalid_argument",
+        "deadline_exceeded",
+        "not_found",
+        "already_exists",
+        "permission_denied",
+        "resource_exhausted",
+        "failed_precondition",
+        "aborted",
+        "out_of_range",
+        "unimplemented",
+        "internal",
+        "unavailable",
+        "data_loss",
+        "unauthenticated"
       ]
     },
     "grpc_code": {
@@ -50,65 +74,229 @@
       "maximum": 599,
       "description": "JSON 形态的 HTTP 状态码，按 spec §4.1 映射表"
     },
-    "message": { "type": "string", "minLength": 1 },
-    "retryable": { "type": "boolean" },
-    "retry_after_ms": { "type": "integer", "minimum": 0 },
-    "fix_hint": { "type": "string", "minLength": 1 },
+    "message": {
+      "type": "string",
+      "minLength": 1
+    },
+    "retryable": {
+      "type": "boolean"
+    },
+    "retry_after_ms": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "fix_hint": {
+      "type": "string",
+      "minLength": 1
+    },
     "details": {
       "type": "object",
       "description": "ErrorInfo metadata；必带字段按 reason 区分（见 allOf）",
       "properties": {
-        "scope": { "type": "string", "enum": ["calls", "bytes", "cost", "depth"] },
-        "limit": { "type": ["string", "integer"] },
-        "retry_after_ms": { "type": ["string", "integer"], "minimum": 0 },
-        "policy_id": { "type": "string" },
-        "expected_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
-        "actual_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
-        "header": { "type": "string" },
-        "version": { "type": "string" },
-        "value": { "type": "string" },
-        "deadline_ms": { "type": ["string", "integer"] },
-        "method": { "type": "string" }
+        "scope": {
+          "type": "string",
+          "enum": [
+            "calls",
+            "bytes",
+            "cost",
+            "depth"
+          ]
+        },
+        "limit": {
+          "type": [
+            "string",
+            "integer"
+          ]
+        },
+        "retry_after_ms": {
+          "type": [
+            "string",
+            "integer"
+          ],
+          "minimum": 0
+        },
+        "policy_id": {
+          "type": "string"
+        },
+        "expected_hash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "actual_hash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "header": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        },
+        "deadline_ms": {
+          "type": [
+            "string",
+            "integer"
+          ]
+        },
+        "method": {
+          "type": "string"
+        },
+        "limit_bytes": {
+          "type": [
+            "string",
+            "integer"
+          ],
+          "minimum": 0
+        },
+        "actual_bytes": {
+          "type": [
+            "string",
+            "integer"
+          ],
+          "minimum": 0
+        },
+        "limit_qps": {
+          "type": [
+            "string",
+            "integer"
+          ],
+          "minimum": 0
+        }
       }
     }
   },
   "allOf": [
     {
-      "if": { "properties": { "code": { "const": "DUBBOX_BUDGET_EXHAUSTED" } } },
+      "if": {
+        "properties": {
+          "code": {
+            "const": "DUBBOX_BUDGET_EXHAUSTED"
+          }
+        }
+      },
       "then": {
         "properties": {
-          "grpc": { "const": "resource_exhausted" },
-          "grpc_code": { "const": 8 },
-          "http_status": { "const": 429 }
-        },
-        "properties": { "details": { "required": ["scope", "limit", "retry_after_ms"] } }
+          "details": {
+            "required": [
+              "scope",
+              "limit",
+              "retry_after_ms"
+            ]
+          }
+        }
       }
     },
     {
-      "if": { "properties": { "code": { "const": "DUBBOX_POLICY_DENIED" } } },
+      "if": {
+        "properties": {
+          "code": {
+            "const": "DUBBOX_POLICY_DENIED"
+          }
+        }
+      },
       "then": {
-        "properties": { "grpc": { "const": "permission_denied" }, "grpc_code": { "const": 7 } },
-        "properties": { "details": { "required": ["policy_id"] } }
+        "properties": {
+          "details": {
+            "required": [
+              "policy_id"
+            ]
+          }
+        }
       }
     },
     {
-      "if": { "properties": { "code": { "const": "DUBBOX_SCHEMA_MISMATCH" } } },
+      "if": {
+        "properties": {
+          "code": {
+            "const": "DUBBOX_SCHEMA_MISMATCH"
+          }
+        }
+      },
       "then": {
-        "properties": { "grpc": { "const": "invalid_argument" }, "grpc_code": { "const": 3 } },
-        "properties": { "details": { "required": ["expected_hash", "actual_hash"] } }
+        "properties": {
+          "details": {
+            "required": [
+              "expected_hash",
+              "actual_hash"
+            ]
+          }
+        }
       }
     },
     {
-      "if": { "properties": { "code": { "const": "DUBBOX_DEADLINE_EXPIRED" } } },
+      "if": {
+        "properties": {
+          "code": {
+            "const": "DUBBOX_DEADLINE_EXPIRED"
+          }
+        }
+      },
       "then": {
-        "properties": { "grpc": { "const": "deadline_exceeded" }, "grpc_code": { "const": 4 } }
+        "properties": {
+          "grpc": {
+            "const": "deadline_exceeded"
+          },
+          "grpc_code": {
+            "const": 4
+          }
+        }
       }
     },
     {
-      "if": { "properties": { "code": { "const": "DUBBOX_UNAVAILABLE" } } },
+      "if": {
+        "properties": {
+          "code": {
+            "const": "DUBBOX_UNAVAILABLE"
+          }
+        }
+      },
       "then": {
-        "properties": { "grpc": { "const": "unavailable" }, "grpc_code": { "const": 14 } },
-        "properties": { "http_status": { "const": 503 } }
+        "properties": {
+          "http_status": {
+            "const": 503
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "const": "DUBBOX_MESSAGE_TOO_LARGE"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "details": {
+            "required": [
+              "limit_bytes",
+              "actual_bytes"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "const": "DUBBOX_RATE_LIMITED"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "details": {
+            "required": [
+              "limit_qps",
+              "retry_after_ms"
+            ]
+          }
+        }
       }
     }
   ]

@@ -87,6 +87,10 @@ public final class GovernedClient implements Client {
                 policyId = mp.policyId();
                 throw DubboxException.policyDenied(mp.policyId(), mp.fixHint());
             }
+            // spec §4.5：客户端同口径预检 max_message_bytes，省一次网络往返
+            if (requestBody.length > snap.maxMessageBytes()) {
+                throw DubboxException.messageTooLarge(snap.maxMessageBytes(), requestBody.length);
+            }
             EndpointSet set = resolver.resolve(service);
             List<Endpoint> healthy = set == null ? List.of() : set.healthy();
             if (healthy.isEmpty()) throw DubboxException.unavailable(full);
@@ -162,6 +166,10 @@ public final class GovernedClient implements Client {
                 telemetry.emit(TelemetrySink.POLICY_DENIED, "1", 1, Map.of("rpc.method", fullMethod));
             } else if ("DUBBOX_BUDGET_EXHAUSTED".equals(status)) {
                 telemetry.emit(TelemetrySink.BUDGET_EXHAUSTED, "1", 1, Map.of("rpc.method", fullMethod));
+            } else if ("DUBBOX_RATE_LIMITED".equals(status)) {
+                telemetry.emit(TelemetrySink.RATE_LIMITED, "1", 1, Map.of("rpc.method", fullMethod));
+            } else if ("DUBBOX_MESSAGE_TOO_LARGE".equals(status)) {
+                telemetry.emit(TelemetrySink.MESSAGE_TOO_LARGE, "1", 1, Map.of("rpc.method", fullMethod));
             }
         } catch (RuntimeException ignored) {
             // 遥测永不阻塞/破坏热路径

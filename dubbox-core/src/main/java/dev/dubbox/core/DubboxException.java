@@ -124,6 +124,24 @@ public final class DubboxException extends RuntimeException {
                 "Retry with backoff or pick another endpoint; check endpoint health and dubbox-deadline.", md);
     }
 
+    /** 策略 max_message_bytes 超限（spec §4.5）：413 / RESOURCE_EXHAUSTED，不重试。 */
+    public static DubboxException messageTooLarge(long limitBytes, long actualBytes) {
+        Map<String, String> md = new LinkedHashMap<>();
+        md.put("limit_bytes", Long.toString(limitBytes));
+        md.put("actual_bytes", Long.toString(actualBytes));
+        return of("DUBBOX_MESSAGE_TOO_LARGE", "resource_exhausted", 8, 413, false, 0,
+                "Split the payload or raise policy max_message_bytes via the control plane.", md);
+    }
+
+    /** 策略 max_qps_per_principal 超限（spec §4.5）：429 / RESOURCE_EXHAUSTED，可重试。 */
+    public static DubboxException rateLimited(long limitQps, long retryAfterMs) {
+        Map<String, String> md = new LinkedHashMap<>();
+        md.put("limit_qps", Long.toString(limitQps));
+        md.put("retry_after_ms", Long.toString(retryAfterMs));
+        return of("DUBBOX_RATE_LIMITED", "resource_exhausted", 8, 429, true, retryAfterMs,
+                "Back off for retry_after_ms, then retry; reduce the call rate for this method/principal.", md);
+    }
+
     public static DubboxException internal(String message) {
         return of("DUBBOX_INTERNAL", "internal", 13, 500, true, 0, message, Map.of());
     }

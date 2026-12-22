@@ -20,4 +20,6 @@ public interface TelemetrySink {
     String RETRY_BUDGET_REMAINING = "rpc.dubbox.retry.budget.remaining";
     String BUDGET_EXHAUSTED = "rpc.dubbox.budget.exhausted";
     String POLICY_DENIED = "rpc.dubbox.policy.denied";
+    String RATE_LIMITED = "rpc.dubbox.rate.limited";
+    String MESSAGE_TOO_LARGE = "rpc.dubbox.message.too.large";
 }

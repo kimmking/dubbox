@@ -11,7 +11,9 @@ import dev.dubbox.core.TelemetrySink;
 import dev.dubbox.core.gov.CallLedger;
 import dev.dubbox.core.gov.CallRecord;
 import dev.dubbox.core.gov.MethodPolicy;
+import dev.dubbox.core.gov.PolicySnapshot;
 import dev.dubbox.core.gov.PolicySource;
+import dev.dubbox.core.gov.QpsLimiter;
 import dev.dubbox.core.gov.SpiffePrincipals;
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
@@ -52,6 +54,7 @@ public final class H2Server implements Server {
     private final Map<String, Handler> handlers = new ConcurrentHashMap<>();
     private final Set<String> writeMethods = ConcurrentHashMap.newKeySet();
     private final PolicySource policySource;
+    private final QpsLimiter qpsLimiter = new QpsLimiter(); // spec §4.5：max_qps_per_principal 令牌桶
     private final CallLedger ledger;
     private final TelemetrySink telemetry;
     private volatile boolean running;
@@ -279,10 +282,20 @@ public final class H2Server implements Server {
             dev.dubbox.core.EnvelopeValidator.validate(h, method, route.write(), expectedSchemaHash, System.currentTimeMillis());
             ctx = CallContext.fromWire(h, principal);
             if (policySource != null) {
-                MethodPolicy mp = policySource.current().method(method);
+                PolicySnapshot snap = policySource.current();
+                MethodPolicy mp = snap.method(method);
                 if (mp != null && mp.deny()) {
                     policyId = mp.policyId();
                     throw DubboxException.policyDenied(mp.policyId(), mp.fixHint());
+                }
+                // spec §4.5：判定顺序 deny → max_message_bytes → max_qps_per_principal → handler
+                if (body.length > snap.maxMessageBytes()) {
+                    throw DubboxException.messageTooLarge(snap.maxMessageBytes(), body.length);
+                }
+                if (mp != null && mp.maxQpsPerPrincipal() > 0
+                        && !qpsLimiter.tryAcquire(method, principal, mp.maxQpsPerPrincipal(), System.nanoTime())) {
+                    throw DubboxException.rateLimited(mp.maxQpsPerPrincipal(),
+                            QpsLimiter.retryAfterMs(mp.maxQpsPerPrincipal()));
                 }
             }
             byte[] respBody = route.handler().handle(ctx, body);
@@ -313,6 +326,10 @@ public final class H2Server implements Server {
                     telemetry.emit(TelemetrySink.POLICY_DENIED, "1", 1, Map.of("rpc.method", method));
                 } else if ("DUBBOX_BUDGET_EXHAUSTED".equals(status)) {
                     telemetry.emit(TelemetrySink.BUDGET_EXHAUSTED, "1", 1, Map.of("rpc.method", method));
+                } else if ("DUBBOX_RATE_LIMITED".equals(status)) {
+                    telemetry.emit(TelemetrySink.RATE_LIMITED, "1", 1, Map.of("rpc.method", method));
+                } else if ("DUBBOX_MESSAGE_TOO_LARGE".equals(status)) {
+                    telemetry.emit(TelemetrySink.MESSAGE_TOO_LARGE, "1", 1, Map.of("rpc.method", method));
                 }
             }
             if (needLedger) {

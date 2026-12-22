@@ -3,8 +3,12 @@
 **结论**：P1 中可在本仓库闭环的两块已完成并实测通过——
 **P1.1 内核治理执行点**（Resolver + 3 均衡器 + PolicyCache LKG + RetryBudget + SPIFFE principal 注入 + Call Ledger + 遥测）与
 **P1.2 xDS delta 策略客户端**（可选 artifact `dubbox-resolver-xds`，对 E5 Go 控制面完成 v1→v2→stale NACK、LKG 重启恢复、`kill -9` 控制面后 fail-static）。
-全量 **56 个测试**在 bench-host 上 Java 21 与 Java 17 双运行时通过（0 失败）。
+全量 **66 个测试**（含 P1.3 新增）在 Java 21 与 Java 17 运行时均通过（0 失败）。
 P1 退出条件中的「3 个内部服务影子流量 2 周」需要真实业务环境，尚未执行；其余可离线验证项已闭环。
+
+**P1.3 补丁（2026-12-23）**：上一轮遗留的两项已闭环——xDS **EDS 端点解析**（`XdsEndpointClient`，delta EDS/ClusterLoadAssignment）
+与**策略字段执行语义**（spec 0.3 的两个新语义码 `DUBBOX_MESSAGE_TOO_LARGE` / `DUBBOX_RATE_LIMITED`，数据面执行 `max_message_bytes` / `max_qps_per_principal`）。
+全量测试 **66 个**（core 40 + codec 5 + transport 18 + xds 3），Java 17 与 21 运行时均通过。
 
 ## 1. P1 清单逐项状态
 
@@ -13,7 +17,7 @@ P1 退出条件中的「3 个内部服务影子流量 2 周」需要真实业务
 | mTLS / SPIFFE | ✅ 已实现 | `H2Server` 强制 `setNeedClientAuth(true)`；`SpiffePrincipals` 从对端证书 SAN URI(type 6) 取 `spiffe://…` 写入 `CallContext`（不信任应用层 header，客户端自设仍被 `DUBBOX_PRINCIPAL_CLIENT_SUPPLIED` 拒绝） | 治理集成测试：handler 看到的 principal = `spiffe://dubbox.local/ns/default/sa/conformance-client`；Call Ledger 落该值 |
 | retry budget | ✅ 已实现 | `RetryBudget`：10×1s 滑动窗口，`retries+1 ≤ calls×ratio`（默认 10%，策略可覆盖）；`GovernedClient` 仅对 `error.retryable() && 安全方法或带幂等键的写 && grpc 码在策略 retryableCodes` 重试，全抖动退避，受 deadline 约束 | 单测：10 次调用换 1 次重试、窗口滑出、运行时 ratio 更新；集成：Flaky 服务前 2 次 UNAVAILABLE，客户端第 3 次成功（attempts=3，server ledger 2×UNAVAILABLE + 1×OK） |
 | xDS policy（delta）+ LKG | ✅ 已实现 | `PolicyCache`（版本严格递增、stale 拒绝计数、Properties LKG 原子写盘/重启加载/损坏回落默认）；可选模块 `dubbox-resolver-xds` 的 `XdsPolicyClient`（ADS `DeltaAggregatedResources`、resource `default`、type URL `dubbox.policy.v1.DubboxPolicy`、ACK/NACK error_detail） | bench-host 上对 E5 Go 控制面实测：v1→v2 热更新、stale v1 被 NACK（`stale policy version 1 (current 2)`）、LKG 落盘 version=2、重启静态读取 version=2；`kill -9` 控制面后保持 v2 并后台重连（reconnects=4） |
-| xDS resolver（endpoints） | ⏳ 未做 | 当前 `Resolver` 实现为 `StaticResolver`（内核内置）；xDS EDS/ClusterLoadAssignment 解析留给 P1.3 | 白皮书 `dubbox-resolver-xds` 的目标包含端点解析；本迭代只完成策略面 |
+| xDS resolver（endpoints） | ✅ 已实现（P1.3） | 可选模块 `dubbox-resolver-xds` 的 `XdsEndpointClient implements Resolver`：delta ADS 订阅 `type.googleapis.com/envoy.config.endpoint.v3.ClusterLoadAssignment`，资源名 = 服务名；CLA → `EndpointSet`（locality.zone → zone、端点/局部权重、UNHEALTHY/DEGRADED/TIMEOUT → 不健康、socket address → `https://host:port`）；版本严格递增（stale NACK）、断连保持 LKG 并按 `initial_resource_versions` 续传、`removed_resources` 清空端点（下线语义，不保留 LKG） | `XdsEndpointClientTest` 2 个测试：v1 三端点（zone/权重/健康映射）→ v2 单端点 → stale v1 NACK 保持 v2 → removed 清空端点，ACK≥3；并作为 Resolver 驱动 `GovernedClient`，v2 更新后调用自动切到新端点 |
 | Call Ledger | ✅ 已实现 | `CallRecord` + `JsonlCallLedger`；client（GovernedClient）与 server（H2Server）双端记录：method、principal、tenant、intent、delegation_sha256、schema_hash、budget_id、attempts、endpoint、status、grpc_code、latency_us、request_bytes、request_sha256、policy_id；**不落 payload 原文** | 集成测试逐字段断言；`request_sha256` 与请求体 SHA-256 一致；`delegation_sha256` 为委派链哈希；JSON 中无 payload 字段 |
 | OTel 可观测 | ◐ 接口与命名已实现 | `TelemetrySink`（只发射、不阻塞热路径）+ `JsonlTelemetrySink`；指标名按 OTel 语义：`rpc.dubbox.client.duration`、`rpc.dubbox.server.duration`、`rpc.dubbox.retry.budget.remaining`、`rpc.dubbox.budget.exhausted`、`rpc.dubbox.policy.denied`（属性 `rpc.method`、`status`、`rpc.grpc.status_code`） | 集成测试断言五类指标均发射；**真实 OTLP 导出器**（`/v1/metrics`）未实现，需要时作为可选 artifact `dubbox-telemetry-otel` |
 | 安全默认（mTLS） | ✅ | TLS 1.3 + ALPN h2 + 必选客户端证书；明文仅测试/loopback 显式构造 | Conformance 10 测试 + Governance 5 测试均在 mTLS 下通过 |
@@ -58,20 +62,26 @@ sleep 2.2; kill -9 $CONTROL_PLANE_PID; wait
 
 | 模块 | 测试数 | 说明 |
 |---|---|---|
-| dubbox-core | 35 | 含新增治理单测 17：`BalancerTest`(4) / `RetryBudgetTest`(3) / `PolicyCacheTest`(4) / `GovernedClientTest`(6) |
+| dubbox-core | 40 | 含治理单测：`BalancerTest`(4) / `RetryBudgetTest`(3) / `PolicyCacheTest`(4) / `GovernedClientTest`(8，+1 消息上限预检) / `QpsLimiterTest`(4) |
 | dubbox-codec-proto | 5 | 既有 |
-| dubbox-transport-http | 15 | Conformance 10 + 新增 `GovernanceIntegrationTest` 5 |
-| dubbox-resolver-xds | 1 | 进程内 gRPC 控制面测试：v1→v2→stale→removed default 忽略 + LKG 重载 |
-| **合计** | **56** | bench-host 上 Java 21 与 Java 17 双运行时全过 |
+| dubbox-transport-http | 18 | Conformance 10 + `GovernanceIntegrationTest` 5 + `PolicyLimitsIntegrationTest` 3（413 / 429 / 指标） |
+| dubbox-resolver-xds | 3 | `XdsPolicyClientTest` 1 + `XdsEndpointClientTest` 2（EDS 映射/更新/NACK/移除 + 驱动 GovernedClient） |
+| **合计** | **66** | Java 17 与 Java 21 运行时均全过 |
 
-- 主代码：**3,378 行**（core 1,675 + codec 124 + transport ~1,046 + xds ~330 + 其余），仍远低于内核预算 ≤ 20,000 行 / core 6,000 行。
+- 主代码：**3,796 行**（core 1,865 + codec 124 + transport 1,179 + xds 628），仍远低于内核预算 ≤ 20,000 行 / core 6,000 行。
 - 依赖纪律：`dubbox-core/codec/transport` 仍 **0 第三方运行时依赖**；xDS 依赖只存在于可选模块 `dubbox-resolver-xds`（classpath 32 jar / 53 MB，含 33 MB 的 controlplane api 全量 envoy proto）。
-- 错误模型 0.2：新增 `DUBBOX_UNAVAILABLE`（gRPC 14 / HTTP 503 / retryable=true）；`DUBBOX_POLICY_DENIED` metadata 补 `fix_hint`。`spec/dubbox-1.md`、`spec/schema/error-body.schema.json`、`spec/conformance/validate.py` REGISTRY 已同步。
+- 错误模型 0.2：新增 `DUBBOX_UNAVAILABLE`（gRPC 14 / HTTP 503 / retryable=true）；`DUBBOX_POLICY_DENIED` metadata 补 `fix_hint`。
+- 错误模型 0.3：新增 `DUBBOX_MESSAGE_TOO_LARGE`（8/413，`limit_bytes`/`actual_bytes`）与 `DUBBOX_RATE_LIMITED`（8/429，`limit_qps`/`retry_after_ms`，retryable=true）。`spec/dubbox-1.md` §4.2/§4.5、`spec/schema/error-body.schema.json`、`spec/conformance/cases.json`（17 用例）、`validate.py` REGISTRY 已同步，`validate.py` 全 PASS。
 
 ## 4. 已知边界与下一步
 
 1. **3 个内部服务影子流量 2 周**：需要真实业务服务与控制面；本仓库提供了可挂载的 `PolicySource` / `Resolver` / `Ledger` / `TelemetrySink` 装配点与断连演练脚本，但影子流量本身尚未进行。
-2. **xDS 端点解析（EDS）**：`XdsPolicyClient` 当前只订阅 `DubboxPolicy`；`EndpointSet` 的 xDS 来源（EDS/CLA 解析、健康/区域/权重映射）未接入。
-3. **策略字段执行语义**：`max_qps_per_principal` 与 `max_message_bytes` 已解析、持久化但尚未在数据面执行（需先在 spec 0.3 明确拒绝码与 metadata，再实现）。
+2. ~~**xDS 端点解析（EDS）**~~（P1.3 已闭环）：`XdsEndpointClient`（`dubbox-resolver-xds`）已完成 EDS/CLA → `EndpointSet` 映射与 delta 语义；
+   尚未做的是与真实 Envoy 控制面（Istio 等）的联调 —— 本次用进程内 gRPC 假控制面验证协议语义（测试在 `XdsEndpointClientTest`）。
+3. ~~**策略字段执行语义**~~（P1.3 已闭环）：spec 0.3 §4.5 定义判定顺序「信封校验 → 方法 deny → `max_message_bytes` → `max_qps_per_principal` → handler」；
+   `DUBBOX_MESSAGE_TOO_LARGE`（8/413，`limit_bytes`/`actual_bytes`，不重试）、`DUBBOX_RATE_LIMITED`（8/429，`retryable=true`，`limit_qps`/`retry_after_ms`）。
+   实现：`DubboxException` 两个工厂、`QpsLimiter`（方法 × principal 令牌桶，拒绝不排队）、`GovernedClient` 客户端同口径预检、`H2Server` 服务端执行；
+   遥测新增 `rpc.dubbox.rate.limited` / `rpc.dubbox.message.too.large`。`PolicyLimitsIntegrationTest` 3 测试实测边界（64 放行 / 65 拒）、10 qps 前 10 放行第 11 拒（retry_after_ms=100）退避 150ms 后恢复、指标发射。
 4. **OTLP 导出**：当前 `JsonlTelemetrySink` 为 OTel 命名 JSONL；真正 OTLP/HTTP 导出器留给 `dubbox-telemetry-otel` 可选模块。
-5. **P0.2 性能回归（已重跑，bench-host，Java 21 + G1GC 1g）**：治理钩子在 `ledger == NOOP && telemetry == NOOP && policySource == null` 时不解析额外信封字段/不做哈希/JSON（KernelBench 路径）。P1 构建 3 轮中位 vs grpc-java 21 同轮对照：sequential p99 **137.6 µs vs 189.3 µs（−27%）**、concurrent8 p99 **267.8 µs vs 332.7 µs（−19.5%）**，启动 2 ms，均在「≤ grpc +10%」阈值内；原始输出 `p1-results/p1-bench-bench-host.txt`。KernelBench 已适配强制 mTLS（同目录 `client.pem/client.key`，并把服务线程设为 daemon 防止异常时悬挂退出）。
+5. **P1.3 性能影响与验证边界**：服务端限额检查全部在 `policySource != null` 分支内（KernelBench 无策略源，零开销）；客户端 `GovernedClient` 只多一次 `requestBody.length > maxMessageBytes()` 比较（无分配）。本轮 bench-host 不可达，**未重跑 grpc 同轮对照**；本机 macOS Java 17 冒烟 `KernelBench` 通过（sequential n=20,000 / concurrent8 n=24,000，无错误；跨机数字不与 bench-host 对照）。
+6. **P0.2 性能回归（已重跑，bench-host，Java 21 + G1GC 1g）**：治理钩子在 `ledger == NOOP && telemetry == NOOP && policySource == null` 时不解析额外信封字段/不做哈希/JSON（KernelBench 路径）。P1 构建 3 轮中位 vs grpc-java 21 同轮对照：sequential p99 **137.6 µs vs 189.3 µs（−27%）**、concurrent8 p99 **267.8 µs vs 332.7 µs（−19.5%）**，启动 2 ms，均在「≤ grpc +10%」阈值内；原始输出 `p1-results/p1-bench-bench-host.txt`。KernelBench 已适配强制 mTLS（同目录 `client.pem/client.key`，并把服务线程设为 daemon 防止异常时悬挂退出）。

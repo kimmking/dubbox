@@ -175,4 +175,35 @@ class GovernedClientTest {
         assertFalse(r.toJson().contains("\"payload\""));
         assertTrue(r.toJson().contains("\"request_sha256\":\"" + Hashes.sha256Hex(body) + "\""));
     }
+
+    @Test void maxMessageBytesPolicyRejectsOversizedBodyBeforeTransport() {
+        PolicyCache cache = new PolicyCache();
+        cache.apply(PolicySnapshot.builder(1).maxMessageBytes(64).build());
+        AtomicInteger attempts = new AtomicInteger();
+        List<String> metrics = new ArrayList<>();
+        GovernedClient client = GovernedClient.builder(resolver("svc", "https://e1:1"), ep -> req -> {
+                    attempts.incrementAndGet();
+                    return new Response(200, "ok", 0, Map.of(), new byte[0]);
+                })
+                .balancer(new PickFirstBalancer())
+                .policySource(cache)
+                .telemetry((name, unit, value, attrs) -> metrics.add(name))
+                .backoff(0, 0)
+                .build();
+        var e = assertThrows(DubboxException.class, () -> client.call("svc/M",
+                CallContext.builder(future()).schemaHash(HASH).build(), new byte[65]));
+        assertEquals("DUBBOX_MESSAGE_TOO_LARGE", e.code());
+        assertEquals(8, e.grpcCode());
+        assertEquals(413, e.httpStatus());
+        assertFalse(e.retryable());
+        assertEquals("64", e.details().get("limit_bytes"));
+        assertEquals("65", e.details().get("actual_bytes"));
+        assertEquals(0, attempts.get()); // 预检不打传输层
+        assertTrue(metrics.contains(TelemetrySink.MESSAGE_TOO_LARGE));
+
+        // 恰好等于上限放行
+        assertArrayEquals(new byte[0], client.call("svc/M",
+                CallContext.builder(future()).schemaHash(HASH).build(), new byte[64]));
+        assertEquals(1, attempts.get());
+    }
 }

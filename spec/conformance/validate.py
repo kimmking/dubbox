@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Dubbox/1 conformance 校验器（spec 0.1）。
+"""Dubbox/1 conformance 校验器（spec 0.3）。
 
 做什么：
 1. accept/accept_bridge 用例：请求头集必须通过 envelope-headers.schema.json；
@@ -49,6 +49,8 @@ REGISTRY = {
     "DUBBOX_BUDGET_EXHAUSTED": ("resource_exhausted", 8, 429),
     "DUBBOX_UNKNOWN_METHOD": ("not_found", 5, 404),
     "DUBBOX_UNAVAILABLE": ("unavailable", 14, 503),
+    "DUBBOX_MESSAGE_TOO_LARGE": ("resource_exhausted", 8, 413),
+    "DUBBOX_RATE_LIMITED": ("resource_exhausted", 8, 429),
     "DUBBOX_INTERNAL": ("internal", 13, 500),
     "DUBBOX_SIMULATED": ("unknown", 2, 500),
 }

@@ -100,10 +100,16 @@ public final class HttpClientTransport implements Transport, Client {
             }
         });
         throw DubboxException.of(headers.getOrDefault("dubbox-error-code", "DUBBOX_INTERNAL"),
-                grpcName(grpcCode), grpcCode, grpcHttpStatus(grpcCode),
+                grpcName(grpcCode), grpcCode, httpStatusFor(headers.getOrDefault("dubbox-error-code", "DUBBOX_INTERNAL"), grpcCode),
                 Boolean.parseBoolean(headers.getOrDefault("dubbox-error-retryable", "false")),
                 Long.parseLong(headers.getOrDefault("dubbox-error-retry-after-ms", "0")),
                 headers.getOrDefault("grpc-message", "error"), details);
+    }
+
+    /** spec §4.2：同一 gRPC 码 8 下，消息过大 413、限流/预算 429，按 reason 区分。 */
+    private static int httpStatusFor(String code, int grpcCode) {
+        if ("DUBBOX_MESSAGE_TOO_LARGE".equals(code)) return 413;
+        return grpcHttpStatus(grpcCode);
     }
 
     private static long deadlineOf(Request request) {

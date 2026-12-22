@@ -1,6 +1,6 @@
-# Dubbox/1 线上协议规范 0.2（草案）
+# Dubbox/1 线上协议规范 0.3（草案）
 
-> 状态：**P1 阶段 0.2 修订**（2026-12-22）：新增 `DUBBOX_UNAVAILABLE`（客户端治理：无健康端点 / 建连失败，可重试）；`DUBBOX_POLICY_DENIED` 的 metadata 补 `fix_hint`。对应白皮书 6.3/6.11 节与 ADR-02/ADR-07。
+> 状态：**P1.3 阶段 0.3 修订**（2026-12-23）：新增 `DUBBOX_MESSAGE_TOO_LARGE`（策略 `max_message_bytes` 超限，413）与 `DUBBOX_RATE_LIMITED`（策略 `max_qps_per_principal` 超限，429，retryable=true），并定义 §4.5 策略限额的数据面执行语义（此前两字段只解析不执行）。对应白皮书 6.3/6.11 节与 ADR-02/ADR-07。
 > 本文中的 **MUST / MUST NOT / SHOULD / MAY** 依 RFC 2119 解释。
 > 规范性配套：`schema/`（信封头与错误体 JSON Schema）、`conformance/`（与语言无关的一致性夹具）。
 
@@ -31,7 +31,7 @@ Dubbox/1 **不定义帧格式**，只定义「在 HTTP 上怎么用」：路径�
 1. `{package}.{Service}` 为 proto fully-qualified service name，`{Method}` 为 PascalCase 方法名；服务端 MUST 以 descriptor（而非扫描/注册表）为路由唯一真源。
 2. 三种形态共享同一套信封头与错误语义；编码差异 MUST NOT 改变错误语义（**状态码不得分叉**——E3 实测 Dubbo Triple JSON 路径 `500` 与 gRPC 码不一致，属反例，Dubbox 服务端 MUST 遵守第 5 节映射表）。
 3. 消息帧：Binary 与 gRPC 兼容形态使用 gRPC 帧封装（1 字节压缩标志 + 4 字节大端长度 + 消息字节）；JSON 形态 unary 不加帧前缀，server-stream 使用 SSE（`data:` 行）。
-4. 单消息上限默认 **4 MiB**、单连接并发流上限默认 **100**（均可由策略收紧，MUST NOT 由客户端放宽）。
+4. 单消息上限默认 **4 MiB**（`DubboxPolicy.max_message_bytes`，超限语义见 §4.5）、单连接并发流上限默认 **100**（抗 DoS 默认值，不受策略放宽）。
 5. 传输默认值：mTLS 开启（明文仅限 loopback + 显式 `plaintext-dev`）；TLS 1.3 起；`TCP_NODELAY=true` 固定开启、不可配置。
 
 ## 3. 调用信封
@@ -72,7 +72,7 @@ Dubbox/1 **不定义帧格式**，只定义「在 HTTP 上怎么用」：路径�
 
 `OK→200`；`CANCELLED→499`；`UNKNOWN→500`；`INVALID_ARGUMENT→400`；`DEADLINE_EXCEEDED→504`；`NOT_FOUND→404`；`ALREADY_EXISTS→409`；`PERMISSION_DENIED→403`；`RESOURCE_EXHAUSTED→429`；`FAILED_PRECONDITION→400`；`ABORTED→409`；`OUT_OF_RANGE→400`；`UNIMPLEMENTED→501`；`INTERNAL→500`；`UNAVAILABLE→503`；`DATA_LOSS→500`；`UNAUTHENTICATED→401`。
 
-### 4.2 Dubbox 语义 reason 注册表（0.1）
+### 4.2 Dubbox 语义 reason 注册表（0.3）
 
 | reason | 基础 gRPC 码 | HTTP（JSON 形态） | metadata 必带 |
 |---|---|---|---|
@@ -90,6 +90,8 @@ Dubbox/1 **不定义帧格式**，只定义「在 HTTP 上怎么用」：路径�
 | `DUBBOX_BUDGET_EXHAUSTED` | `RESOURCE_EXHAUSTED`(8) | 429 | `scope`、`limit`、`retry_after_ms` |
 | `DUBBOX_UNKNOWN_METHOD` | `NOT_FOUND`(5) | 404 | `method` |
 | `DUBBOX_UNAVAILABLE` | `UNAVAILABLE`(14) | 503 | `method`（可选） |
+| `DUBBOX_MESSAGE_TOO_LARGE` | `RESOURCE_EXHAUSTED`(8) | 413 | `limit_bytes`、`actual_bytes` |
+| `DUBBOX_RATE_LIMITED` | `RESOURCE_EXHAUSTED`(8) | 429 | `limit_qps`、`retry_after_ms` |
 | `DUBBOX_INTERNAL` | `INTERNAL`(13) | 500 | — |
 
 白皮书 6.3 的三个语义码（`DUBBOX_BUDGET_EXHAUSTED`/`DUBBOX_POLICY_DENIED`/`DUBBOX_SCHEMA_MISMATCH`）对应上表后三行的特殊映射；信封违例统一落在 `INVALID_ARGUMENT` + 具体 reason（E1 实现即此形态）。
@@ -116,6 +118,15 @@ Dubbox/1 **不定义帧格式**，只定义「在 HTTP 上怎么用」：路径�
 - gRPC/Connect 形态：错误经 trailers（或 trailers-only 响应）承载；**trailers-only 时 `grpc-status`/`grpc-message` 与 `ErrorInfo` 摘要 MUST 出现在响应头**（E3 实测 Go 客户端只读 Trailer 会拿到空值，Dubbox 实现必须在两种位置语义一致）。
 - JSON 形态：HTTP 状态码按 4.3 映射，body 为错误体 JSON。
 - 禁止「裸错误串」：任何形态的 MUST 至少可解析出 `code`、`grpc`、`retryable`、`fix_hint`。
+
+### 4.5 控制面策略限额的执行语义（0.3）
+
+控制面 `DubboxPolicy` 的两个限额字段在 0.3 起**必须由数据面执行**（0.1/0.2 只解析与持久化）：
+
+1. **`max_message_bytes`**（单条消息字节上限，默认 4 MiB）：服务端 MUST 在解码/调用 handler 之前检查请求体长度，超限 → `DUBBOX_MESSAGE_TOO_LARGE`（`RESOURCE_EXHAUSTED`(8) / HTTP 413 / `retryable=false`），metadata MUST 带 `limit_bytes`、`actual_bytes`，`fix_hint` 必填（"拆分消息或由控制面提高上限"）。客户端 SHOULD 在发送前做同口径预检，省一次网络往返。
+2. **`max_qps_per_principal`**（方法级、每 principal 每秒请求配额；0 = 不限）：令牌桶容量 = 配额、补充速率 = 配额/秒；超限 → `DUBBOX_RATE_LIMITED`（`RESOURCE_EXHAUSTED`(8) / HTTP 429 / `retryable=true`），metadata MUST 带 `limit_qps`、`retry_after_ms`（补足 1 个令牌所需毫秒数，向上取整，≥1）。**配额是拒绝而不是排队**：不得阻塞调用等待令牌。
+3. **判定顺序**（先廉价后昂贵）：信封校验 → 方法 `deny` → `max_message_bytes` → `max_qps_per_principal` → handler。三者的客户端行为不同：`DUBBOX_POLICY_DENIED` 与 `DUBBOX_MESSAGE_TOO_LARGE` 不重试；`DUBBOX_RATE_LIMITED` 是否自动重试取决于 `retryable` 与策略 `retryable_codes`（预算作者权，客户端不擅自重试）。
+4. 限额只在装配了 `PolicySource`（xDS / 静态缓存）时生效；`max_qps_per_principal` 的计数键是「方法 × principal」，principal 只取传输层注入值（§3），不可被 `dubbox-principal` 头伪造。
 
 ## 5. 预算令牌（`dubbox-budget`）
 
@@ -166,3 +177,4 @@ sig = HMAC-SHA256(控制面密钥, 前述字段规范序列化)
 |---|---|---|
 | 0.1 | 2026-12-22 | 首个草案：三种形态、10 个信封头、两层错误模型（gRPC 码 + DUBBOX_* reason）、预算令牌 v1、安全默认、conformance 夹具与 JSON Schema。吸收 E1（互通矩阵）、E3（桥接三条件）、E4（预算错误体实测）结论 |
 | 0.2 | 2026-12-22 | P1 首个迭代：新增 `DUBBOX_UNAVAILABLE`（14/503，retryable=true，客户端无健康端点或建连失败）；`DUBBOX_POLICY_DENIED` metadata 补 `fix_hint`；明确 mTLS `dubbox-principal` 由传输层从对端证书 SPIFFE SAN URI 注入 |
+| 0.3 | 2026-12-23 | P1.3：新增 `DUBBOX_MESSAGE_TOO_LARGE`（8/413，`limit_bytes`/`actual_bytes`）与 `DUBBOX_RATE_LIMITED`（8/429，retryable=true，`limit_qps`/`retry_after_ms`）；§4.5 定义 `max_message_bytes` / `max_qps_per_principal` 的数据面执行语义与判定顺序；夹具补 2 用例（共 17） |
