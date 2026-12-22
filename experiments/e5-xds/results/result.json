@@ -1,0 +1,43 @@
+{
+  "generated_at": "2026-12-22T09:45:21+08:00",
+  "pre": {
+    "v1_retry_budget_ratio": 0.1,
+    "v1_max_message_bytes": 4194304,
+    "v1_refund_denied": false,
+    "v2_retry_budget_ratio": 0.25,
+    "v2_max_message_bytes": 2097152,
+    "v2_refund_denied": true,
+    "v2_policy_id": "pol-deny-refund-2026-12",
+    "stale_rejected": 1,
+    "version_after_rollback": 2
+  },
+  "post": {
+    "connected": false,
+    "saw_disconnect": true,
+    "version": 2,
+    "source": "last-known-good",
+    "retry_budget_ratio": 0.25,
+    "max_message_bytes": 2097152,
+    "updates": 2,
+    "stale_rejected": 1,
+    "reconnects": 1,
+    "total_checks": 60,
+    "fail_static_checks": 60,
+    "allowed_get_order": 30,
+    "denied_refund": 30,
+    "denied_refund_policy_id": "pol-deny-refund-2026-12",
+    "denied_refund_fix_hint": "RefundOrder requires finance role; request an allow policy from control plane",
+    "last_error": "rpc error: code = Unavailable desc = connection error: desc = \"transport: Error while dialing: dial tcp 127.0.0.1:50061: connect: connection refused\""
+  },
+  "checks": {
+    "calls_continued_during_outage": true,
+    "deny_rule_still_enforced": true,
+    "disconnect_observed": true,
+    "no_policy_rollback": true,
+    "policy_survived": true,
+    "stale_rollback_rejected": true,
+    "v1_applied": true,
+    "v2_hot_updated": true
+  },
+  "pass": true
+}
