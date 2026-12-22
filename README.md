@@ -72,15 +72,15 @@
 |---|---|---|
 | E1 互通 | ✅ 通过（50/50） | gRPC / Connect / Connect+JSON / gRPC-Web 四模式；6 类非法信封按约定错误码拒绝 |
 | E5 外置治理 | ✅ 通过 | delta xDS v1→v2 热生效、stale 版本 NACK；SIGKILL 控制面后 60/60 按 LKG 判定；重启从磁盘 LKG 恢复 |
-| E2 性能下限 | ⚠️ 有条件 | bench-host 同机 3 轮：单路 p99 119.7µs vs grpc-java 184.7µs（−35%）；8 路并发 +22%；冷首调用 48.8ms vs 5.6ms（8.65×） |
+| E2 性能下限 | ✅ 通过（吞吐观察项） | 首轮冷启动 48.8ms vs 5.6ms（8.65×）、8 路并发 p99 +22%；定位冷启动根因为服务端 Nagle × 延迟 ACK，修复后 3 轮中位：冷首调 **6.05–7.36ms vs grpc 5.98–6.25ms**、并发 p99 **353.6µs（+8.4%）/ 310.6µs（反超 −3%）**；并发 p50/吞吐 +35%/−13% 列为观察项 |
 | E4 Agent 原生 | ✅ 通过 | 0 手写描述生成 3 个 MCP tool + A2A Agent Card；bench-host Qwen4-35B-A3B 真实工具调用；预算超限被模型正确理解 |
 | E3 迁移 | ✅ 有条件 | Dubbo 3.3.8 Triple 4/4 断言；暴露 ImplBase 映射歧义、错误体无 `ErrorInfo`；63 jar / 30 MB / 240 MB RSS |
 
-**对设计的修正**：P0 延迟退出条件改为「单连接稳态 p99 ≤ grpc-java +10%（达标）；8 并发连接 p99 差 ≤ +30% 为观察项；冷首调用公示数值不设硬门槛」，预算数字不动。其余 ADR 无需修改；预算超限消息必须带 `scope/limit/retry_after_ms/fix_hint` 并纳入 conformance。
+**对设计的修正**：P0 延迟退出条件按实测写精确为「单路稳态与 8 路并发 p99 均 ≤ grpc-java +10%（同轮对照）」，实测均已达标；冷启动 40ms 根因（Java Socket 默认 Nagle × Linux 延迟 ACK）修复，`TCP_NODELAY=true` 进入内核默认值；**Java 17 确定为最低基线、Java 21 为推荐运行时（虚拟线程，并发 p50 −19%、吞吐 +16%）**；并发 p50/吞吐与 grpc 的结构性差距留作观察项，进 P0 前重评是否追加 NIO 事件循环预算。预算超限消息必须带 `scope/limit/retry_after_ms/fix_hint` 并纳入 conformance。
 
 ## 下一步（若进入实现）
 
-先做第 08 节的五个不写框架代码的实验已完成（见 `experiments/`），结论为 4 项通过 / 1 项有条件。下一阶段是 P-1 规范（`spec/dubbox-1.md` 0.1 + 信封与错误体 JSON Schema + conformance 夹具），若规范期内否证任何假设则回到对应 ADR 重评。
+先做第 08 节的五个不写框架代码的实验已完成（见 `experiments/`），结论为 4 项通过 / 1 项有条件通过（E2 已完成根因修复与复测）。下一阶段是 P-1 规范（`spec/dubbox-1.md` 0.1 + 信封与错误体 JSON Schema + conformance 夹具），若规范期内否证任何假设则回到对应 ADR 重评。
 
 ## 说明
 

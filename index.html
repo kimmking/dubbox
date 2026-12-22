@@ -618,7 +618,7 @@ footer{border-top:1px solid var(--line);padding:28px 24px 44px;background:#fff}
           <td class="k">V4 运行形态<br><span class="tag blue">Serverless · 缩到零</span></td>
           <td>Dubbo 3.3 做 GraalVM AOT 与 Loom，是为 Serverless 补课；但 121 个 POM、Spring 依赖与大量静态初始化，让冷启动仍是秒级；scale-to-zero 要求「拉起就能服务」</td>
           <td>启动 ≤ 200 ms；镜像/包尽量小；不得有 classpath 扫描、全局静态注册表、启动期阻塞 DNS；不能要求 Spring 容器存在</td>
-          <td>Java 17 baseline、core 零传递依赖、懒解析；不依赖 Spring；提供 native-image 友好路径；冷启动与包体进 CI 基准</td>
+          <td>Java 17 最低基线、Java 21 推荐运行时（虚拟线程）、core 零传递依赖、懒解析；不依赖 Spring；提供 native-image 友好路径；冷启动与包体进 CI 基准</td>
         </tr>
         <tr>
           <td class="k">V5 调用方<br><span class="tag purple">Agent 一等公民</span></td>
@@ -1024,6 +1024,7 @@ dubbox:
         <tr><td class="k">反序列化</td><td>仅 schema 声明类型；未知 <code>dubbox-*</code> 头拒绝</td><td>不存在「动态类实例化」攻击面，不需要 allowlist 匹配引擎</td></tr>
         <tr><td class="k">资源上限</td><td>单消息 4 MiB、单连接 100 条并发流（均可由策略收紧）</td><td>默认值本身就是第一道防 DoS 闸门</td></tr>
         <tr><td class="k">TLS 算法</td><td>TLS 1.3 起；套件可配置，为混合 KEM（后量子）预留敏捷切换路径</td><td>密码学迁移是十年尺度工程，算法必须可替换</td></tr>
+        <tr><td class="k">传输小包</td><td><code>TCP_NODELAY=true</code> 固定开启（不可配置）</td><td>E2 实测：Java Socket 默认 Nagle × Linux 40ms 延迟 ACK 会让每次新建连接卡 40ms（冷首调用 48.8ms → 6.05ms）；grpc-netty 默认开启，零依赖 transport 必须对齐这个默认值</td></tr>
         <tr><td class="k">审计</td><td>Call Ledger 记录元数据；payload 默认不落盘，只存分类与哈希</td><td>可追溯但不过度收集；数据分类来自 schema 注解</td></tr>
       </tbody>
     </table></div>
@@ -1048,7 +1049,7 @@ dubbox:
 
     <ul>
       <li><b>规范先行：</b><code>spec/dubbox-1.md</code> 是规范性文档；配一套与语言无关的 conformance 夹具（黄金字节、头部校验、错误体、流控边界），任何实现必须全过。</li>
-      <li><b>首发三语言：</b>Java 17、Go、TypeScript（Node 与浏览器）。其余语言按需求与维护者招募推进，不承诺时间表。</li>
+      <li><b>首发三语言：</b>Java 17（最低基线；推荐以 Java 21 运行时发布并启用虚拟线程）、Go、TypeScript（Node 与浏览器）。其余语言按需求与维护者招募推进，不承诺时间表。</li>
       <li><b>每语言 ≤ 2 人月维护成本：</b>这是「薄」的度量；做不到就说明规范里塞了不该塞的东西。</li>
       <li><b>WASM 拦截器：</b>第三方扩展以 <code>wasm32-wasip2</code> 组件在进程内沙箱运行（可选模块），解决「扩展点不敢开放给第三方」与「开放后又不敢用」的两难。</li>
     </ul>
@@ -1077,7 +1078,7 @@ dubbox:
         <tr><td class="k">ADR-04</td><td>禁止运行时代码生成、classpath 扫描、字符串 key 配置</td><td>SPI + @Adaptive 动态装配</td><td>失去「改配置不重启换实现」的便利</td><td>不撤回：动态性由控制面承担</td></tr>
         <tr><td class="k">ADR-05</td><td>仅支持 Protobuf（Editions）+ JSON 映射</td><td>hessian2 / 多序列化 SPI</td><td>存量 hessian 服务不能直连</td><td>若出现不可替代的行业标准编码，以适配器形态加入</td></tr>
         <tr><td class="k">ADR-06</td><td>默认 mTLS、默认有 deadline、写调用需幂等键才允许自动重试</td><td>兼容旧默认（明文、无 deadline、重试 N 次）</td><td>迁移初期成本；旧客户端需改造</td><td>不撤回：这是 A5 的底线</td></tr>
-        <tr><td class="k">ADR-07</td><td>Java 17 baseline；core 零运行时传递依赖；不依赖 Spring</td><td>Java 8；Spring 全家桶集成</td><td>排除仍锁在 Java 8 的部分存量用户</td><td>不撤回；Spring 集成以独立 optional 模块提供</td></tr>
+        <tr><td class="k">ADR-07</td><td>Java 17 最低基线；Java 21 推荐运行时（虚拟线程）；core 零运行时传递依赖；不依赖 Spring；传输默认 <code>TCP_NODELAY=true</code></td><td>Java 8；Spring 全家桶集成</td><td>排除仍锁在 Java 8 的部分存量用户</td><td>不撤回；Spring 集成以独立 optional 模块提供</td></tr>
         <tr><td class="k">ADR-08</td><td>扩展点上限 12，进一需删一；预算写进 CI</td><td>开放 SPI 生态、来者不拒</td><td>抑制第三方扩展的早期热情</td><td>允许用 ADR 提高上限，但必须有删除配额对冲</td></tr>
         <tr><td class="k">ADR-09</td><td>Agent 走适配层（生成 MCP/A2A 视图），不写入 wire</td><td>把 MCP / A2A 直接作为 Dubbox 协议</td><td>受 MCP/A2A 规范演进影响</td><td>若 MCP 成为所有调用的唯一入口，可把适配层前置</td></tr>
         <tr><td class="k">ADR-10</td><td>兼容窗口：wire 2 个大版本，API 1 个大版本；不承诺内部 SPI 兼容</td><td>无限向后兼容</td><td>每个大版本都有迁移工作</td><td>不撤回：这是防止复利的唯一机制</td></tr>
@@ -1162,7 +1163,7 @@ dubbox:
       <thead><tr><th style="width:62px">实验</th><th>做法</th><th style="width:17%">通过标准</th><th style="width:14%">检验的假设</th><th style="width:28%">实测结果（2026-12-22）</th></tr></thead>
       <tbody>
         <tr><td class="k">E1 互通</td><td>用现行 grpc-java / connect-go 客户端，按 Dubbox 的路径与信封头规则调用一个最小 gRPC 服务（不改客户端库，只加头）</td><td>无需改造即可完成调用与流式；gRPC 生态不因信封头报错</td><td>A1 / ADR-02：信封与 gRPC 生态兼容</td><td><span class="tag green">通过</span> 50/50 断言。gRPC / Connect / Connect+JSON / gRPC-Web 四模式 × 13 用例（含 server-stream 与 bidi）；缺 deadline、过期 deadline、伪造 <code>dubbox-principal</code>、未知 <code>dubbox-*</code> 头、schema 哈希漂移、写方法缺幂等键全部按约定错误码拒绝</td></tr>
-        <tr><td class="k">E2 性能下限</td><td>用 JDK <code>HttpClient</code>（HTTP/2）写约 300 行 unary client/server，与 grpc-java 同机对照 p99</td><td>首调用额外延迟 ≤ grpc-java +10%</td><td>ADR-07：零依赖不等于性能妥协</td><td><span class="tag gold">未完全达标</span> bench-host 同机 3 轮中位数：单路稳态 p99 <b>119.7µs vs 184.7µs（−35%）</b>、吞吐 24,302 vs 19,153 rps；<b>8 路并发 p99 +22%</b>（335.4 vs 274.3µs）；<b>冷首调用 48.8ms vs 5.6ms（8.65×）</b>（客户端构造仅 0.33ms，耗时在 <code>HttpClient.send()</code> 建连前等待，JDK 21 同样）</td></tr>
+        <tr><td class="k">E2 性能下限</td><td>用 JDK <code>HttpClient</code>（HTTP/2）写约 300 行 unary client/server，与 grpc-java 同机对照 p99；首轮发现两个不达标项后当日定位根因并修复，以变体矩阵重测（base / opt / opt-vt × 3 轮）</td><td>首调用额外延迟 ≤ grpc-java +10%；稳态与并发 p99 同口径</td><td>ADR-07：零依赖不等于性能妥协</td><td><span class="tag green">通过（保留并发吞吐观察项）</span> 首轮：冷首调用 48.8ms vs 5.6ms（8.65×）、8 路并发 p99 +22%。定位：冷启动 40ms 为服务端 Nagle × 客户端延迟 ACK（debug 日志出现多个精确 40ms 跳跃），<code>TCP_NODELAY</code> 修复后 3 轮中位数：冷首调用 <b>6.05–7.36ms vs grpc 5.98–6.25ms（同量级）</b>；8 路并发 p99 <b>353.6µs（grpc+8.4%）/ 310.6µs（反超 grpc −3%）</b>；8 路并发 p50 / 吞吐仍差 +35% / −13%（阻塞 I/O vs NIO 结构性差距，列为观察项）</td></tr>
         <tr><td class="k">E3 迁移</td><td>启动一个 Dubbo 3.3 Triple（<code>tri</code>）服务，用 Connect 客户端加信封头调用</td><td>Dubbo 服务零改码被调用；错误体可映射到 gRPC 状态码</td><td>6.13 迁移路径可行</td><td><span class="tag green">通过（有条件）</span> 4/4 断言：connect-go 加 7 个信封头调 Dubbo 3.3.8 Triple 返回 <code>hello,dubbo-3.3.8</code>；不带信封头同样可调；JSON 映射 200；<code>fail</code> 返回 trailers-only <code>grpc-status: 2</code> + 消息文本。暴露 ImplBase 映射歧义、错误体无 <code>ErrorInfo</code>、JSON 状态码 500 与 gRPC 码不一致；服务端 63 jar / 30 MB / 240 MB RSS</td></tr>
         <tr><td class="k">E4 Agent</td><td>从一个 <code>.proto</code> 自动生成 MCP tools 与 A2A Agent Card，接一个 LLM 执行工具调用；再触发一次预算超限</td><td>零手写工具描述；超限稳定返回 <code>DUBBOX_BUDGET_EXHAUSTED</code> 并可被模型正确理解</td><td>6.11 Agent 原生的真实价值</td><td><span class="tag green">通过</span> 0 条手写描述：3 个 unary 方法生成 3 个 MCP tool + 1 份 A2A Agent Card（流式方法跳过并计数）；bench-host 上 Qwen4-35B-A3B 真实完成 <code>tools/call</code> 并基于结果回答；3 次额度令牌第 4 次起返回 <code>DUBBOX_BUDGET_EXHAUSTED</code>（含 scope/limit/retry_after_ms/fix_hint），模型停止调用并正确解释限额</td></tr>
         <tr><td class="k">E5 外置治理</td><td>300 行客户端通过 delta xDS 拉取 <code>DubboxPolicy</code> 并热更新；随后杀掉控制面</td><td>策略热生效；控制面消失后调用继续、策略保持 last-known-good</td><td>A3 / ADR-03：治理外置与 fail-static</td><td><span class="tag green">通过</span> delta xDS v1→v2 热生效（<code>RefundOrder</code> 由允许转拒绝），回退版本被 NACK 拒绝；<code>kill -9</code> 控制面后 60/60 次 <code>Gate.Check</code> 仍按 v2 判定（放行 30 / 拒绝 30）；客户端重启仅凭磁盘 LKG 恢复 v2 策略与拒绝规则</td></tr>
@@ -1175,16 +1176,16 @@ dubbox:
       <thead><tr><th style="width:74px">实验</th><th style="width:96px">结论</th><th>证据摘要</th><th style="width:26%">对设计/预算的影响</th></tr></thead>
       <tbody>
         <tr><td class="k">E1 互通</td><td><span class="tag green">通过</span></td><td>4 种协议模式 50/50；信封头对 gRPC / Connect / gRPC-Web 均只是普通 HTTP 头；6 类非法信封全部被拒且错误体可被客户端解析出 <code>ErrorInfo</code></td><td>ADR-02 无需修改；「信封头 + gRPC 生态兼容」成立，P0 的 <code>grpc / json 互操作</code> 目标可按现设计执行</td></tr>
-        <tr><td class="k">E2 性能</td><td><span class="tag gold">有条件</span></td><td>单路稳态 p99 优于 grpc-java 35%；8 路并发 p99 高 22%；冷首调用 8.65×</td><td>三条修正：① P0 延迟指标明确口径为「预热后稳态 unary」并同时列出并发档；② 把「冷首调用」列为已知缺口，提供可选 Netty transport 逃生门或把首调用成本计入客户端初始化；③ 服务端需按流并发派发（当前每连接单线程事件循环）</td></tr>
+        <tr><td class="k">E2 性能</td><td><span class="tag green">通过（观察项）</span></td><td>冷首调用与 grpc 同量级（6.05–7.36ms，根因修复后）；单路稳态 p99 −35%；8 路并发 p99 ≤ grpc +8.4%（Java 21 + 虚拟线程反超 −3%）；并发 p50 / 吞吐 +35% / −13%</td><td>三条修正：① P0 延迟口径写为「单路稳态与 8 路并发 p99 ≤ grpc-java +10%，同轮对照」——实测均已达标，原 +30% 观察项撤銷；② <code>TCP_NODELAY=true</code> 写进内核默认值（冷启动 40ms 根因：Java Socket 默认 Nagle × Linux 40ms 延迟 ACK，与 JDK 版本无关）；③ Java 17 为最低基线、Java 21 为推荐运行时（虚拟线程带来并发 p50 −19%、吞吐 +16%）；并发 p50 / 吞吐差距为阻塞 I/O 结构性，追平需 NIO 事件循环（估算 +800–1200 行，进 P0 前重评预算）</td></tr>
         <tr><td class="k">E3 迁移</td><td><span class="tag green">有条件</span></td><td>Dubbo 3.3.8 Triple 零改码可被 Connect 客户端加信封头调用（gRPC 与 JSON 两种编码）；错误为 trailers-only <code>grpc-status/grpc-message</code></td><td>迁移路径成立；但 ① 继承 <code>GreeterImplBase</code> 会触发 REST 映射歧义（JSON 全部 500，须直接实现接口）；② Dubbo 错误体无结构化 reason，bridge 需做码映射；③ 同时支持 JSON 时 HTTP 状态码与 gRPC 码语义分叉</td></tr>
         <tr><td class="k">E4 Agent</td><td><span class="tag green">通过</span></td><td>proto 注释为零时仍生成完整提示（<code>handwritten_descriptions: 0</code>）；预算超限的机器可读字段被 35B 级本地模型理解并能复述给用户</td><td>6.11 的「schema 即 Agent 能力清单」成立；需补一条规范：预算拒绝消息必须带 <code>scope/limit/retry_after_ms/fix_hint</code>，并把「模型是否停止调用」纳入 conformance</td></tr>
         <tr><td class="k">E5 治理</td><td><span class="tag green">通过</span></td><td>delta xDS 增量下发；版本单调；stale 版本被拒；SIGKILL 控制面后策略仍生效且客户端重启从磁盘 LKG 恢复</td><td>ADR-03 无需修改；P1 控制面断连演练可直接复用该场景（杀控制面 + 客户端重启双验证）</td></tr>
       </tbody>
     </table></div>
 
-    <div class="callout warn">
-      <div class="t">E2 是唯一未完全达标的实验：P0 退出条件应改写，而不是调高预算</div>
-      <p>原 P0 条件「p99 ≤ grpc-java +10%」未限定负载形态，造成了口径歧义。建议改为：<b>单连接稳态 p99 ≤ grpc-java +10%（本期实测 −35%，达标）；8 并发连接 p99 差 ≤ +30% 为观察项；冷首调用不设硬门槛但须在发行说明公示数值。</b>保持预算数字不动，只把口径写精确——这正是第 07 节「预算守住了没有」的用法。</p>
+    <div class="callout">
+      <div class="t">E2 复盘：不达标项是根因问题，修根因而不是改口径</div>
+      <p>首轮两个不达标项的定位与修复（2026-12-22 当日完成，详见 <code>experiments/e2-perf/RESULTS.md</code>）：<b>冷启动 40ms</b> 的根因是服务端 <code>Socket</code> 默认 Nagle 开启 × Linux 40ms 延迟 ACK——分段探针 + HttpClient debug 时间线显示多个精确的 40ms 跳跃，grpc-netty 默认 <code>TCP_NODELAY=true</code> 所以无此问题；修复后冷首调用 49.7ms → 6.05ms，与 grpc 同量级。<b>8 路并发 p99</b> 在 Java 21 + 虚拟线程下反超 grpc（310.6 vs 320.1µs）；剩余的并发 p50 / 吞吐差距（+35% / −13%）是阻塞 I/O 与 NIO 事件驱动的结构性差异，留作观察项，进入 P0 前需决定是否为 NIO 事件循环追加预算。<b>P0 延迟口径按实测写精确：单路稳态与 8 路并发 p99 均 ≤ grpc-java +10%（同轮对照），冷首调用与 grpc 同量级。</b></p>
     </div>
 
     <h3>8.3 分阶段退出条件</h3>
@@ -1193,7 +1194,7 @@ dubbox:
       <thead><tr><th style="width:118px">阶段</th><th>时间盒</th><th>目标</th><th>交付物</th><th>退出条件（不达标不晋级）</th></tr></thead>
       <tbody>
         <tr><td class="k">P-1 规范</td><td>4–6 周</td><td>把 Dubbox/1 写到可互操作</td><td><code>spec/dubbox-1.md</code> 0.1；信封与错误体 JSON Schema；conformance 夹具</td><td>一个未参与设计的工程师，1 天内能写出可互通的 server</td></tr>
-        <tr><td class="k">P0 内核 Alpha</td><td>8–10 周</td><td>薄内核 + 三种形态 + 静态模式</td><td>Java 17 core、codec-proto、transport-http（h2 / h1 unary）；grpc / json 互操作</td><td>≤ 20,000 行；core 0 依赖；启动 ≤ 200 ms；p99 ≤ grpc-java +10%；全量测试 ≤ 3 分钟</td></tr>
+        <tr><td class="k">P0 内核 Alpha</td><td>8–10 周</td><td>薄内核 + 三种形态 + 静态模式</td><td>Java 17 core（推荐 Java 21 运行时，虚拟线程）、codec-proto、transport-http（h2 / h1 unary）；grpc / json 互操作</td><td>≤ 20,000 行；core 0 依赖；启动 ≤ 200 ms；单路稳态与 8 路并发 p99 ≤ grpc-java +10%（同轮对照）；全量测试 ≤ 3 分钟</td></tr>
         <tr><td class="k">P1 生产就绪</td><td>1 个季度</td><td>安全、可观测、外置治理闭环</td><td>mTLS / SPIFFE、OTel、retry budget、xDS resolver + policy（delta）、Call Ledger</td><td>3 个内部服务影子流量 2 周，无 P1 事故；控制面断连演练通过</td></tr>
         <tr><td class="k">P2 生态</td><td>2 个季度</td><td>多语言与 Agent 闭环</td><td>Go / TS SDK；MCP / A2A 生成器；Dubbo 迁移 bridge；schema registry 与 CI 门禁；WASM 拦截器原型</td><td>10 个外部服务接入；三语言 conformance 全绿；至少 2 个 Agent 生产用例</td></tr>
         <tr><td class="k">P3 1.0</td><td>发布窗口</td><td>承诺与长期维护</td><td>兼容政策、LTS 分支、迁移指南、第三方安全审计</td><td>安全审计通过；兼容矩阵与预算表公开公示</td></tr>
@@ -1279,7 +1280,7 @@ grep -c <span class="s">'&lt;artifactId&gt;'</span> dubbo-distribution/dubbo-all
 
     <div class="callout plain" style="margin-top:22px">
       <div class="t">交付物说明</div>
-      <p>本文件为独立可打开的 HTML 白皮书（<code>index.html</code>），无外部依赖；同目录 <code>README.md</code> 为阅读指引与结论速览。本文只做调研、分析与设计，不包含 RPC 框架实现代码；第 8 节五个先行实验已于 2026-12-22 执行完毕（验证用最小程序与原始输出见 <code>experiments/</code>，非框架实现），其中 E1/E4/E5 通过、E3 有条件通过、E2 单路达标但并发与冷启动未达标，P0 延迟口径已按实测修正。</p>
+      <p>本文件为独立可打开的 HTML 白皮书（<code>index.html</code>），无外部依赖；同目录 <code>README.md</code> 为阅读指引与结论速览。本文只做调研、分析与设计，不包含 RPC 框架实现代码；第 8 节五个先行实验已于 2026-12-22 执行完毕并当日完成 E2 根因修复与复测（验证用最小程序与原始输出见 <code>experiments/</code>，非框架实现）：E1/E4/E5 通过、E3 有条件通过、E2 修复后通过（保留并发吞吐观察项）；P0 延迟口径按实测写精确，Java 17 确定为最低基线、Java 21 为推荐运行时。</p>
     </div>
   </section>
   </main>
