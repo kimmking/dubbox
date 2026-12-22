@@ -1,0 +1,77 @@
+# P1 生产就绪 — 治理执行点 + xDS delta 策略客户端（2026-12-22）
+
+**结论**：P1 中可在本仓库闭环的两块已完成并实测通过——
+**P1.1 内核治理执行点**（Resolver + 3 均衡器 + PolicyCache LKG + RetryBudget + SPIFFE principal 注入 + Call Ledger + 遥测）与
+**P1.2 xDS delta 策略客户端**（可选 artifact `dubbox-resolver-xds`，对 E5 Go 控制面完成 v1→v2→stale NACK、LKG 重启恢复、`kill -9` 控制面后 fail-static）。
+全量 **56 个测试**在 bench-host 上 Java 21 与 Java 17 双运行时通过（0 失败）。
+P1 退出条件中的「3 个内部服务影子流量 2 周」需要真实业务环境，尚未执行；其余可离线验证项已闭环。
+
+## 1. P1 清单逐项状态
+
+| P1 交付项 | 状态 | 落点 | 实测/说明 |
+|---|---|---|---|
+| mTLS / SPIFFE | ✅ 已实现 | `H2Server` 强制 `setNeedClientAuth(true)`；`SpiffePrincipals` 从对端证书 SAN URI(type 6) 取 `spiffe://…` 写入 `CallContext`（不信任应用层 header，客户端自设仍被 `DUBBOX_PRINCIPAL_CLIENT_SUPPLIED` 拒绝） | 治理集成测试：handler 看到的 principal = `spiffe://dubbox.local/ns/default/sa/conformance-client`；Call Ledger 落该值 |
+| retry budget | ✅ 已实现 | `RetryBudget`：10×1s 滑动窗口，`retries+1 ≤ calls×ratio`（默认 10%，策略可覆盖）；`GovernedClient` 仅对 `error.retryable() && 安全方法或带幂等键的写 && grpc 码在策略 retryableCodes` 重试，全抖动退避，受 deadline 约束 | 单测：10 次调用换 1 次重试、窗口滑出、运行时 ratio 更新；集成：Flaky 服务前 2 次 UNAVAILABLE，客户端第 3 次成功（attempts=3，server ledger 2×UNAVAILABLE + 1×OK） |
+| xDS policy（delta）+ LKG | ✅ 已实现 | `PolicyCache`（版本严格递增、stale 拒绝计数、Properties LKG 原子写盘/重启加载/损坏回落默认）；可选模块 `dubbox-resolver-xds` 的 `XdsPolicyClient`（ADS `DeltaAggregatedResources`、resource `default`、type URL `dubbox.policy.v1.DubboxPolicy`、ACK/NACK error_detail） | bench-host 上对 E5 Go 控制面实测：v1→v2 热更新、stale v1 被 NACK（`stale policy version 1 (current 2)`）、LKG 落盘 version=2、重启静态读取 version=2；`kill -9` 控制面后保持 v2 并后台重连（reconnects=4） |
+| xDS resolver（endpoints） | ⏳ 未做 | 当前 `Resolver` 实现为 `StaticResolver`（内核内置）；xDS EDS/ClusterLoadAssignment 解析留给 P1.3 | 白皮书 `dubbox-resolver-xds` 的目标包含端点解析；本迭代只完成策略面 |
+| Call Ledger | ✅ 已实现 | `CallRecord` + `JsonlCallLedger`；client（GovernedClient）与 server（H2Server）双端记录：method、principal、tenant、intent、delegation_sha256、schema_hash、budget_id、attempts、endpoint、status、grpc_code、latency_us、request_bytes、request_sha256、policy_id；**不落 payload 原文** | 集成测试逐字段断言；`request_sha256` 与请求体 SHA-256 一致；`delegation_sha256` 为委派链哈希；JSON 中无 payload 字段 |
+| OTel 可观测 | ◐ 接口与命名已实现 | `TelemetrySink`（只发射、不阻塞热路径）+ `JsonlTelemetrySink`；指标名按 OTel 语义：`rpc.dubbox.client.duration`、`rpc.dubbox.server.duration`、`rpc.dubbox.retry.budget.remaining`、`rpc.dubbox.budget.exhausted`、`rpc.dubbox.policy.denied`（属性 `rpc.method`、`status`、`rpc.grpc.status_code`） | 集成测试断言五类指标均发射；**真实 OTLP 导出器**（`/v1/metrics`）未实现，需要时作为可选 artifact `dubbox-telemetry-otel` |
+| 安全默认（mTLS） | ✅ | TLS 1.3 + ALPN h2 + 必选客户端证书；明文仅测试/loopback 显式构造 | Conformance 10 测试 + Governance 5 测试均在 mTLS 下通过 |
+
+## 2. 端到端实测（bench-host，xDS delta 演练）
+
+控制面：`experiments/e5-xds` 的 Go 控制面（`GOOS=linux GOARCH=amd64` 交叉编译后在 bench-host 本机运行，`127.0.0.1:50061`，`-step 800ms` 下发 v1→v2→stale v1）。客户端：`dev.dubbox.xds.XdsPolicyProbe`（Java 21，grpc-netty-shaded + controlplane api）。
+
+| 演练 | 结果 | 关键输出 |
+|---|---|---|
+| 正常热更新 | ✅ | `EVENT version=1 retry=0.1 max_bytes=4194304` → `EVENT version=2 retry=0.25 max_bytes=2097152`；`RESULT`：`version=2, refund_denied=true, refund_policy_id="pol-deny-refund-2026-12", stale_rejected=1, updates=2, acks=2, nacks=1, transitions=2` |
+| 控制面日志 | ✅ | `ACK ... nonce=n-1-v1 err=""`、`ACK ... nonce=n-2-v2 err=""`、`ACK ... nonce=n-3-stale-v1 err="stale policy version 1 (current 2)"`（Go 控制面把所有请求都记为 ACK，error_detail 即 NACK 原因） |
+| LKG 重启恢复 | ✅ | `-static` 读取 `policy.lkg`：`version=2, retry_budget_ratio=0.25, max_message_bytes=2097152, refund_denied=true, refund_policy_id=pol-deny-refund-2026-12` |
+| 控制面 `kill -9` | ✅ | 下发 v1/v2/stale 后 2.2s 杀控制面（SIGKILL）；探针结束仍为 `version=2`、`refund_denied=true`、`stale_rejected=1`、`nacks=1`，后台重连 `reconnects=4` |
+
+原始产物：`p1-results/xds-drill/`（`probe.txt`、`static.txt`、`policy.lkg`、`cp.log`）、`p1-results/xds-kill-drill/`（`probe.txt`、`cp.log`、`policy.lkg`）。
+
+复现（bench-host 上）：
+
+```bash
+# 1) 构建并跑全量测试（Java 21 / Java 17）
+cd ~/dubbox-exp/p1
+export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
+mvn -B test
+
+# 2) 控制面 + Java xDS 客户端演练
+./controlplane-linux -addr 127.0.0.1:50061 -step 800ms > cp.log 2>&1 &
+CP="dubbox-resolver-xds/target/classes:dubbox-core/target/classes:$(cat dubbox-resolver-xds/target/cp.txt)"
+java -cp "$CP" dev.dubbox.xds.XdsPolicyProbe -addr 127.0.0.1:50061 \
+  -lkg policy.lkg -node drill-1 -window 2800 -no-reconnect
+
+# 3) 静态读取 LKG（模拟控制面不可达时重启）
+java -cp "$CP" dev.dubbox.xds.XdsPolicyProbe -lkg policy.lkg -static
+
+# 4) 断连演练：探针跑 4.2s，2.2s 时 kill -9 控制面
+java -cp "$CP" dev.dubbox.xds.XdsPolicyProbe -addr 127.0.0.1:50061 \
+  -lkg policy.lkg -node drill-kill -window 4200 &
+sleep 2.2; kill -9 $CONTROL_PLANE_PID; wait
+```
+
+## 3. 测试与预算
+
+| 模块 | 测试数 | 说明 |
+|---|---|---|
+| dubbox-core | 35 | 含新增治理单测 17：`BalancerTest`(4) / `RetryBudgetTest`(3) / `PolicyCacheTest`(4) / `GovernedClientTest`(6) |
+| dubbox-codec-proto | 5 | 既有 |
+| dubbox-transport-http | 15 | Conformance 10 + 新增 `GovernanceIntegrationTest` 5 |
+| dubbox-resolver-xds | 1 | 进程内 gRPC 控制面测试：v1→v2→stale→removed default 忽略 + LKG 重载 |
+| **合计** | **56** | bench-host 上 Java 21 与 Java 17 双运行时全过 |
+
+- 主代码：**3,378 行**（core 1,675 + codec 124 + transport ~1,046 + xds ~330 + 其余），仍远低于内核预算 ≤ 20,000 行 / core 6,000 行。
+- 依赖纪律：`dubbox-core/codec/transport` 仍 **0 第三方运行时依赖**；xDS 依赖只存在于可选模块 `dubbox-resolver-xds`（classpath 32 jar / 53 MB，含 33 MB 的 controlplane api 全量 envoy proto）。
+- 错误模型 0.2：新增 `DUBBOX_UNAVAILABLE`（gRPC 14 / HTTP 503 / retryable=true）；`DUBBOX_POLICY_DENIED` metadata 补 `fix_hint`。`spec/dubbox-1.md`、`spec/schema/error-body.schema.json`、`spec/conformance/validate.py` REGISTRY 已同步。
+
+## 4. 已知边界与下一步
+
+1. **3 个内部服务影子流量 2 周**：需要真实业务服务与控制面；本仓库提供了可挂载的 `PolicySource` / `Resolver` / `Ledger` / `TelemetrySink` 装配点与断连演练脚本，但影子流量本身尚未进行。
+2. **xDS 端点解析（EDS）**：`XdsPolicyClient` 当前只订阅 `DubboxPolicy`；`EndpointSet` 的 xDS 来源（EDS/CLA 解析、健康/区域/权重映射）未接入。
+3. **策略字段执行语义**：`max_qps_per_principal` 与 `max_message_bytes` 已解析、持久化但尚未在数据面执行（需先在 spec 0.3 明确拒绝码与 metadata，再实现）。
+4. **OTLP 导出**：当前 `JsonlTelemetrySink` 为 OTel 命名 JSONL；真正 OTLP/HTTP 导出器留给 `dubbox-telemetry-otel` 可选模块。
+5. **P0.2 性能回归**：治理钩子在 `ledger == NOOP && telemetry == NOOP && policySource == null` 时不额外做哈希/JSON（KernelBench 路径不受影响），但尚未在 bench-host 上重跑 P0.2 基准数字，列入下一轮回归。

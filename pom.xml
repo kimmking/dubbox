@@ -13,6 +13,7 @@
         <module>dubbox-core</module>
         <module>dubbox-codec-proto</module>
         <module>dubbox-transport-http</module>
+        <module>dubbox-resolver-xds</module>
     </modules>
 
     <properties>

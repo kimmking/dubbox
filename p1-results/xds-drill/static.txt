@@ -1,0 +1,1 @@
+STATIC {"address":"127.0.0.1:50061","version":2,"retry_budget_ratio":0.25,"max_message_bytes":2097152,"refund_denied":true,"refund_policy_id":"pol-deny-refund-2026-12","refund_fix_hint":"RefundOrder requires finance role; request an allow policy from control plane","stale_rejected":0,"updates":0,"acks":0,"nacks":0,"transitions":2}

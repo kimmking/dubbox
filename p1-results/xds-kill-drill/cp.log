@@ -1,0 +1,9 @@
+READY controlplane=127.0.0.1:50061
+20:35:33.380744 OPEN delta xDS stream
+20:35:33.381038 SENT v1 version=1 nonce=n-1-v1 retry=0.10 max_bytes=4194304
+20:35:33.434078 ACK type=dubbox.policy.v1.DubboxPolicy nonce= subscribe=[default] initial=map[] err=""
+20:35:33.453589 ACK type=dubbox.policy.v1.DubboxPolicy nonce=n-1-v1 subscribe=[] initial=map[] err=""
+20:35:33.881561 SENT v2 version=2 nonce=n-2-v2 retry=0.25 max_bytes=2097152
+20:35:33.883595 ACK type=dubbox.policy.v1.DubboxPolicy nonce=n-2-v2 subscribe=[] initial=map[] err=""
+20:35:34.381725 SENT stale-v1 version=1 nonce=n-3-stale-v1 retry=0.10 max_bytes=4194304
+20:35:34.385330 ACK type=dubbox.policy.v1.DubboxPolicy nonce=n-3-stale-v1 subscribe=[] initial=map[] err="stale policy version 1 (current 2)"

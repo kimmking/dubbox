@@ -48,8 +48,17 @@ public final class PolicySnapshot {
     public long maxMessageBytes() { return maxMessageBytes; }
     public Map<String, MethodPolicy> methods() { return methods; }
 
-    /** @param method 形如 {@code pkg.Service/Method}；无策略返回 null（允许）。 */
-    public MethodPolicy method(String method) { return methods.get(method); }
+    /**
+     * @param method 形如 {@code pkg.Service/Method}（有无前导 {@code /} 均可，兼容控制面两种写法）；
+     *               无策略返回 null（允许）。
+     */
+    public MethodPolicy method(String method) {
+        if (method == null) return null;
+        MethodPolicy p = methods.get(method);
+        if (p != null) return p;
+        if (method.startsWith("/")) return methods.get(method.substring(1));
+        return methods.get("/" + method);
+    }
 
     public static final class Builder {
         private final long version;

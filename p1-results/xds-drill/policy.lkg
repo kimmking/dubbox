@@ -1,0 +1,14 @@
+#dubbox last-known-good policy
+#Tue Dec 22 20:35:44 CST 2026
+max_message_bytes=2097152
+method.shop.v1.OrderService/GetOrder.deny=false
+method.shop.v1.OrderService/GetOrder.fix_hint=
+method.shop.v1.OrderService/GetOrder.max_qps_per_principal=0
+method.shop.v1.OrderService/GetOrder.policy_id=
+method.shop.v1.OrderService/RefundOrder.deny=true
+method.shop.v1.OrderService/RefundOrder.fix_hint=RefundOrder requires finance role; request an allow policy from control plane
+method.shop.v1.OrderService/RefundOrder.max_qps_per_principal=0
+method.shop.v1.OrderService/RefundOrder.policy_id=pol-deny-refund-2026-12
+retry_budget_ratio=0.25
+retryable_codes=14
+version=2

@@ -1,0 +1,24 @@
+// DubboxPolicy：控制面通过 delta xDS（ADS）下发给 SDK 的 typed policy。
+// TypeUrl = dubbox.policy.v1.DubboxPolicy；资源名固定为 "default"。
+// 版本单调递增，客户端拒绝任何回退版本（last-known-good 只前进）。
+syntax = "proto3";
+
+package dubbox.policy.v1;
+
+option java_package = "dev.dubbox.xds.policy.v1";
+option java_multiple_files = true;
+
+message DubboxPolicy {
+  uint64 version = 1;
+  double retry_budget_ratio = 2;
+  repeated int32 retryable_codes = 3;
+  int64 max_message_bytes = 4;
+  map<string, MethodPolicy> methods = 5;
+}
+
+message MethodPolicy {
+  bool deny = 1;
+  string policy_id = 2;
+  string fix_hint = 3;
+  int64 max_qps_per_principal = 4;
+}
