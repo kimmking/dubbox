@@ -1,0 +1,1 @@
+{"endpoint":"127.0.0.1:4317","service":"dubbox-probe","metrics_emitted":20,"metrics_exported":20,"metrics_failed_exports":0,"traces_exported":4,"logs_exported":4,"traces_failed_exports":0}

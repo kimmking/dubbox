@@ -143,10 +143,33 @@ inputSchema 的 `description` 全部来自 proto 注释。Java 版新增 `x-dubb
 
 - `mvn -B -pl dubbox-schema-registry -am test`：`SchemaRegistryTest` 8/8 通过（注册持久化、未注册/hash_mismatch、方法签名漂移、lint 正反例、compat breaking 规则、自比较无变更、CLI 全子命令退出码）。
 - `scripts/ci.sh --allow-skip`：spec 夹具 PASS、Java 全量 PASS、registry 门禁 PASS、TS conformance PASS、Go conformance SKIP（本机 Go 版本不足）。
-- 全 reactor：100 个测试（原 92 + registry 8）。
+- 全 reactor：100 个测试（原 92 + registry 8；加入 P2.5/P2.6 与 P1.5 后为 120，见 §12）。
 
 **边界**
 
 - 注册表是文件型 JSON，不含服务发现/签名/权限；多副本同步留给控制面。
 - 兼容性规则覆盖方法/字段/枚举的常见 breaking，不含 `reserved`、oneof 语义、packed 编码变化（oneof 成员按普通字段处理）。
 - Go conformance 在 147（go 1.27.5）上验证；本机 Go 1.20 不满足 `go.mod` 的 `go 1.25`。
+
+## 12. P2.5 MCP Streamable HTTP + P2.6 A2A 任务协议（2026-12-23，本机 macOS + Java 21）
+
+**交付**
+
+| 产物 | 落点 | 说明 |
+|---|---|---|
+| MCP Streamable HTTP（2025-06-18） | `dubbox-agent/.../McpHttpServer.java`（280 行，JDK `HttpServer`，零第三方依赖） | `POST` JSON 响应 / `Accept: text/event-stream` 时 SSE 响应；`initialize` 下发 `Mcp-Session-Id`，后续请求必须带（缺失/未知 → 400）；通知（无 id）→ 202 空体；`GET` → 405；JSON 批量数组 → 400；`DELETE` 终止会话（重复 DELETE → 404）；7 个测试（`McpHttpServerTest`） |
+| A2A 任务协议 v0.3 | `dubbox-agent/.../A2aServer.java`（517 行，JDK `HttpServer`） | `GET /.well-known/agent-card.json`（Agent Card）；`POST /a2a` JSON-RPC：`message/send`（data part 或 JSON text part `{"skill":...,"arguments":{...}}`，调用 `McpServer.callTool` 复用工具层）、`message/stream`（SSE：Task 状态生命周期事件 + artifact）、`tasks/get`（未知 id → `-32001`）、`tasks/cancel`（终态 → `-32002`，仅 submitted/working/input-required 可取消）；Task 状态机 submitted → working → completed / failed / canceled；参数错 `-32602`、未知方法 `-32601`；8 个测试（`A2aServerTest`） |
+| 复用改动 | `McpServer.callTool(name, args)` 公开；`DescriptorSchema.parseAll` / `serviceNamesOf` 公开 | A2A 直接复用 MCP 工具层与 descriptor 解析，不重复实现 |
+| 原始输出 | `p2-results/p2.5-mcp-http.txt`（29 测试）、`p2-results/p2.6-a2a.txt`（37 测试） | `mvn -pl dubbox-agent test` |
+
+**实测**
+
+- `McpHttpServerTest` 7/7：session 必需（无/错 session → 400）→ `tools/list` 3 工具 → `tools/call` 读（`PAID`）/写（`CREATED`，幂等键宿主生成）→ SSE 响应 → 通知 202 → GET 405 / 批量 400 → DELETE 终止（重复 404）。
+- `A2aServerTest` 8/8：Agent Card 位于 `/.well-known/agent-card.json`；data part 完成 task 并带 artifact；text part 调写方法；失败调用 → task `failed` 带错误体；未知 skill → task `failed` `unknown_tool`；非法 message → JSON-RPC 错误；`tasks/get` 未知 id `-32001` 与终态 `tasks/cancel` `-32002`；`message/stream` 返回 SSE 生命周期事件。
+- 全 reactor：`mvn -B clean test` **120/120 通过**（core 40 + codec 5 + transport 18 + resolver-xds 3 + telemetry-otel 4 + telemetry-otel-grpc 5 + agent 37 + schema-registry 8），Java 21。
+
+**边界**
+
+- 会话与任务状态在内存（单进程原型），持久化/多副本留给控制面；无鉴权（沿用 mTLS 或前置网关）。
+- `message/stream` 的 SSE 事件是单次调用完成后的状态序列（非增量 token 流）；A2A 仅暴露 MCP tools 对应的 skill，无 push notification / webhook。
+- §10 中「无 Streamable HTTP / 无任务协议」两项已由本节闭环；P2 剩余：Go/TS SDK 流式支持、Dubbo 迁移 bridge、WASM 拦截器原型。

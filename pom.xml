@@ -15,6 +15,7 @@
         <module>dubbox-transport-http</module>
         <module>dubbox-resolver-xds</module>
         <module>dubbox-telemetry-otel</module>
+        <module>dubbox-telemetry-otel-grpc</module>
         <module>dubbox-agent</module>
         <module>dubbox-schema-registry</module>
     </modules>
