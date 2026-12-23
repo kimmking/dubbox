@@ -227,3 +227,23 @@ inputSchema 的 `description` 全部来自 proto 注释。Java 版新增 `x-dubb
 - 方向只做 Dubbox/1 → Dubbo（调用存量 provider）；反向（Dubbo 客户端 → Dubbox 服务）未做。
 - 泛化调用 JSON 参数（标量 / Map / List），不做 proto↔POJO 字段映射；注册中心发现（ZK/Nacos）与 Dubbo 3.x（triple）未验证。
 - 桥端点是独立端口 + 独立 H2Server（`registerBridge`，跳过信封校验）；`DubboBridgeServer` 仅原型 CLI，无配置/优雅下线。
+
+## 15. P2.9 WASM 拦截器原型（2026-12-23，本机 macOS + Java 21）
+
+**交付**
+
+| 产物 | 落点 | 说明 |
+|---|---|---|
+| WASM 解析 + 解释器 | `dubbox-wasm-interceptor/`（主代码 322 行：`WasmModule` 262 + `WasmInterceptor` 60） | 手写解析 magic/version 与 type(1)/function(3)/export(7)/code(10) section；栈式解释器支持 i32 子集：`i32.const, local.get/set/tee, add/sub/mul, and/or/xor, eq/ne/lt_s/gt_s/le_s/ge_s, eqz, drop, return, if/else/end, call, nop`；不支持 loop/block/br、内存/表/全局、i64/浮点、导入（遇到即抛错） |
+| 拦截器 | `WasmInterceptor implements Interceptor` | `onRequest` 把请求压成 3 个 i32（`fnv1a(method)`、`fnv1a(dubbox-principal)`、body 长度）调用导出 `on_call`；返回 0 放行，非 0 → `DUBBOX_POLICY_DENIED`（7/403，`policy_id=wasm:<name>`，fix_hint 带 decision）；解释失败 → `DUBBOX_INTERNAL`（13/500，失败关闭） |
+| 测试 | `WasmInterceptorTest`（7 测试） | 常量放行/拒绝、body 长度阈值（`local.get 2 > 10 ? 1 : 0`：5 放行 / 11 拒绝）、内部函数 `call`、`loop` 不支持 → 失败关闭、非法 magic/缺导出/arity 不匹配、FNV-1a 稳定性 |
+
+**实测**
+
+- `mvn -B -o -pl dubbox-wasm-interceptor -am test`：**7/7 通过**（0.095 s，零第三方依赖）。
+- 全 reactor：`mvn -B clean test` **139/139**（原 132 + wasm 7）。
+
+**边界**
+
+- 原型：无内存/WASI/字符串读取、无燃料计量与超时、无 `loop/block/br`；生产需换成熟运行时（Chicory/Wasmtime）并加限时。
+- 内核 `H2Server` / `GovernedClient` 主路径尚未默认调用 `Interceptor`，接入点由宿主装配（`Interceptor` 接口已存在）。

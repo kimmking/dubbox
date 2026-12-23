@@ -101,7 +101,7 @@ java -cp ... dev.dubbox.agent.A2aServer --addr https://127.0.0.1:9446 \
 ## 实测（2026-12-23，Mac 本机；原始输出 `p2-results/p2.3-agent.txt`、`p2-results/p2.5-mcp-http.txt`、`p2-results/p2.6-a2a.txt`）
 
 - `mvn -pl dubbox-agent test`：**37 个测试**（`McpServerTest` 10 + `AgentViewsTest` 8 + `DescriptorSchemaTest` 4 +
-  `McpHttpServerTest` 7 + `A2aServerTest` 8）；全 reactor 132 个测试全过。
+  `McpHttpServerTest` 7 + `A2aServerTest` 8）；全 reactor 139 个测试全过。
 - Streamable HTTP 端到端（`McpHttpServerTest` 7）：initialize 下发 `Mcp-Session-Id` → 无/错 session 400 →
   tools/list 3 工具 → tools/call 读（`PAID`）/写（`CREATED`，幂等键宿主生成）→ `Accept: text/event-stream` 返回 SSE →
   通知 202 → GET 405 / 批量 400 → DELETE 终止会话（重复 DELETE 404）。
