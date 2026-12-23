@@ -247,3 +247,20 @@ inputSchema 的 `description` 全部来自 proto 注释。Java 版新增 `x-dubb
 
 - 原型：无内存/WASI/字符串读取、无燃料计量与超时、无 `loop/block/br`；生产需换成熟运行时（Chicory/Wasmtime）并加限时。
 - 内核 `H2Server` / `GovernedClient` 主路径尚未默认调用 `Interceptor`，接入点由宿主装配（`Interceptor` 接口已存在）。
+
+## 16. P2.10 性能复测（2026-12-23，147，P2.5–P2.9 合入后）
+
+**结论：无回归，并发 p99 略优于历史基线。**
+
+| 基线（p99 中位数） | sequential | concurrent8 |
+|---|---|---|
+| P0.2（bench-host） | 141.2 µs | 282.1 µs |
+| P1 治理后（bench-host） | 137.6 µs | 267.8 µs |
+| P2.2（147，本轮之前） | 140.5 µs | 290.6 µs |
+| **P2.10 本次（147，8 轮）** | **140.3 µs** | **265.45 µs** |
+| 本次 vs P2.2 | −0.1% | −8.6% |
+
+- 原始输出：`p2-results/p2.10-bench-147.txt`（8 轮，含每轮 mean/p50/p99/rps；第 7–8 轮已停 `dubbox-otelcol` 容器，结果在噪声内）。
+- 本次 median：seq mean 48.25 µs / rps 20,731；conc8 mean 111.15 µs / rps 8,998；启动 2–3 ms。
+- 热路径分析：P2.7–P2.9 仅在 `H2Server.handleRequest` 增加 `route.bridge()` 布尔判断与 `route.stream() != null` 分支（unary 不分配 `StreamSink`）；`registerStream`/`registerBridge` 只影响每条连接建路由表，不在每请求路径。
+- 未优化项：本次未改代码（不需要）；若后续追求并发 p99 进一步下降，可评估 `H2Server` 读循环缓冲复用与线程绑定策略（不属本轮范围）。

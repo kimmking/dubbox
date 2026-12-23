@@ -1,0 +1,91 @@
+# P2.10 KernelBench 复测（147，2026-12-23 22:58，P2.5–P2.9 全部合入后）
+
+环境：147（Linux x86_64，32 核）· Java 21.0.13 + G1GC · Dubbox -Xms1g -Xmx1g，
+default pool=4。同一 147、同一命令、同一证书与消息体，与 `p2-results/p2.2-bench-147.txt` 可比。
+第 1–6 轮在 `dubbox-otelcol` 容器空闲运行时执行；第 7–8 轮已 `docker stop dubbox-otelcol`，
+差异在噪声范围内（未做 CPU 绑核）。
+
+复现：
+
+    J=/usr/lib/jvm/java-21-openjdk-amd64/bin/java
+    CP=dubbox-transport-http/target/classes:dubbox-core/target/classes:dubbox-codec-proto/target/classes
+    $J -Xms1g -Xmx1g -XX:+UseG1GC -cp "$CP" dev.dubbox.transport.KernelBench \
+      9444 dubbox-transport-http/certs/server.pem \
+           dubbox-transport-http/certs/server.key \
+           dubbox-transport-http/certs/ca.pem
+
+## 原始输出（8 轮）
+
+## round 1
+{"startup_ms":3}
+READY dubbox-h2 port=9444
+{"scenario":"sequential","n":20000,"mean_us":50.0,"p50_us":35.6,"p99_us":140.6,"rps":20009}
+{"scenario":"concurrent8","n":24000,"mean_us":109.2,"p50_us":92.8,"p99_us":266.9,"rps":9161}
+## round 2
+{"startup_ms":2}
+READY dubbox-h2 port=9444
+{"scenario":"sequential","n":20000,"mean_us":49.0,"p50_us":35.2,"p99_us":140.0,"rps":20410}
+{"scenario":"concurrent8","n":24000,"mean_us":111.8,"p50_us":91.9,"p99_us":293.6,"rps":8945}
+## round 3
+{"startup_ms":2}
+READY dubbox-h2 port=9444
+{"scenario":"sequential","n":20000,"mean_us":47.5,"p50_us":34.9,"p99_us":124.6,"rps":21051}
+{"scenario":"concurrent8","n":24000,"mean_us":112.8,"p50_us":95.1,"p99_us":264.0,"rps":8869}
+## round 4
+{"startup_ms":2}
+READY dubbox-h2 port=9444
+{"scenario":"sequential","n":20000,"mean_us":47.2,"p50_us":32.6,"p99_us":136.3,"rps":21202}
+{"scenario":"concurrent8","n":24000,"mean_us":109.4,"p50_us":93.2,"p99_us":261.8,"rps":9141}
+## round 5
+{"startup_ms":2}
+READY dubbox-h2 port=9444
+{"scenario":"sequential","n":20000,"mean_us":46.8,"p50_us":30.6,"p99_us":149.4,"rps":21381}
+{"scenario":"concurrent8","n":24000,"mean_us":116.2,"p50_us":96.6,"p99_us":282.3,"rps":8609}
+## round 6
+{"startup_ms":2}
+READY dubbox-h2 port=9444
+{"scenario":"sequential","n":20000,"mean_us":51.0,"p50_us":40.3,"p99_us":141.6,"rps":19617}
+{"scenario":"concurrent8","n":24000,"mean_us":106.5,"p50_us":90.4,"p99_us":261.2,"rps":9394}
+ 22:58:49 up 14:05,  2 users,  load average: 2.16, 0.55, 0.17
+## round 7
+{"startup_ms":3}
+READY dubbox-h2 port=9444
+{"scenario":"sequential","n":20000,"mean_us":51.0,"p50_us":36.8,"p99_us":149.6,"rps":19617}
+{"scenario":"concurrent8","n":24000,"mean_us":116.1,"p50_us":99.0,"p99_us":274.0,"rps":8611}
+## round 8
+{"startup_ms":2}
+READY dubbox-h2 port=9444
+{"scenario":"sequential","n":20000,"mean_us":44.6,"p50_us":35.0,"p99_us":134.0,"rps":22399}
+{"scenario":"concurrent8","n":24000,"mean_us":110.5,"p50_us":94.6,"p99_us":259.6,"rps":9050}
+
+## 统计与对比（p99 µs）
+
+    round   seq p99   conc8 p99
+    1       140.6     266.9
+    2       140.0     293.6
+    3       124.6     264.0
+    4       136.3     261.8
+    5       149.4     282.3
+    6       141.6     261.2
+    7       149.6     274.0
+    8       134.0     259.6
+    median  140.3     265.45
+
+    mean（median）  seq 48.25 µs / conc8 111.15 µs
+    rps（median）   seq 20,731  / conc8 8,998
+
+## 与历史基线对比（p99 中位数，同一阈值口径）
+
+    baseline                           seq p99     conc8 p99
+    P0.2 基线（bench-host，12-22）      141.2       282.1
+    P1 治理后（bench-host，12-23）      137.6       267.8
+    P2.2（147，P2.5–P2.9 之前）         140.5       290.6
+    P2.10 本次（147，8 轮）             140.3       265.45
+    本次 vs P2.2                        −0.1%       −8.6%
+    本次 vs P0.2                        −0.6%       −5.9%
+
+结论：无性能回归。单路 p99 140.3 µs 与 P2.2（140.5）、P0.2（141.2）持平；
+8 路并发 p99 265.45 µs 较 P2.2 中位数低 8.6%、较 P0.2 低 5.9%。
+P2.7–P2.9 对热路径的改动仅 `H2Server.handleRequest` 中 `route.bridge()` 布尔判断与
+流式分支的空指针检查（`route.stream() != null`，unary 路径不新建 StreamSink），
+无额外分配、无锁、无 I/O；`registerStream`/`registerBridge` 只在连接建立时构建路由表。
