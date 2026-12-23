@@ -52,6 +52,20 @@ EDS（`ClusterLoadAssignment`）对订阅的服务下发 **v1 → v2 → stale v
 
 原始产物：`p1-results/eds-drill/`（`probe.txt`、`cp.log`）。
 
+### 2.2 离线影子流量演练（`experiments/shadow-drill/`，本机 macOS）
+
+主服务（无策略）同步返回，同一请求异步镜像到影子 Dubbox 服务（`max_message_bytes=256` 策略 + Call Ledger），
+统计主/影子一致性、影子拒绝分类与延迟分位。`./experiments/shadow-drill/run.sh 15 100` 实测：
+
+| 指标 | 结果 |
+|---|---|
+| 请求 | 1,501（15 s，达成 100.03 QPS）；主 1,501 OK / 0 错 |
+| 影子 | 1,469 OK + 32 `DUBBOX_MESSAGE_TOO_LARGE`（2% 超限流量，符合预期）；Ledger 1,501 条 |
+| 一致性 | `mirror_mismatch=0`、`mirror_errors=0` |
+| 延迟 | 主 p50/p99 1,474 / 5,551 µs；影子 1,314 / 7,540 µs |
+
+原始产物：`p1-results/shadow-drill/summary.json`；2026-12-23 合并 P2 代码后以 `./experiments/shadow-drill/run.sh 5 50` 复跑通过（251 请求、0 不一致）。
+
 复现（bench-host 上）：
 
 ```bash
@@ -86,14 +100,15 @@ sleep 2.2; kill -9 $CONTROL_PLANE_PID; wait
 | dubbox-telemetry-otel | 4 | OTLP JSON 形状 / 周期 flush / 失败计数 / 有界缓冲（P1.4） |
 | **合计** | **70** | Java 17 与 Java 21 运行时均全过 |
 
-- 主代码：**4,075 行**（core 1,865 + codec 124 + transport 1,179 + xds 628 + telemetry-otel 279），仍远低于内核预算 ≤ 20,000 行 / core 6,000 行。`dubbox-core/codec/transport` 仍 0 第三方运行时依赖；`dubbox-resolver-xds` 与 `dubbox-telemetry-otel` 为可选 artifact。
+- 主代码：**4,206 行**（core 1,865 + codec 124 + transport 1,254 + xds 684 + telemetry-otel 279；2026-12-23 合并 P2 后统计，含 `ConformanceServer` / `XdsEndpointProbe`），仍远低于内核预算 ≤ 20,000 行 / core 6,000 行。`dubbox-core/codec/transport` 仍 0 第三方运行时依赖；`dubbox-resolver-xds` 与 `dubbox-telemetry-otel` 为可选 artifact。
 - 依赖纪律：`dubbox-core/codec/transport` 仍 **0 第三方运行时依赖**；xDS 依赖只存在于可选模块 `dubbox-resolver-xds`（classpath 32 jar / 53 MB，含 33 MB 的 controlplane api 全量 envoy proto）；`dubbox-telemetry-otel` 只用 JDK `HttpClient`（0 第三方依赖）。
 - 错误模型 0.2：新增 `DUBBOX_UNAVAILABLE`（gRPC 14 / HTTP 503 / retryable=true）；`DUBBOX_POLICY_DENIED` metadata 补 `fix_hint`。
 - 错误模型 0.3：新增 `DUBBOX_MESSAGE_TOO_LARGE`（8/413，`limit_bytes`/`actual_bytes`）与 `DUBBOX_RATE_LIMITED`（8/429，`limit_qps`/`retry_after_ms`，retryable=true）。`spec/dubbox-1.md` §4.2/§4.5、`spec/schema/error-body.schema.json`、`spec/conformance/cases.json`（17 用例）、`validate.py` REGISTRY 已同步，`validate.py` 全 PASS。
+- 顺带修复：`PolicyCache` / `JsonlCallLedger` / `JsonlTelemetrySink` 的 `Files.createDirectories(parent)` 在 macOS `/tmp`（指向 `/private/tmp` 的符号链接）抛 `FileAlreadyExistsException` 导致落盘静默失败，改为 `parent != null && !Files.isDirectory(parent)` 守卫。
 
 ## 4. 已知边界与下一步
 
-1. **3 个内部服务影子流量 2 周**：需要真实业务服务与控制面；本仓库提供了可挂载的 `PolicySource` / `Resolver` / `Ledger` / `TelemetrySink` 装配点与断连演练脚本，但影子流量本身尚未进行。
+1. **3 个内部服务影子流量 2 周**：需要真实业务服务与控制面；本仓库提供了可挂载的 `PolicySource` / `Resolver` / `Ledger` / `TelemetrySink` 装配点、断连演练脚本与**离线影子流量演练** `experiments/shadow-drill/`（主服务同步返回 + 同请求异步镜像到启用 `max_message_bytes=256` 策略与 Call Ledger 的影子 Dubbox 服务，统计一致率/拒绝分类/延迟分位，输出仅数字）。本机 15 s × 100 QPS 实测：1,501 请求、主全成功、影子 1,469 成功 + 32 次 `DUBBOX_MESSAGE_TOO_LARGE`、0 不一致、0 镜像错误、影子 Ledger 1,501 条（`p1-results/shadow-drill/summary.json`，详见 `P1.3-RESULTS.md`）。**2 周真实流量本身仍未进行**。
 2. ~~**xDS 端点解析（EDS）**~~（P1.3 已闭环）：`XdsEndpointClient`（`dubbox-resolver-xds`）已完成 EDS/CLA → `EndpointSet` 映射与 delta 语义；
    尚未做的是与真实 Envoy 控制面（Istio 等）的联调 —— 本次用进程内 gRPC 假控制面验证协议语义（测试在 `XdsEndpointClientTest`）。
 3. ~~**策略字段执行语义**~~（P1.3 已闭环）：spec 0.3 §4.5 定义判定顺序「信封校验 → 方法 deny → `max_message_bytes` → `max_qps_per_principal` → handler」；

@@ -81,7 +81,7 @@ public final class PolicyCache implements PolicySource {
         Path tmp = lkgPath.resolveSibling(lkgPath.getFileName() + ".tmp");
         try {
             Path parent = lkgPath.toAbsolutePath().getParent();
-            if (parent != null) Files.createDirectories(parent);
+            if (parent != null && !Files.isDirectory(parent)) Files.createDirectories(parent);
             Properties p = toProperties(s);
             try (Writer w = Files.newBufferedWriter(tmp, StandardCharsets.UTF_8)) {
                 p.store(w, "dubbox last-known-good policy");

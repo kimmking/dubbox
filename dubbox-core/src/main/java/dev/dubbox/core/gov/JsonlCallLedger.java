@@ -17,7 +17,7 @@ public final class JsonlCallLedger implements CallLedger {
 
     public JsonlCallLedger(Path path) throws IOException {
         Path parent = path.toAbsolutePath().getParent();
-        if (parent != null) Files.createDirectories(parent);
+        if (parent != null && !Files.isDirectory(parent)) Files.createDirectories(parent);
         this.out = Files.newBufferedWriter(path, StandardCharsets.UTF_8,
                 StandardOpenOption.CREATE, StandardOpenOption.WRITE, StandardOpenOption.APPEND);
     }

@@ -42,3 +42,10 @@
 - 使用真实 Envoy xDS proto 消息，但控制面是实验级实现，未对接 Istio / Envoy；未测 SotW xDS（设计只选 delta）。
 - 未包含 mTLS / 控制面认证（P1 范围）；未测 TTL 过期语义与 `RemovedResources` 正常删除路径（本实验只验证「删除被忽略以保 LKG」的计数路径）。
 - 单 TypeUrl、单资源 `default`；多资源、按主体分区策略留待 P1。
+
+## P1.3 补充：控制面 EDS 分发（2026-12-23）
+
+`cmd/controlplane` 现在按首个 `DeltaDiscoveryRequest.type_url` 分派脚本：策略流行为不变（v1→v2→stale v1）；
+EDS（`ClusterLoadAssignment`）流下发 v1（zone-a 8443 HEALTHY w3 / 8444 UNHEALTHY w2、zone-b 8445 UNKNOWN w1）→
+v2（zone-c 9443 单端点）→ stale v1 → removed（清空资源）。Java 侧由 `dubbox-resolver-xds` 的 `XdsEndpointProbe` 消费，
+演练结果见 `P1-RESULTS.md` §2.1 与 `p1-results/eds-drill/`。

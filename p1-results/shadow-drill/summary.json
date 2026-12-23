@@ -1,0 +1,1 @@
+{"requests":1501,"duration_ms":15005,"target_qps":100,"achieved_qps":100.03332222592469,"primary_ok":1501,"primary_errors":0,"shadow_ok":1469,"shadow_rejected":{"DUBBOX_MESSAGE_TOO_LARGE":32},"mirror_mismatch":0,"mirror_errors":0,"primary_p50_us":1474.452,"primary_p99_us":5550.894,"shadow_p50_us":1313.98,"shadow_p99_us":7539.834,"shadow_ledger_lines":1501}
