@@ -1,0 +1,11 @@
+{
+  "name": "@dubbox/ts-sdk",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Dubbox/1 TypeScript SDK（零依赖，node:http2 + mTLS）与跨语言 conformance 套件",
+  "scripts": {
+    "test": "node --test test/",
+    "conformance": "bash run.sh"
+  }
+}

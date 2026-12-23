@@ -179,6 +179,7 @@ public final class H2Server implements Server {
         Hpack hpack = new Hpack(); // 每连接一个：动态表跨 stream 复用（E2 实证：per-stream 新建是 p99 尾延迟主因）
         Map<Integer, ByteArrayOutputStream> bodies = new HashMap<>(8);
         Map<Integer, Map<String, String>> pending = new HashMap<>(8);
+        Map<Integer, Integer> streamPending = new HashMap<>(8); // 流级窗口攒批计数（大请求体用例：单流可超 1 MiB 初始窗口）
         // 每连接的路由表：路径字符串（HPACK 解码产物）直接查，免去 substring("/") 与 CHM 查找
         Map<String, Route> routes = new HashMap<>(handlers.size() * 2);
         for (Map.Entry<String, Handler> e : handlers.entrySet()) {
@@ -217,7 +218,14 @@ public final class H2Server implements Server {
                     return;
                 }
                 case 0x00 -> { // DATA
+                    int sp = streamPending.getOrDefault(streamId, 0) + len;
+                    if (sp >= (1 << 20)) { // 服务端宣告的初始流窗口 1 MiB，消费满即整批补回（5 MiB 用例不件停等）
+                        writer.windowUpdate(streamId, sp);
+                        sp = 0;
+                    }
+                    streamPending.put(streamId, sp);
                     if ((flags & 0x01) != 0) { // END_STREAM：单帧 body 直接拷贝一次，不建 ByteArrayOutputStream
+                        streamPending.remove(streamId);
                         ByteArrayOutputStream acc = bodies.remove(streamId);
                         byte[] body;
                         if (acc == null) {
@@ -243,6 +251,7 @@ public final class H2Server implements Server {
                 case 0x03 -> { // RST_STREAM
                     bodies.remove(streamId);
                     pending.remove(streamId);
+                    streamPending.remove(streamId);
                 }
                 case 0x07 -> { // GOAWAY
                     return;

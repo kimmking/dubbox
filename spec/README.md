@@ -12,6 +12,7 @@
 | [`conformance/cases.json`](conformance/cases.json) | 一致性用例 0.3：17 个用例（E1 13 用例 + E4 预算超限 + E3 迁移桥 + 0.3 策略限额 2 用例） |
 | [`conformance/golden/`](conformance/golden/) | 黄金帧：68 字节消息的 unary gRPC 帧逐字节比对 |
 | [`conformance/validate.py`](conformance/validate.py) | 夹具自检：`python3 validate.py`，17 用例 + 2 黄金帧全过（需 jsonschema ≥ 4） |
+| [`../sdks/typescript/`](../sdks/typescript/) | TypeScript SDK + 跨语言 conformance（P2）：`bash run.sh` 拉起 Java `ConformanceServer`，15 用例执行 + 4 个如实声明 N/A，读本目录同一夹具断言 |
 
 ## 0.2 的边界
 

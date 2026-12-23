@@ -1,0 +1,67 @@
+# @dubbox/ts-sdk
+
+Dubbox/1 TypeScript SDK（P2 生态，零依赖）：仅用 Node 内建模块（`node:http2`）实现
+HTTP/2 + mTLS 上的调用信封（spec/dubbox-1.md 0.3）。运行时要求 Node ≥ 22（类型剥离原生执行，
+无需 tsc 编译步骤）。
+
+## API
+
+```ts
+import { DubboxClient, DubboxError } from './src/index.ts'
+
+const client = new DubboxClient({
+  address: 'https://127.0.0.1:9446',
+  ca:   fs.readFileSync('certs/ca.pem'),      // 服务端 CA（校验服务端证书）
+  cert: fs.readFileSync('certs/client.pem'),  // mTLS 客户端证书（服务端 needClientAuth）
+  key:  fs.readFileSync('certs/client.key'),
+})
+
+// 信封调用：自动补 dubbox-version / dubbox-deadline / dubbox-schema-hash（写方法可带幂等键）
+const body = await client.call('dubbox.conformance.v1.Echo/Echo', payload, {
+  schemaHash: '<descriptor sha-256 hex>',
+  deadlineMs: Date.now() + 60_000,
+  idempotencyKey: 'ord-8f3c2a', // 可选
+})
+
+try {
+  await client.call('dubbox.conformance.v1.Echo/Create', payload, { schemaHash, deadlineMs: 0 })
+} catch (e) {
+  if (e instanceof DubboxError) {
+    e.code          // DUBBOX_* 语义 reason（spec §4.2）
+    e.grpc          // 基础码语义名（invalid_argument / resource_exhausted / …）
+    e.grpcCode      // gRPC 状态码（0–16，gRPC 生态兼容）
+    e.httpStatus    // HTTP 形态状态码（§4.1；同一码 8 下按 reason 区分 413/429）
+    e.retryable     // 是否可重试（配合 retryAfterMs 退避）
+    e.fixHint       // 人/模型可读的下一步建议（grpc-message）
+    e.details       // ErrorInfo metadata（expected_hash / limit_bytes / policy_id / …）
+  }
+}
+client.close()
+```
+
+## 跨语言 conformance
+
+`npm run conformance`（即 `run.sh`）：先构建 Java 内核（`mvn -pl dubbox-transport-http -am package`），
+再由 node:test 自行拉起 `ConformanceServer`（mTLS + 静态策略）并读取共享夹具
+`spec/conformance/cases.json`（Dubbox/1 0.3，17 用例 + 2 黄金帧）逐字段断言：
+
+- **15 个用例可执行**：黄金帧逐字节比对、unary 回显（读/写+幂等键重放）、6 个信封拒绝、
+  `message_too_large`（5 MiB > 策略 4 MiB，覆盖服务端流级流控）、`rate_limited_per_principal`
+  （真实令牌桶突发打满）、`error_policy_denied` / `error_budget_exhausted` / `error_grpc_code_passthrough`、
+  `unknown_method` 附加用例（与 Java 侧对齐）。
+- **4 个用例如实声明 N/A**（不静默丢弃）：两个流式用例（内核当前 unary）、
+  `budget_calls_exhausted`（repeat 语义未在数据面执行）、`legacy_no_envelope`（bridge 端点属 E3 迁移能力）。
+
+断言口径（服务端与夹具的两处表示差异，均为「夹具字段存在且相等，允许服务端多带」）：
+
+1. trailers-only 错误的 H2 `:status` 恒为 200（gRPC 惯例）；夹具的 `http_status` 由 SDK 映射层核验
+   （`DUBBOX_MESSAGE_TOO_LARGE` → 413 覆盖通用 8→429，与 Java `HttpClientTransport.httpStatusFor` 同口径）。
+2. `details.method` 服务端用 spec §2 规范形（无前导 `/`），夹具用 path 形，比较时归一化。
+
+## 三语言 conformance 进度（P2 退出条件）
+
+| 语言 | 状态 | 落点 |
+|---|---|---|
+| Java | ✅（`ConformanceTest` 10 用例 + P1.3 限额 3 用例） | `dubbox-transport-http/src/test/.../ConformanceTest.java` |
+| TypeScript | ✅（本目录，15 用例，读共享夹具） | `sdks/typescript/test/conformance.test.ts` |
+| Go | ⏳ 待做 | 同一 `ConformanceServer`、同一 `cases.json` |
