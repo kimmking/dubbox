@@ -1,0 +1,53 @@
+# P2.2 KernelBench 回归 + grpc-java 同轮对照（147，2026-12-23）
+
+环境：147（Linux x86_64，32 核）· Java 21.0.13 + G1GC · Dubbox -Xms1g -Xmx1g，
+default pool=4 · grpc-java 同轮（e2-perf harness，Netty + mTLS，grpc21 tag）。
+
+复现：
+
+    # Dubbox 侧（仓库根）
+    J=/usr/lib/jvm/java-21-openjdk-amd64/bin/java
+    CP=dubbox-transport-http/target/classes:dubbox-core/target/classes:dubbox-codec-proto/target/classes
+    for r in 1 2 3; do
+      $J -Xms1g -Xmx1g -XX:+UseG1GC -cp "$CP" dev.dubbox.transport.KernelBench \
+        9444 dubbox-transport-http/certs/server.pem \
+             dubbox-transport-http/certs/server.key \
+             dubbox-transport-http/certs/ca.pem
+    done
+
+    # grpc 对照（e2-perf）
+    cd ~/dubbox-exp/e2-perf
+    for r in 1 2 3; do
+      RUN_TAG=p2r$r OPT_TAG=grpc21 PHASES=grpc SEQ_N=20000 \
+      JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64 ./bench.sh
+    done
+
+## Dubbox KernelBench（原始 JSON）
+
+    {"variant":"java21-default-pool4","run":1,"startup_ms":2}
+    {"scenario":"sequential","n":20000,"errors":0,"mean_us":46.6,"p50_us":30.9,"p99_us":142.2,"rps":21469}
+    {"scenario":"concurrent8","n":24000,"errors":0,"mean_us":119.0,"p50_us":103.4,"p99_us":280.4,"rps":8402}
+    {"variant":"java21-default-pool4","run":2,"startup_ms":3}
+    {"scenario":"sequential","n":20000,"errors":0,"mean_us":46.5,"p50_us":32.5,"p99_us":128.5,"rps":21518}
+    {"scenario":"concurrent8","n":24000,"errors":0,"mean_us":114.0,"p50_us":97.4,"p99_us":292.1,"rps":8770}
+    {"variant":"java21-default-pool4","run":3,"startup_ms":2}
+    {"scenario":"sequential","n":20000,"errors":0,"mean_us":47.5,"p50_us":30.4,"p99_us":140.5,"rps":21056}
+    {"scenario":"concurrent8","n":24000,"errors":0,"mean_us":111.7,"p50_us":92.6,"p99_us":290.6,"rps":8950}
+
+## grpc-java 同轮对照（原始 jsonl → p2r{1,2,3}-grpc21-grpc-java.jsonl）
+
+    cold_first_call  median 5.85 / 6.01 / 5.08 ms（n=20，无硬门槛，仅参考）
+    sequential p99   197.2 / 181.3 / 208.9 µs   mean 54.4 / 53.6 / 58.3
+    concurrent8 p99  369.2 / 328.6 / 289.4 µs   mean 114.5 / 108.0 / 109.2
+
+## 配对对照（同轮，p99 µs）
+
+    round   seq(dubbox/grpc/Δ)      conc8(dubbox/grpc/Δ)
+    r1      142.2 / 197.2  −27.9%   280.4 / 369.2  −24.1%
+    r2      128.5 / 181.3  −29.1%   292.1 / 328.6  −11.1%
+    r3      140.5 / 208.9  −32.7%   290.6 / 289.4  +0.4%
+    median  140.5 / 197.2  −28.8%   290.6 / 328.6  −11.6%
+
+结论：6 组配对全部 ≤ grpc +10%（r3 conc8 +0.4% 亦在阈值内）；
+中位数 seq −28.8%、conc8 −11.6%，双口径达标。
+与 P0.2 基线（141.2 / 282.1）一致，P1 治理与 P2 SDK 未引入延迟回归。

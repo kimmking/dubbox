@@ -1,0 +1,95 @@
+# P2 跨主机 conformance：Mac 客户端（arm64, node v24 / go1.25.5）→ 147 ConformanceServer（Linux x86_64, :9446，ssh -L 19446 隧道）
+# 服务端：java -cp dubbox-transport-http/target/classes:... dev.dubbox.transport.ConformanceServer 9446 certs/{server.pem,server.key,ca.pem} → READY dubbox-h2 port=9446
+# TS:  DUBBOX_CONFORMANCE_TARGET=https://127.0.0.1:19446 DUBBOX_CONFORMANCE_CERTS=/tmp/dubbox-cross-certs node --test test/conformance.test.ts
+✔ golden: TS 编码的 unary 帧（前缀+消息）与黄金帧逐字节相等（请求与响应同形） (0.827208ms)
+✔ unary_get_ok: 信封齐全回显（夹具头逐字发送） (70.75575ms)
+✔ unary_create_idempotent: 同幂等键重放返回同一对象 (11.044459ms)
+✔ missing_deadline: 缺 dubbox-deadline 拒绝 (5.847459ms)
+✔ expired_deadline: 过期 deadline 拒绝 (5.408667ms)
+✔ unknown_dubbox_header: 未知 dubbox-* 头拒绝（不静默忽略） (4.858833ms)
+✔ client_supplied_principal: 客户端自设 principal 拒绝 (4.870209ms)
+✔ schema_hash_mismatch: descriptor 哈希不一致拒绝并回 expected/actual (5.7985ms)
+✔ write_missing_idempotency_key: 写方法缺幂等键拒绝 (5.442333ms)
+✔ message_too_large: 5 MiB > 策略 4 MiB 上限（413 语义，流级流控可承载大请求体） (1405.26075ms)
+✔ rate_limited_per_principal: 突发打满 50 qps 令牌桶后稳定 429（retryable=true） (788.863875ms)
+✔ error_policy_denied: 控制面策略拒绝（policy_id 回传） (6.134666ms)
+✔ error_budget_exhausted: 预算耗尽（scope/limit/policy_id 逐字段对齐） (6.27975ms)
+✔ error_grpc_code_passthrough: 后端 grpc 码透传（unknown=2） (6.118167ms)
+✔ unknown_method: 未注册方法拒绝（not_found=5，与 Java 侧对齐的附加用例） (9.290666ms)
+﹣ server_stream_ok (0.196583ms) # 内核当前为 unary（P0 范围），流式在后续内核阶段接入
+﹣ bidi_chat_ok (0.064583ms) # 内核当前为 unary（P0 范围），流式在后续内核阶段接入
+﹣ budget_calls_exhausted (0.059083ms) # repeat 语义（第 1-3 次成功第 4 次起稳定拒绝）尚未在内核预算执行点实现；本轮单次拒绝口径已由 error_budget_exhausted 覆盖
+﹣ legacy_no_envelope (0.039292ms) # bridge 端点是独立能力声明（E3 迁移实验已验证）；Java 内核无 bridge 端点，原生端点必须拒绝空信封
+ℹ tests 19
+ℹ suites 0
+ℹ pass 15
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 4
+ℹ todo 0
+ℹ duration_ms 2433.560125
+
+# Go:  cd sdks/go && DUBBOX_CONFORMANCE_TARGET=... /opt/homebrew/bin/go vet ./... && go test -count=1 -v ./...
+vet: (no findings)
+=== RUN   TestErrorFromRateLimitedMaps429WithRetryable
+--- PASS: TestErrorFromRateLimitedMaps429WithRetryable (0.00s)
+=== RUN   TestErrorFromMessageTooLargeOverrides413
+--- PASS: TestErrorFromMessageTooLargeOverrides413 (0.00s)
+=== RUN   TestErrorFromMissingStatusDefaultsInternal
+--- PASS: TestErrorFromMissingStatusDefaultsInternal (0.00s)
+=== RUN   TestSuccessResultHasNoGrpcStatus
+--- PASS: TestSuccessResultHasNoGrpcStatus (0.00s)
+=== RUN   TestGRPCNameAndHttpTablesCoverAllSeventeen
+--- PASS: TestGRPCNameAndHttpTablesCoverAllSeventeen (0.00s)
+=== RUN   TestUnaryEnvelopeBuilding
+--- PASS: TestUnaryEnvelopeBuilding (0.00s)
+=== RUN   TestUnaryWithoutIdempotencyKey
+--- PASS: TestUnaryWithoutIdempotencyKey (0.00s)
+=== RUN   TestGoldenFrameByteEquality
+--- PASS: TestGoldenFrameByteEquality (0.00s)
+=== RUN   TestUnaryGetOK
+--- PASS: TestUnaryGetOK (0.15s)
+=== RUN   TestUnaryCreateIdempotentReplay
+--- PASS: TestUnaryCreateIdempotentReplay (0.12s)
+=== RUN   TestEnvelopeRejects
+=== RUN   TestEnvelopeRejects/missing_deadline
+=== RUN   TestEnvelopeRejects/expired_deadline
+=== RUN   TestEnvelopeRejects/unknown_dubbox_header
+=== RUN   TestEnvelopeRejects/client_supplied_principal
+=== RUN   TestEnvelopeRejects/schema_hash_mismatch
+=== RUN   TestEnvelopeRejects/write_missing_idempotency_key
+--- PASS: TestEnvelopeRejects (0.08s)
+    --- PASS: TestEnvelopeRejects/missing_deadline (0.04s)
+    --- PASS: TestEnvelopeRejects/expired_deadline (0.01s)
+    --- PASS: TestEnvelopeRejects/unknown_dubbox_header (0.01s)
+    --- PASS: TestEnvelopeRejects/client_supplied_principal (0.01s)
+    --- PASS: TestEnvelopeRejects/schema_hash_mismatch (0.01s)
+    --- PASS: TestEnvelopeRejects/write_missing_idempotency_key (0.01s)
+=== RUN   TestMessageTooLarge
+--- PASS: TestMessageTooLarge (1.56s)
+=== RUN   TestRateLimitedPerPrincipal
+--- PASS: TestRateLimitedPerPrincipal (0.87s)
+=== RUN   TestServerSideErrors
+=== RUN   TestServerSideErrors/error_policy_denied
+=== RUN   TestServerSideErrors/error_budget_exhausted
+=== RUN   TestServerSideErrors/error_grpc_code_passthrough
+--- PASS: TestServerSideErrors (0.14s)
+    --- PASS: TestServerSideErrors/error_policy_denied (0.12s)
+    --- PASS: TestServerSideErrors/error_budget_exhausted (0.01s)
+    --- PASS: TestServerSideErrors/error_grpc_code_passthrough (0.01s)
+=== RUN   TestUnknownMethod
+--- PASS: TestUnknownMethod (0.10s)
+=== RUN   TestServerStreamOK
+    conformance_test.go:386: 内核当前为 unary（P0 范围），流式在后续内核阶段接入
+--- SKIP: TestServerStreamOK (0.00s)
+=== RUN   TestBidiChatOK
+    conformance_test.go:387: 内核当前为 unary（P0 范围），流式在后续内核阶段接入
+--- SKIP: TestBidiChatOK (0.00s)
+=== RUN   TestBudgetCallsExhaustedRepeat
+    conformance_test.go:389: repeat 语义尚未在内核预算执行点实现；单次拒绝口径已由 error_budget_exhausted 覆盖
+--- SKIP: TestBudgetCallsExhaustedRepeat (0.00s)
+=== RUN   TestLegacyNoEnvelope
+    conformance_test.go:392: bridge 端点是独立能力声明（E3 迁移实验已验证）；Java 内核无 bridge 端点
+--- SKIP: TestLegacyNoEnvelope (0.00s)
+PASS
+ok  	dubbox.local/sdks/go	3.279s

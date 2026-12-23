@@ -1,0 +1,87 @@
+# P2 生态（第一批）测试结果
+
+日期：2026-12-23 · 范围：Go SDK + 三语言 conformance + 跨主机集成 + 内核性能回归
+环境：147（Linux x86_64，32 核，Java 21.0.13 / Java 17.0.x、Maven 3.8.7 + surefire 3.2.5、go1.27.5）；
+Mac（arm64，node v24.21.0、go1.25.5）。
+
+## 1. 交付物
+
+| 产物 | 落点 | 规模 |
+|---|---|---|
+| Go SDK（零第三方依赖） | `sdks/go/client.go` | 243 行（`crypto/tls` + `net/http` HTTP/2，`go.mod` 37 B 无 require） |
+| Go conformance（共享夹具） | `sdks/go/conformance_test.go` | 393 行（读 `spec/conformance/cases.json`） |
+| Go 单元测试 | `sdks/go/client_test.go` + `stub_test.go` | 139 + 46 行（手写 header map 合成响应，无 mock 框架） |
+| TS 单元测试 | `sdks/typescript/test/sdk.test.ts` | 103 行（错误映射 / 信封构建 / 映射表完整性） |
+| TS conformance 跨主机开关 | `sdks/typescript/test/conformance.test.ts` | `DUBBOX_CONFORMANCE_TARGET` / `DUBBOX_CONFORMANCE_CERTS` |
+| Go/TS 跨主机模式 | 两 SDK 同接口 | 外部服务端时不本地 spawn，复用 `ConformanceServer` |
+| 文档 | `sdks/go/README.md`、`sdks/typescript/README.md`、`spec/README.md`、`index.html` | Go API/错误模型/复现；三语言进度表；spec 目录；白皮书 P2 行 |
+| 原始输出 | 本目录 | `ts-conformance.txt`、`go-conformance-147.txt`、`crosshost-conformance.txt`、`p2.2-bench-147.txt`、`p2r{1,2,3}-grpc21-grpc-java.jsonl` |
+
+## 2. Java 内核回归（147，双运行时）
+
+`mvn test` 全 reactor **70 用例 0 失败**，Java 21 总耗时 4.140 s（预算 ≤ 3 min）；
+Java 17 经 surefire `-Djvm=/usr/lib/jvm/java-17-openjdk-amd64/bin/java` 跑同一批 class 亦全绿。
+
+| 模块 | 用例 | 明细 |
+|---|---|---|
+| dubbox-core | 40 | Budget 4 / Call 2 / EnvelopeValidator 11 / Balancer 4 / GovernedClient 8 / PolicyCache 4 / QpsLimiter 4 / RetryBudget 3 |
+| dubbox-codec-proto | 5 | Proto 3 / SchemaHash 2 |
+| dubbox-transport-http | 18 | Conformance 10 / Governance 5 / PolicyLimits 3 |
+| dubbox-resolver-xds | 3 | XdsEndpointClient 2 / XdsPolicyClient 1 |
+| dubbox-telemetry-otel | 4 | OtlpHttpTelemetrySink 4 |
+
+## 3. Go SDK 验证
+
+**147（go1.27.5 linux/amd64，本地 spawn 服务端）**：`go vet ./...` 无告警；
+`go test -count=1 -v ./...` → `ok dubbox.local/sdks/go 1.288s`，0 FAIL：
+
+- 单元 8/8 PASS（0.00 s 级）：错误映射（429+retryable+details、413 语义覆盖、缺状态回落 internal）、成功无 grpc-status、映射表 0–16 完整、信封组装（读无幂等键/写有）、黄金帧字节等价。
+- 网络层 conformance 7 组 PASS（0.04–0.23 s/组，真实 mTLS HTTP/2）：unary GET、写 + 幂等键重放、信封 6 类拒绝、消息超限、按 principal 限流、三类服务端错误（policy_denied / budget_exhausted / grpc 码透传）、未知方法 → 合计 15 用例执行。
+- 4 个用例显式 SKIP（与 TS 侧同一批）：`server_stream_ok` / `bidi_chat_ok` / `budget_calls_exhausted_repeat` / `legacy_no_envelope`。
+
+**Mac（go1.25.5 darwin/arm64，跨主机模式）**：`DUBBOX_CONFORMANCE_TARGET=https://127.0.0.1:19446`（ssh -L 隧道 → 147:9446）
++ `DUBBOX_CONFORMANCE_CERTS`（147 同源 CA/客户端证书）→ vet 无告警，15 用例全 PASS，`ok 2.981s`（每用例真实跨机往返）。
+
+## 4. TypeScript SDK 验证（Mac，node v24.21.0）
+
+- 单元 `node --test test/sdk.test.ts`：**5/5 PASS**（修一处断言笔误：`DubboxError.toString()` 带 JS 标准的 name 前缀，message 口径断言改 `e.message`，与 Go `err.Error()` 一致）。
+- conformance 本地（spawn 本地 ConformanceServer）：**15 pass + 4 N/A，0 fail，0.88 s**。
+- conformance 跨主机（隧道 → 147）：**15 pass + 4 N/A，0 fail，2.27 s**。
+
+## 5. 三语言 conformance 对照（P2 退出条件：全绿 ✅）
+
+| 语言 | 用例集 | 结果 | 模式 |
+|---|---|---|---|
+| Java | `ConformanceTest` 10（mvn 内） | ✅ 双运行时 | 进程内 |
+| TypeScript | 15 执行 + 4 N/A（同一 `cases.json`） | ✅ | 本地 spawn + 跨主机 target |
+| Go | 15 执行 + 4 Skip（同一 `cases.json`） | ✅ | 147 本地 spawn + Mac 跨主机 target |
+
+断言口径三语言一致：trailers-only 错误 H2 `:status` 恒 200、`http_status` 由 SDK 映射层核验
+（413 语义覆盖）、`grpc-message` 即 `fix_hint`、details 夹具字段存在且相等（允许服务端多带）、
+method 去前导 `/`。
+
+## 6. KernelBench 性能回归（147，Java 21 + G1GC，3 轮 × n=20000/24000）
+
+复现与原始数据见 `p2.2-bench-147.txt` + `p2r{1,2,3}-grpc21-grpc-java.jsonl`。
+grpc-java 同轮对照：e2-perf harness（Netty + mTLS，grpc21 tag，`SEQ_N=20000` 与 Dubbox 对齐）。
+
+| 指标（µs，p99 中位） | Dubbox | grpc-java 同轮 | Δ |
+|---|---|---|---|
+| sequential | **140.5**（142.2 / 128.5 / 140.5） | 197.2（197.2 / 181.3 / 208.9） | **−28.8%** |
+| concurrent8 | **290.6**（280.4 / 292.1 / 290.6） | 328.6（369.2 / 328.6 / 289.4） | **−11.6%** |
+
+- 6 组配对全部 ≤ grpc +10%（配对最差 r3 conc8 +0.4%，仍在阈值内）；目标线 203 / 302 µs 双达标。
+- `startup_ms` 2–3（≤ 200 ms）；grpc `cold_first_call` 中位 5.85 ms（无硬门槛，参考）。
+- **与 P0.2 基线（141.2 / 282.1）一致：P1 治理与 P2 SDK 未引入延迟回归。**
+- **吞吐口径说明（如实记录）**：grpc concurrent8 rps ~69k–73k vs Dubbox ~8.4k–9.0k——两侧 bench
+  客户端并发模型不同（grpc 客户端 8 线程在途 ≈8；Dubbox KernelBench concurrent8 由 Little 定律
+  `rps × mean ≈ 1` 可知在途 ≈1，8 worker 经连接池轮转，本质串行复用），该口径吞吐不可直接对比，
+  本阶段验收口径为 p99。吞吐优化（多连接池 + 流水线客户端）列入内核后续项。
+
+## 7. 边界与后续
+
+- 4 个 N/A 用例（流式 ×2 / budget repeat / legacy bridge）三语言同口径如实声明，等内核流式与
+  数据面 repeat 语义落地后转正。
+- MCP / A2A 生成器、Dubbo 迁移 bridge、schema registry 与 CI 门禁、WASM 拦截器原型、
+  外部服务接入（P2 退出条件 10 个）不在本批次。
+- grpc 对照仅在 147 单机同轮执行；多机压测与 OTel Collector / Envoy 联调属 P1 收尾项。

@@ -13,6 +13,7 @@
 | [`conformance/golden/`](conformance/golden/) | 黄金帧：68 字节消息的 unary gRPC 帧逐字节比对 |
 | [`conformance/validate.py`](conformance/validate.py) | 夹具自检：`python3 validate.py`，17 用例 + 2 黄金帧全过（需 jsonschema ≥ 4） |
 | [`../sdks/typescript/`](../sdks/typescript/) | TypeScript SDK + 跨语言 conformance（P2）：`bash run.sh` 拉起 Java `ConformanceServer`，15 用例执行 + 4 个如实声明 N/A，读本目录同一夹具断言 |
+| [`../sdks/go/`](../sdks/go/) | Go SDK + 跨语言 conformance（P2，零第三方依赖）：`go test ./...` 拉起同一 `ConformanceServer`，同一夹具 15 用例执行 + 4 个如实声明 Skip；`DUBBOX_CONFORMANCE_TARGET` 可指向外部服务端做跨主机验证 |
 
 ## 0.2 的边界
 

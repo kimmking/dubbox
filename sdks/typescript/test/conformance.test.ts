@@ -35,6 +35,10 @@ const MSG = Buffer.concat([
 let proc: ReturnType<typeof spawn> | undefined
 let client: DubboxClient
 
+// DUBBOX_CONFORMANCE_TARGET=https://host:port 指向外部 ConformanceServer 时不再本地拉起
+// （跨主机集成验证用；证书目录可用 DUBBOX_CONFORMANCE_CERTS 指定，默认仓库 certs/）
+const TARGET = process.env.DUBBOX_CONFORMANCE_TARGET
+
 const caseById = (id: string) => {
   const c = (CASES.cases as any[]).find((x) => x.id === id)
   assert.ok(c, `case ${id} not in fixture`)
@@ -73,6 +77,16 @@ function sendCase(id: string, o: { path?: string; body?: Buffer } = {}) {
 }
 
 before(async () => {
+  const certs = process.env.DUBBOX_CONFORMANCE_CERTS ?? CERTS
+  if (TARGET) {
+    client = new DubboxClient({
+      address: TARGET,
+      ca: fs.readFileSync(path.join(certs, 'ca.pem')),
+      cert: fs.readFileSync(path.join(certs, 'client.pem')),
+      key: fs.readFileSync(path.join(certs, 'client.key')),
+    })
+    return
+  }
   const port = await new Promise<number>((resolve) => {
     const srv = net.createServer()
     srv.listen(0, '127.0.0.1', () => {
@@ -111,7 +125,7 @@ before(async () => {
 
 after(() => {
   client?.close()
-  proc?.kill()
+  if (proc) proc.kill()
 })
 
 test('golden: TS 编码的 unary 帧（前缀+消息）与黄金帧逐字节相等（请求与响应同形）', () => {

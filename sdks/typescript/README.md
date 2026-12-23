@@ -64,4 +64,4 @@ client.close()
 |---|---|---|
 | Java | ✅（`ConformanceTest` 10 用例 + P1.3 限额 3 用例） | `dubbox-transport-http/src/test/.../ConformanceTest.java` |
 | TypeScript | ✅（本目录，15 用例，读共享夹具） | `sdks/typescript/test/conformance.test.ts` |
-| Go | ⏳ 待做 | 同一 `ConformanceServer`、同一 `cases.json` |
+| Go | ✅（15 用例，读同一夹具；147 `go vet` 无告警 + `go test` 全绿，跨主机模式实测） | `sdks/go/conformance_test.go` |

@@ -1,0 +1,3 @@
+{"impl":"grpc-java","scenario":"cold_first_call","n":20,"errors":0,"median_ms":5.08,"p90_ms":9.12,"mean_ms":5.76}
+{"impl":"grpc-java","scenario":"sequential","n":20000,"errors":0,"rps":17145,"mean_us":58.3,"p50_us":41.6,"p90_us":102.3,"p99_us":208.9,"p999_us":755.0,"max_us":2413.7}
+{"impl":"grpc-java","scenario":"concurrent8","n":24000,"errors":0,"rps":72459,"mean_us":109.2,"p50_us":86.4,"p90_us":171.1,"p99_us":289.4,"p999_us":1300.1,"max_us":1864.3}

@@ -1,0 +1,105 @@
+# dubbox Go SDK
+
+Dubbox/1 Go SDK（P2 生态，零第三方依赖）：仅用标准库（`crypto/tls` + `net/http` 的 HTTP/2
+多路复用）实现 mTLS 上的调用信封（spec/dubbox-1.md 0.3）。`go.mod` 仅 2 行，`go build`
+不拉取任何模块；要求 Go ≥ 1.25。
+
+## API
+
+```go
+package main
+
+import (
+	"fmt"
+
+	dubbox "dubbox.local/sdks/go"
+)
+
+func main() {
+	c, err := dubbox.NewClient(dubbox.ClientOptions{
+		Address: "https://127.0.0.1:9446",
+		CAFile:  "certs/ca.pem",     // 服务端 CA（校验服务端证书）
+		CertFile: "certs/client.pem", // mTLS 客户端证书（服务端 needClientAuth）
+		KeyFile:  "certs/client.key",
+	})
+	if err != nil {
+		panic(err)
+	}
+
+	// 信封调用：自动补 dubbox-version / dubbox-deadline / dubbox-schema-hash（写方法可带幂等键）
+	body, err := c.Call("dubbox.conformance.v1.Echo/Echo", payload, dubbox.CallOptions{
+		SchemaHash:     "<descriptor sha-256 hex>",
+		DeadlineMs:     time.Now().Add(60 * time.Second).UnixMilli(),
+		IdempotencyKey: "ord-8f3c2a", // 可选（写方法建议携带）
+	})
+
+	// 错误模型：两层 = DUBBOX_* 语义 reason + gRPC 基础码（spec §4.1/§4.2）
+	var de *dubbox.DubboxError
+	if errors.As(err, &de) {
+		fmt.Println(de.Code)        // DUBBOX_* 语义 reason（DUBBOX_RATE_LIMITED / …）
+		fmt.Println(de.Grpc)        // 基础码语义名（resource_exhausted / …）
+		fmt.Println(de.GrpcCode)    // gRPC 状态码（0–16，gRPC 生态兼容）
+		fmt.Println(de.HttpStatus)  // HTTP 形态状态码（同一码 8 下按 reason 区分 413/429）
+		fmt.Println(de.Retryable)   // 是否可重试（配合 RetryAfterMs 退避）
+		fmt.Println(de.FixHint)     // 人/模型可读的下一步建议（grpc-message）
+		fmt.Println(de.Details)     // ErrorInfo metadata（limit_qps / retry_after_ms / …）
+	}
+
+	// 需要原始响应头时走 Unary（Call 即 Unary + 信封组装 + 非 0 grpc-status 报错）
+	res, _ := c.Unary("dubbox.conformance.v1.Echo/Echo", nil, payload)
+	fmt.Println(res.GrpcCode, res.Headers["content-type"])
+}
+```
+
+三证书全缺省时退化为明文 HTTP（本地开发）；`Timeout` 默认 10 s。
+错误文案口径与 Java 内核一致：`DubboxError.Error()` = `"<code>: <fix_hint>"`，
+`details` 只断言夹具声明的字段存在且相等（允许服务端多带）。
+
+## 跨语言 conformance
+
+```
+go test ./...          # TestMain 自行拉起仓库根的 Java ConformanceServer（需先 mvn package）
+go vet ./...
+```
+
+读取共享夹具 `spec/conformance/cases.json`（Dubbox/1 0.3，17 用例 + 2 黄金帧）对 Java 内核
+`ConformanceServer`（mTLS + 静态策略）逐字段断言，口径与 TypeScript SDK 一致：
+
+- **15 个用例可执行**：黄金帧逐字节比对（68 字节消息的 unary gRPC 帧）、unary 回显
+  （读 / 写 + 幂等键重放）、6 个信封拒绝（缺 deadline / 过期 deadline / 未知 `dubbox-*` 头 /
+  客户端伪造 principal / schema 哈希漂移 / 写方法缺幂等键）、`message_too_large`
+  （5 MiB > 策略 4 MiB）、`rate_limited_per_principal`（真实令牌桶突发打满）、
+  `error_policy_denied` / `error_budget_exhausted` / `error_grpc_code_passthrough`、
+  `unknown_method` 附加用例（与 Java 侧对齐）。
+- **4 个用例如实声明 Skip**（不静默丢弃）：`server_stream_ok` / `bidi_chat_ok`（内核当前 unary）、
+  `budget_calls_exhausted`（repeat 语义未在数据面执行）、`legacy_no_envelope`
+  （bridge 端点属 E3 迁移能力）。
+
+断言口径（与 TS 侧相同）：
+
+1. trailers-only 错误的 H2 `:status` 恒为 200（gRPC 惯例）；夹具的 `http_status` 由 SDK
+   映射层核验（`DUBBOX_MESSAGE_TOO_LARGE` → 413 覆盖通用 8→429）。
+2. `details.method` 服务端用 spec §2 规范形（无前导 `/`），夹具用 path 形，比较时归一化。
+
+**跨主机模式**：不本地拉起服务端、指向外部 `ConformanceServer`：
+
+```
+DUBBOX_CONFORMANCE_TARGET=https://host:9446 \
+DUBBOX_CONFORMANCE_CERTS=/path/to/certs   # 需 ca.pem / client.pem / client.key
+go test -count=1 ./...
+```
+
+## 测试分两层
+
+| 层 | 文件 | 说明 |
+|---|---|---|
+| 纯单元 | `client_test.go` / `stub_test.go` | 错误映射（含 §4.2 语义码 413 覆盖）、信封头组装（`httptest` echo stub 捕获发出的头，不测 TLS/HTTP2）、映射表 0–16 完整性、黄金帧字节等价 |
+| 网络层 conformance | `conformance_test.go` | 打真实 Java `ConformanceServer`（mTLS），上述 15 用例 + 4 Skip |
+
+## 三语言 conformance 进度（P2 退出条件）
+
+| 语言 | 状态 | 落点 |
+|---|---|---|
+| Java | ✅（`ConformanceTest` 10 用例 + P1.3 限额 3 用例） | `dubbox-transport-http/src/test/.../ConformanceTest.java` |
+| TypeScript | ✅（15 用例，读共享夹具） | `sdks/typescript/test/conformance.test.ts` |
+| Go | ✅（15 用例，读共享夹具；147 `go vet` 无告警 + `go test` 全绿；跨主机模式实测） | 本目录 `conformance_test.go` |
