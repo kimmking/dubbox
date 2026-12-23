@@ -18,6 +18,7 @@
         <module>dubbox-telemetry-otel-grpc</module>
         <module>dubbox-agent</module>
         <module>dubbox-schema-registry</module>
+        <module>dubbox-bridge-dubbo</module>
     </modules>
 
     <properties>

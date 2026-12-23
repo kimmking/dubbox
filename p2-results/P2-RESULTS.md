@@ -204,3 +204,26 @@ inputSchema 的 `description` 全部来自 proto 注释。Java 版新增 `x-dubb
 - 流式发送不做 HTTP/2 发送窗口管理（忽略 WINDOW_UPDATE）：单次流响应总量应 < 64 KiB 初始窗口；大响应需先补流控。
 - `Echo/BudgetCalls` 的计数在 ConformanceServer 进程内存（按 token id），仅用于夹具语义验证；内核预算执行点仍按单次请求校验签名与单次扣减。
 - bridge 端点是独立端口 + 独立 H2Server（按端点能力声明），不是路径前缀；`legacy_no_envelope` 在外部目标模式下需 `DUBBOX_CONFORMANCE_BRIDGE_TARGET`（Go）/ 同环境变量（TS）。
+
+## 14. P2.8 Dubbo 迁移 bridge（2026-12-23，本机 macOS + Java 21，离线 m2）
+
+**交付**
+
+| 产物 | 落点 | 说明 |
+|---|---|---|
+| 迁移桥模块 | `dubbox-bridge-dubbo/`（主代码 414 行：`DubboBridge` 105 + `DubboErrors` 56 + `DubboBridgeServer` 50 + `MiniJson` 203） | `DubboBridge implements Handler`：JSON 请求 `{"method","args","types"}` → `GenericService.$invoke(method, types, args)`（`types` 缺省按值类型推断）→ `{"result":<json>}`；`DubboErrors`：timeout → `DUBBOX_UNAVAILABLE`(14/503,retryable,retry_after_ms=100)、biz → `DUBBOX_INTERNAL`(13/500)、transport → `DUBBOX_UNAVAILABLE`、其他 → `DUBBOX_INTERNAL`，details 带 `backend=dubbo`/`method`/`cause`/`rpc_code`/`error_class`；`DubboBridgeServer`：mTLS H2Server 桥端点 + Dubbo 2.7 直连泛化引用（`ReferenceConfig` generic=true，可直连 `dubbo://host:port` 或走注册中心） |
+| 规范增补 | `spec/dubbox-1.md` §4.2/§7.2/§9、`spec/schema/error-body.schema.json`、`spec/conformance/validate.py` | 新增 `DUBBOX_BRIDGE_BAD_REQUEST`（`invalid_argument` 3/400，retryable=false，桥端点请求体非法）；§7.2 第 4 条明确桥端点自身错误口径；`validate.py` 17 用例 + 2 黄金帧 ALL PASS |
+| 测试 | `DubboBridgeTest` 7 + `DubboProviderDirectTest` 1 | mock `GenericService` 层：显式 types、类型推断、timeout/biz/transport 映射、5 种非法请求体、真实 mTLS H2Server 桥端点无信封端到端；真实 Dubbo 2.7.18 provider（内嵌 `ServiceConfig` export + `dubbo://127.0.0.1:<port>` 直连、`RegistryConfig.NO_AVAILABLE`）经桥调用返回 `{"result":"hello dubbo"}` |
+| 依赖 | `dubbox-bridge-dubbo/pom.xml` | `org.apache.dubbo:dubbo:2.7.18`（netty 4.1.66 / javassist 3.23 / gson 2.8.5 / spring 5.2.8 等，仅本模块）；surefire 配 `--add-opens java.base/{java.lang,java.util,java.lang.reflect,java.net,java.math}=ALL-UNNAMED`（Dubbo 2.7 javassist 代理在 JDK 17+ 必需） |
+
+**实测**
+
+- `mvn -B -o -pl dubbox-bridge-dubbo test`：**8/8 通过**（`DubboBridgeTest` 7 + `DubboProviderDirectTest` 1；真实 Dubbo provider 调用 ~1 s）。
+- `python3 spec/conformance/validate.py`：17 用例 + 2 黄金帧 ALL PASS（新增 reason 已入 schema 枚举与 REGISTRY）。
+- 全 reactor：`mvn -B clean test` **132/132**（原 124 + bridge 8）。
+
+**边界**
+
+- 方向只做 Dubbox/1 → Dubbo（调用存量 provider）；反向（Dubbo 客户端 → Dubbox 服务）未做。
+- 泛化调用 JSON 参数（标量 / Map / List），不做 proto↔POJO 字段映射；注册中心发现（ZK/Nacos）与 Dubbo 3.x（triple）未验证。
+- 桥端点是独立端口 + 独立 H2Server（`registerBridge`，跳过信封校验）；`DubboBridgeServer` 仅原型 CLI，无配置/优雅下线。

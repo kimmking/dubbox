@@ -93,6 +93,7 @@ Dubbox/1 **不定义帧格式**，只定义「在 HTTP 上怎么用」：路径�
 | `DUBBOX_MESSAGE_TOO_LARGE` | `RESOURCE_EXHAUSTED`(8) | 413 | `limit_bytes`、`actual_bytes` |
 | `DUBBOX_RATE_LIMITED` | `RESOURCE_EXHAUSTED`(8) | 429 | `limit_qps`、`retry_after_ms` |
 | `DUBBOX_INTERNAL` | `INTERNAL`(13) | 500 | — |
+| `DUBBOX_BRIDGE_BAD_REQUEST` | `INVALID_ARGUMENT`(3) | 400 | `backend`、`bridge`（桥端点请求体非法） |
 
 白皮书 6.3 的三个语义码（`DUBBOX_BUDGET_EXHAUSTED`/`DUBBOX_POLICY_DENIED`/`DUBBOX_SCHEMA_MISMATCH`）对应上表后三行的特殊映射；信封违例统一落在 `INVALID_ARGUMENT` + 具体 reason（E1 实现即此形态）。
 
@@ -160,6 +161,7 @@ sig = HMAC-SHA256(控制面密钥, 前述字段规范序列化)
    - 桥 MUST 统一 JSON 与 gRPC 的状态码映射（消灭 E3 观察到的 `500` 分叉）；
    - 从 descriptor 生成的多形态端点 MUST 禁止同一方法重复登记映射（E3 `ImplBase` 歧义反例：生成器以 descriptor 为唯一真源，一个方法一条映射）。
 3. 存量调用方（不带信封头）调用迁移桥 MUST 可通（E3 T2）；但 Dubbox 原生服务端对缺失必填头 MUST 拒绝——两种行为按端点能力声明，不混淆。
+4. 桥端点自身收到的请求体非法（无法解析 / 缺方法名 / 参数类型长度不匹配）时 MUST 返回 `DUBBOX_BRIDGE_BAD_REQUEST`（`INVALID_ARGUMENT` 3 / 400，retryable=false），不得透传后端异常。
 
 ## 8. Conformance（一致性）
 
@@ -177,4 +179,4 @@ sig = HMAC-SHA256(控制面密钥, 前述字段规范序列化)
 |---|---|---|
 | 0.1 | 2026-12-22 | 首个草案：三种形态、10 个信封头、两层错误模型（gRPC 码 + DUBBOX_* reason）、预算令牌 v1、安全默认、conformance 夹具与 JSON Schema。吸收 E1（互通矩阵）、E3（桥接三条件）、E4（预算错误体实测）结论 |
 | 0.2 | 2026-12-22 | P1 首个迭代：新增 `DUBBOX_UNAVAILABLE`（14/503，retryable=true，客户端无健康端点或建连失败）；`DUBBOX_POLICY_DENIED` metadata 补 `fix_hint`；明确 mTLS `dubbox-principal` 由传输层从对端证书 SPIFFE SAN URI 注入 |
-| 0.3 | 2026-12-23 | P1.3：新增 `DUBBOX_MESSAGE_TOO_LARGE`（8/413，`limit_bytes`/`actual_bytes`）与 `DUBBOX_RATE_LIMITED`（8/429，retryable=true，`limit_qps`/`retry_after_ms`）；§4.5 定义 `max_message_bytes` / `max_qps_per_principal` 的数据面执行语义与判定顺序；夹具补 2 用例（共 17） |
+| 0.3 | 2026-12-23 | P1.3：新增 `DUBBOX_MESSAGE_TOO_LARGE`（8/413，`limit_bytes`/`actual_bytes`）与 `DUBBOX_RATE_LIMITED`（8/429，retryable=true，`limit_qps`/`retry_after_ms`）；§4.5 定义 `max_message_bytes` / `max_qps_per_principal` 的数据面执行语义与判定顺序；夹具补 2 用例（共 17）。P2.8 增补：§4.2 注册 `DUBBOX_BRIDGE_BAD_REQUEST`（3/400，桥端点请求体非法），§7.2 第 4 条明确桥端点错误口径 |

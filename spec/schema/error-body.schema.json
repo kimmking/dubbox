@@ -36,7 +36,8 @@
         "DUBBOX_INTERNAL",
         "DUBBOX_SIMULATED",
         "DUBBOX_MESSAGE_TOO_LARGE",
-        "DUBBOX_RATE_LIMITED"
+        "DUBBOX_RATE_LIMITED",
+        "DUBBOX_BRIDGE_BAD_REQUEST"
       ]
     },
     "grpc": {

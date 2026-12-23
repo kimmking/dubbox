@@ -52,6 +52,7 @@ REGISTRY = {
     "DUBBOX_MESSAGE_TOO_LARGE": ("resource_exhausted", 8, 413),
     "DUBBOX_RATE_LIMITED": ("resource_exhausted", 8, 429),
     "DUBBOX_INTERNAL": ("internal", 13, 500),
+    "DUBBOX_BRIDGE_BAD_REQUEST": ("invalid_argument", 3, 400),
     "DUBBOX_SIMULATED": ("unknown", 2, 500),
 }
 

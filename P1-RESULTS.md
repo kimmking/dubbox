@@ -3,7 +3,7 @@
 **结论**：P1 中可在本仓库闭环的两块已完成并实测通过——
 **P1.1 内核治理执行点**（Resolver + 3 均衡器 + PolicyCache LKG + RetryBudget + SPIFFE principal 注入 + Call Ledger + 遥测）与
 **P1.2 xDS delta 策略客户端**（可选 artifact `dubbox-resolver-xds`，对 E5 Go 控制面完成 v1→v2→stale NACK、LKG 重启恢复、`kill -9` 控制面后 fail-static）。
-全量 **79 个测试**（含 P1.3 / P1.4 / P1.5 / P2.7 流式新增）在 Java 21 与 Java 17 运行时均通过（0 失败）。
+全量 **79 个测试**（含 P1.3 / P1.4 / P1.5 / P2.7 流式新增；全 reactor 132）在 Java 21 与 Java 17 运行时均通过（0 失败）。
 P1 退出条件中的「3 个内部服务影子流量 2 周」需要真实业务环境，尚未执行；其余可离线验证项已闭环。
 
 **P1.5 补丁（2026-12-23）**：OTLP/gRPC（`:4317`）形态 + Trace/Log 桥接（可选模块 `dubbox-telemetry-otel-grpc`），
