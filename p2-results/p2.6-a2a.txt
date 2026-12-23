@@ -1,0 +1,10 @@
+# P2.6 A2A task protocol (2026-12-23, macOS x86_64, Java 21)
+
+[INFO] Tests run: 10, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 2.179 s -- in dev.dubbox.agent.McpServerTest
+[INFO] Tests run: 8, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.096 s -- in dev.dubbox.agent.AgentViewsTest
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.050 s -- in dev.dubbox.agent.DescriptorSchemaTest
+[INFO] Tests run: 7, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.819 s -- in dev.dubbox.agent.McpHttpServerTest
+[INFO] Running dev.dubbox.agent.A2aServerTest
+[INFO] Tests run: 8, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.625 s -- in dev.dubbox.agent.A2aServerTest
+[INFO] Tests run: 37, Failures: 0, Errors: 0, Skipped: 0
+[INFO] BUILD SUCCESS

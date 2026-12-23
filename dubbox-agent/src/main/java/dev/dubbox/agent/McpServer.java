@@ -86,6 +86,14 @@ public final class McpServer {
 
     public AgentViews.Views views() { return views; }
 
+    /** 上层复用（A2A 任务协议等）：按工具名与参数调用，返回 MCP tool result（content + isError）。 */
+    public Map<String, Object> callTool(String name, Map<String, Object> args) {
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("name", name);
+        params.put("arguments", args == null ? Map.of() : args);
+        return toolsCall(params);
+    }
+
     // ---- stdio 循环 ----
 
     public void serve(InputStream in, OutputStream out) throws IOException {
