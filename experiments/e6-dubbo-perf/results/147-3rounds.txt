@@ -1,0 +1,42 @@
+## round 1
+READY dubbo-triple port=50072 in_ms=441
+{"scenario":"sequential","n":20000,"errors":0,"mean_us":81.1,"p50_us":50.8,"p99_us":317.1,"rps":12326}
+{"scenario":"concurrent8","n":24000,"errors":0,"mean_us":158.1,"p50_us":153.5,"p99_us":403.3,"rps":6326}
+{"startup_ms":3}
+{"scenario":"sequential","n":20000,"mean_us":45.6,"p50_us":30.1,"p99_us":138.1,"rps":21919}
+{"scenario":"concurrent8","n":24000,"mean_us":109.8,"p50_us":92.7,"p99_us":266.0,"rps":9108}
+Exception in thread "main" dev.dubbox.core.DubboxException: DUBBOX_UNAVAILABLE: Retry with backoff or pick another endpoint; check endpoint health and dubbox-deadline.
+	at dev.dubbox.core.DubboxException.of(DubboxException.java:39)
+	at dev.dubbox.core.DubboxException.unavailable(DubboxException.java:123)
+	at dev.dubbox.transport.HttpClientTransport.send(HttpClientTransport.java:82)
+	at dev.dubbox.transport.PlainKernelBench.call(PlainKernelBench.java:76)
+	at dev.dubbox.transport.PlainKernelBench.main(PlainKernelBench.java:40)
+{"startup_ms":4}
+## round 2
+READY dubbo-triple port=50072 in_ms=449
+{"scenario":"sequential","n":20000,"errors":0,"mean_us":83.7,"p50_us":54.8,"p99_us":308.5,"rps":11943}
+{"scenario":"concurrent8","n":24000,"errors":0,"mean_us":142.0,"p50_us":103.8,"p99_us":398.3,"rps":7042}
+{"startup_ms":2}
+{"scenario":"sequential","n":20000,"mean_us":49.0,"p50_us":41.6,"p99_us":132.4,"rps":20416}
+{"scenario":"concurrent8","n":24000,"mean_us":116.9,"p50_us":100.0,"p99_us":275.9,"rps":8552}
+Exception in thread "main" dev.dubbox.core.DubboxException: DUBBOX_UNAVAILABLE: Retry with backoff or pick another endpoint; check endpoint health and dubbox-deadline.
+	at dev.dubbox.core.DubboxException.of(DubboxException.java:39)
+	at dev.dubbox.core.DubboxException.unavailable(DubboxException.java:123)
+	at dev.dubbox.transport.HttpClientTransport.send(HttpClientTransport.java:82)
+	at dev.dubbox.transport.PlainKernelBench.call(PlainKernelBench.java:76)
+	at dev.dubbox.transport.PlainKernelBench.main(PlainKernelBench.java:40)
+{"startup_ms":4}
+## round 3
+READY dubbo-triple port=50072 in_ms=454
+{"scenario":"sequential","n":20000,"errors":0,"mean_us":88.4,"p50_us":53.3,"p99_us":336.4,"rps":11309}
+{"scenario":"concurrent8","n":24000,"errors":0,"mean_us":160.4,"p50_us":147.1,"p99_us":418.4,"rps":6235}
+{"startup_ms":2}
+{"scenario":"sequential","n":20000,"mean_us":45.3,"p50_us":30.6,"p99_us":137.9,"rps":22081}
+{"scenario":"concurrent8","n":24000,"mean_us":112.8,"p50_us":93.8,"p99_us":269.7,"rps":8864}
+Exception in thread "main" dev.dubbox.core.DubboxException: DUBBOX_UNAVAILABLE: Retry with backoff or pick another endpoint; check endpoint health and dubbox-deadline.
+	at dev.dubbox.core.DubboxException.of(DubboxException.java:39)
+	at dev.dubbox.core.DubboxException.unavailable(DubboxException.java:123)
+	at dev.dubbox.transport.HttpClientTransport.send(HttpClientTransport.java:82)
+	at dev.dubbox.transport.PlainKernelBench.call(PlainKernelBench.java:76)
+	at dev.dubbox.transport.PlainKernelBench.main(PlainKernelBench.java:40)
+{"startup_ms":4}

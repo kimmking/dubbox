@@ -264,3 +264,23 @@ inputSchema 的 `description` 全部来自 proto 注释。Java 版新增 `x-dubb
 - 本次 median：seq mean 48.25 µs / rps 20,731；conc8 mean 111.15 µs / rps 8,998；启动 2–3 ms。
 - 热路径分析：P2.7–P2.9 仅在 `H2Server.handleRequest` 增加 `route.bridge()` 布尔判断与 `route.stream() != null` 分支（unary 不分配 `StreamSink`）；`registerStream`/`registerBridge` 只影响每条连接建路由表，不在每请求路径。
 - 未优化项：本次未改代码（不需要）；若后续追求并发 p99 进一步下降，可评估 `H2Server` 读循环缓冲复用与线程绑定策略（不属本轮范围）。
+
+## 17. P2.11 与 Dubbo 3.3 branch 性能对照（2026-12-23，147）
+
+**结论：同机同轮同消息体，Dubbox（含 TLS1.3 mTLS）比 Dubbo 3.3 Triple（明文）更快；差距是保守下限。**
+
+| 指标（3 轮中位数） | Dubbox（mTLS） | Dubbo 3.3 branch（明文） | 差距 |
+|---|---|---|---|
+| sequential mean | 45.6 µs | 83.7 µs | −45.5%（快 1.84×） |
+| sequential p99 | 137.9 µs | 317.1 µs | −56.5%（快 2.30×） |
+| concurrent8 mean | 112.8 µs | 158.1 µs | −28.7% |
+| concurrent8 p99 | 269.7 µs | 403.3 µs | −33.1%（快 1.50×） |
+| sequential rps | 21,919 | 11,943 | +83.5% |
+| concurrent8 rps | 8,864 | 6,326 | +40.1% |
+| 启动到 READY | 2–4 ms | 441–454 ms | ~150× |
+
+- 被测：Dubbox `main`（`d14197a`）`H2Server` + `HttpClientTransport` vs 本地 `~/git/apache/dubbo` 分支 `3.3` HEAD `4a3c652f29`（3.3.8-SNAPSHOT）`ProtocolConfig(TRIPLE)` + `ReferenceConfig` 直连 `tri://127.0.0.1:<port>`（`retries=0`）；Java 21.0.13、`-Xms1g -Xmx1g -XX:+UseG1GC`、147 32 核。
+- 方法：预热 3000 → sequential 20000 → concurrent8 24000（8×3000），各端独立 JVM，3 轮取中位；消息 64 B payload 回显（wire ≈68 B）。
+- 口径：Dubbox 是 TLS1.3+mTLS，Dubbo 3.3 为默认明文；两端均含各自原生客户端栈（JDK HttpClient vs Netty 4.2）。因此对比对 Dubbox 不利，仍全面领先。
+- 实验与复现：`experiments/e6-dubbo-perf/`（`RESULTS.md`、`src/`、`results/147-3rounds.txt`）；原始输出另存 `p2-results/p2.11-dubbo33-bench-147.txt`。
+- 边界：本地 3.3 分支落后 `origin/3.3` 24 提交（以错误处理/连接清理为主）；仅测 64 B unary 小包，大包/流式/带治理未覆盖。
