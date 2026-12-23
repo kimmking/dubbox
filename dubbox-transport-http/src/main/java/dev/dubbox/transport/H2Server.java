@@ -7,6 +7,8 @@ import dev.dubbox.core.Hashes;
 import dev.dubbox.core.Request;
 import dev.dubbox.core.Response;
 import dev.dubbox.core.Server;
+import dev.dubbox.core.StreamHandler;
+import dev.dubbox.core.StreamSink;
 import dev.dubbox.core.TelemetrySink;
 import dev.dubbox.core.gov.CallLedger;
 import dev.dubbox.core.gov.CallRecord;
@@ -52,7 +54,9 @@ public final class H2Server implements Server {
     private final String expectedSchemaHash;
     private final javax.net.ssl.SSLContext sslContext; // null = 明文 prior-knowledge
     private final Map<String, Handler> handlers = new ConcurrentHashMap<>();
+    private final Map<String, StreamHandler> streamHandlers = new ConcurrentHashMap<>();
     private final Set<String> writeMethods = ConcurrentHashMap.newKeySet();
+    private final Set<String> bridgeMethods = ConcurrentHashMap.newKeySet();
     private final PolicySource policySource;
     private final QpsLimiter qpsLimiter = new QpsLimiter(); // spec §4.5：max_qps_per_principal 令牌桶
     private final CallLedger ledger;
@@ -92,6 +96,22 @@ public final class H2Server implements Server {
     public Server registerWrite(String method, Handler handler) {
         handlers.put(method, handler);
         writeMethods.add(method);
+        return this;
+    }
+
+    /** 注册流式方法（server-stream / bidi）：handler 可写多条消息帧。 */
+    public Server registerStream(String method, StreamHandler handler) {
+        streamHandlers.put(method, handler);
+        return this;
+    }
+
+    /**
+     * 注册迁移桥端点（spec §7）：存量调用方不带信封头也可通，跳过信封校验；
+     * 原生端点仍 MUST 拒绝缺必填头——两种行为按端点能力声明（独立端口/前缀），不混淆。
+     */
+    public Server registerBridge(String method, Handler handler) {
+        handlers.put(method, handler);
+        bridgeMethods.add(method);
         return this;
     }
 
@@ -181,9 +201,13 @@ public final class H2Server implements Server {
         Map<Integer, Map<String, String>> pending = new HashMap<>(8);
         Map<Integer, Integer> streamPending = new HashMap<>(8); // 流级窗口攒批计数（大请求体用例：单流可超 1 MiB 初始窗口）
         // 每连接的路由表：路径字符串（HPACK 解码产物）直接查，免去 substring("/") 与 CHM 查找
-        Map<String, Route> routes = new HashMap<>(handlers.size() * 2);
+        Map<String, Route> routes = new HashMap<>(handlers.size() * 2 + streamHandlers.size());
         for (Map.Entry<String, Handler> e : handlers.entrySet()) {
-            routes.put("/" + e.getKey(), new Route(e.getValue(), writeMethods.contains(e.getKey())));
+            routes.put("/" + e.getKey(), new Route(e.getValue(), null, writeMethods.contains(e.getKey()),
+                    bridgeMethods.contains(e.getKey())));
+        }
+        for (Map.Entry<String, StreamHandler> e : streamHandlers.entrySet()) {
+            routes.put("/" + e.getKey(), new Route(null, e.getValue(), false, false));
         }
         byte[] fh = new byte[9]; // 复用帧头缓冲，避免每帧分配
         byte[] payload = new byte[1 << 16]; // 复用帧负载缓冲（客户端默认最大帧 16 KiB）
@@ -267,7 +291,7 @@ public final class H2Server implements Server {
         }
     }
 
-    private record Route(Handler handler, boolean write) {}
+    private record Route(Handler handler, StreamHandler stream, boolean write, boolean bridge) {}
 
     private void handleRequest(Writer writer, Map<String, Route> routes, int streamId,
                                Map<String, String> h, byte[] body, String principal) throws IOException {
@@ -287,10 +311,14 @@ public final class H2Server implements Server {
         String status = "OK";
         int grpcCode = 0;
         String policyId = null;
+        boolean streamStarted = false;
         try {
-            dev.dubbox.core.EnvelopeValidator.validate(h, method, route.write(), expectedSchemaHash, System.currentTimeMillis());
+            // 迁移桥端点（route.bridge）跳过信封校验：存量调用方不带信封头可通（spec §7.3）
+            if (!route.bridge()) {
+                dev.dubbox.core.EnvelopeValidator.validate(h, method, route.write(), expectedSchemaHash, System.currentTimeMillis());
+            }
             ctx = CallContext.fromWire(h, principal);
-            if (policySource != null) {
+            if (policySource != null && !route.bridge()) {
                 PolicySnapshot snap = policySource.current();
                 MethodPolicy mp = snap.method(method);
                 if (mp != null && mp.deny()) {
@@ -307,15 +335,55 @@ public final class H2Server implements Server {
                             QpsLimiter.retryAfterMs(mp.maxQpsPerPrincipal()));
                 }
             }
-            byte[] respBody = route.handler().handle(ctx, body);
-            writer.response(streamId, Hpack.RESPONSE_HEADERS, respBody);
+            if (route.stream() != null) {
+                // 流式响应：HEADERS（不带 END_STREAM）→ 若干 DATA（gRPC 帧）→ trailers（grpc-status: 0）
+                writer.responseHeaders(streamId, Hpack.RESPONSE_HEADERS);
+                streamStarted = true;
+                StreamSinkImpl sink = new StreamSinkImpl(writer, streamId);
+                route.stream().handle(ctx, body, sink);
+                sink.end();
+            } else {
+                byte[] respBody = route.handler().handle(ctx, body);
+                writer.response(streamId, Hpack.RESPONSE_HEADERS, respBody);
+            }
         } catch (DubboxException e) {
             status = e.code();
             grpcCode = e.grpcCode();
-            writer.error(streamId, e);
+            if (streamStarted) writer.streamTrailers(streamId, e); else writer.error(streamId, e);
+        } catch (Exception e) {
+            DubboxException de = DubboxException.internal(
+                    e.getMessage() == null ? "stream handler failed" : e.getMessage());
+            status = de.code();
+            grpcCode = de.grpcCode();
+            if (streamStarted) writer.streamTrailers(streamId, de); else writer.error(streamId, de);
         } finally {
             recordServer(ctx, method, principal, status, grpcCode, 1, body,
                     System.nanoTime() - started, policyId);
+        }
+    }
+
+    /** 流式响应写端：send → DATA（gRPC 帧），end → trailers（幂等，handler 提前调用后不再重复写）。 */
+    private static final class StreamSinkImpl implements StreamSink {
+        private final Writer writer;
+        private final int streamId;
+        private boolean ended;
+
+        StreamSinkImpl(Writer writer, int streamId) {
+            this.writer = writer;
+            this.streamId = streamId;
+        }
+
+        @Override
+        public void send(byte[] message) throws IOException {
+            if (ended) throw new IOException("stream already ended");
+            writer.streamData(streamId, message);
+        }
+
+        @Override
+        public void end() throws IOException {
+            if (ended) return;
+            ended = true;
+            writer.streamTrailers(streamId, null);
         }
     }
 
@@ -415,6 +483,44 @@ public final class H2Server implements Server {
             frame(0x01, 0x04 | 0x01, streamId, block, 0, block.length);
         }
 
+        /** 流式响应头：HEADERS(END_HEADERS)，不带 END_STREAM；随即 flush 让客户端进入读流状态。 */
+        void responseHeaders(int streamId, byte[] headers) throws IOException {
+            frame(0x01, 0x04, streamId, headers, 0, headers.length);
+            out.flush();
+        }
+
+        /** 一条流式消息：gRPC 帧前缀（1B 压缩标志 + 4B 大端长度）+ 消息，超过 16 KiB 分片为多个 DATA 帧。 */
+        void streamData(int streamId, byte[] message) throws IOException {
+            int total = 5 + message.length;
+            byte[] framed = new byte[total];
+            framed[0] = 0;
+            framed[1] = (byte) (message.length >>> 24);
+            framed[2] = (byte) (message.length >>> 16);
+            framed[3] = (byte) (message.length >>> 8);
+            framed[4] = (byte) message.length;
+            System.arraycopy(message, 0, framed, 5, message.length);
+            int off = 0;
+            while (off < total) {
+                int n = Math.min(16384, total - off);
+                frame(0x00, 0x00, streamId, framed, off, n);
+                off += n;
+            }
+            out.flush();
+        }
+
+        /** 流结束 trailers：HEADERS(END_HEADERS|END_STREAM)，仅尾部头（不带 :status 伪头）；e=null 表示 grpc-status 0。 */
+        void streamTrailers(int streamId, DubboxException e) throws IOException {
+            ByteArrayOutputStream bo = new ByteArrayOutputStream();
+            if (e == null) {
+                writeLiteral(bo, "grpc-status", "0");
+            } else {
+                appendErrorFields(bo, e);
+            }
+            byte[] block = bo.toByteArray();
+            frame(0x01, 0x04 | 0x01, streamId, block, 0, block.length);
+            out.flush();
+        }
+
         void windowUpdate(int streamId, int inc) throws IOException {
             ensure(13);
             int p = header(0, 0x08, 0x00, streamId, 4);
@@ -430,13 +536,18 @@ public final class H2Server implements Server {
         // 静态索引：:status 200（0x88）+ 字面量头（无索引）：grpc-status、grpc-message、dubbox-error-* 摘要
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         out.write(0x88);
+        appendErrorFields(out, e);
+        return out.toByteArray();
+    }
+
+    /** 错误摘要字段（grpc-status / grpc-message / dubbox-error-*）：trailers-only 头块与流 trailers 共用。 */
+    private static void appendErrorFields(ByteArrayOutputStream out, DubboxException e) {
         writeLiteral(out, "grpc-status", Integer.toString(e.grpcCode()));
         writeLiteral(out, "grpc-message", e.fixHint());
         writeLiteral(out, "dubbox-error-code", e.code());
         writeLiteral(out, "dubbox-error-retryable", Boolean.toString(e.retryable()));
         writeLiteral(out, "dubbox-error-retry-after-ms", Long.toString(e.retryAfterMs()));
         e.details().forEach((k, v) -> writeLiteral(out, "dubbox-error-details-" + k, v));
-        return out.toByteArray();
     }
 
     private static void writeLiteral(ByteArrayOutputStream out, String name, String value) {

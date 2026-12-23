@@ -50,6 +50,57 @@ public final class ConformanceServer {
             throw DubboxException.of("DUBBOX_SIMULATED", "unknown", 2, 500, false, 0,
                     "Inspect the backend service logs; the original grpc code is preserved.", Map.of());
         });
+
+        // P2 流式（cases.json server_stream_ok / bidi_chat_ok）：server-stream 回 3 条消息；bidi 按帧逐条回显
+        server.registerStream("dubbox.conformance.v1.Echo/StreamN", (c, b, sink) -> {
+            byte[] m = firstFrameOrRaw(b);
+            for (int i = 0; i < 3; i++) sink.send(m);
+            sink.end();
+        });
+        server.registerStream("dubbox.conformance.v1.Echo/Chat", (c, b, sink) -> {
+            int off = 0;
+            boolean any = false;
+            while (off + 5 <= b.length) {
+                int len = ((b[off + 1] & 0xFF) << 24) | ((b[off + 2] & 0xFF) << 16)
+                        | ((b[off + 3] & 0xFF) << 8) | (b[off + 4] & 0xFF);
+                if (len < 0 || off + 5 + len > b.length) break;
+                sink.send(java.util.Arrays.copyOfRange(b, off + 5, off + 5 + len));
+                off += 5 + len;
+                any = true;
+            }
+            if (!any) sink.send(b);
+            sink.end();
+        });
+
+        // 预算重复语义（cases.json budget_calls_exhausted）：calls=3 令牌前 3 次成功，第 4 次起稳定拒绝
+        java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger> budgetCalls =
+                new java.util.concurrent.ConcurrentHashMap<>();
+        server.register("dubbox.conformance.v1.Echo/BudgetCalls", (c, b) -> {
+            String token = c == null ? null : c.budgetToken();
+            String id = "none";
+            int limit = 3;
+            if (token != null) {
+                for (String part : token.split(";")) {
+                    if (part.startsWith("id=")) id = part.substring(3);
+                    if (part.startsWith("calls=")) {
+                        try {
+                            limit = Integer.parseInt(part.substring(6));
+                        } catch (NumberFormatException ignored) {
+                            // 令牌非法由预算校验层处理，这里按默认 3
+                        }
+                    }
+                }
+            }
+            int n = budgetCalls.computeIfAbsent(id, k -> new java.util.concurrent.atomic.AtomicInteger())
+                    .incrementAndGet();
+            if (n > limit) {
+                throw DubboxException.of("DUBBOX_BUDGET_EXHAUSTED", "resource_exhausted", 8, 429, false, 1000,
+                        "Do not retry this call; request a new budget token from the control plane.",
+                        Map.of("scope", "calls", "limit", Integer.toString(limit), "retry_after_ms", "1000",
+                                "policy_id", "budget:" + id));
+            }
+            return b;
+        });
         new Thread(() -> {
             try {
                 server.start();
@@ -59,7 +110,30 @@ public final class ConformanceServer {
                 Runtime.getRuntime().exit(1);
             }
         }).start();
+        // 迁移桥端点（spec §7.3）：独立端口，无信封头也可通；原生端点仍拒绝缺必填头
+        if (args.length > 4) {
+            int bridgePort = Integer.parseInt(args[4]);
+            H2Server bridge = new H2Server(bridgePort, HASH, ctx, null, null, null);
+            bridge.registerBridge("dubbox.conformance.v1.Echo/Echo", (c, b) -> b);
+            new Thread(() -> {
+                try {
+                    bridge.start();
+                } catch (Exception e) {
+                    e.printStackTrace();
+                    Runtime.getRuntime().exit(1);
+                }
+            }).start();
+        }
         Thread.currentThread().join(); // 常驻直到进程被杀
+    }
+
+    /** 流式请求体是 gRPC 帧串联：取第一条消息；不是合法帧则按裸消息处理。 */
+    private static byte[] firstFrameOrRaw(byte[] b) {
+        if (b.length >= 5) {
+            int len = ((b[1] & 0xFF) << 24) | ((b[2] & 0xFF) << 16) | ((b[3] & 0xFF) << 8) | (b[4] & 0xFF);
+            if (len >= 0 && 5 + len <= b.length) return java.util.Arrays.copyOfRange(b, 5, 5 + len);
+        }
+        return b;
     }
 
     private ConformanceServer() { }

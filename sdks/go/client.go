@@ -164,6 +164,65 @@ func (c *Client) Unary(method string, headers map[string]string, body []byte) (*
 	}, nil
 }
 
+// StreamResult：流式调用的结果（Messages 为服务端按序返回的消息体，已去掉 gRPC 帧前缀）。
+type StreamResult struct {
+	WireStatus int
+	Headers    map[string]string
+	Messages   [][]byte
+	GrpcCode   int
+}
+
+// Stream 流式调用（server-stream / bidi 客户端流形态）：把 frames 每条加 5 字节 gRPC 帧前缀
+// 顺序写出并结束请求流，读取服务端返回的全部消息帧直到流结束。
+// 错误（流开始前 trailers-only 或流中 trailers）统一经 grpc-status / dubbox-error-* 返回，
+// 映射口径与 Unary 相同（可用 ErrorFrom 转换）。
+func (c *Client) Stream(method string, headers map[string]string, frames [][]byte) (*StreamResult, error) {
+	p := "/" + strings.TrimPrefix(method, "/")
+	var body bytes.Buffer
+	for _, m := range frames {
+		n := len(m)
+		body.Write([]byte{0, byte(n >> 24), byte(n >> 16), byte(n >> 8), byte(n)})
+		body.Write(m)
+	}
+	req, err := http.NewRequest(http.MethodPost, c.addr+p, bytes.NewReader(body.Bytes()))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("content-type", "application/dubbox+proto")
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	resp, err := c.hc.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if err != nil {
+		return nil, err
+	}
+	h := flatten(resp.Header)
+	for k, v := range flatten(resp.Trailer) { // 流 trailers（grpc-status 等）
+		if _, ok := h[k]; !ok {
+			h[k] = v
+		}
+	}
+	code := 0
+	if r, ok := h["grpc-status"]; ok {
+		code = atoiOrZero(r)
+	}
+	var msgs [][]byte
+	for off := 0; off+5 <= len(raw); {
+		n := int(raw[off+1])<<24 | int(raw[off+2])<<16 | int(raw[off+3])<<8 | int(raw[off+4])
+		if n < 0 || off+5+n > len(raw) {
+			break
+		}
+		msgs = append(msgs, raw[off+5:off+5+n])
+		off += 5 + n
+	}
+	return &StreamResult{WireStatus: resp.StatusCode, Headers: h, Messages: msgs, GrpcCode: code}, nil
+}
+
 // Call 信封调用：自动补 dubbox-version/deadline/schema-hash（+幂等键）；
 // 非 0 grpc-status 返回 *DubboxError（errors.As / 类型断言取用）。
 func (c *Client) Call(method string, body []byte, o CallOptions) ([]byte, error) {

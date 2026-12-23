@@ -12,6 +12,7 @@ package dubbox
 // 不再本地拉起（跨主机集成验证用）；证书从环境变量指向的目录取，默认仓库 certs/。
 
 import (
+	"bytes"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -76,8 +77,9 @@ func (f *fixture) caseByID(id string) (int, bool) {
 }
 
 var (
-	testClient *Client
-	testFix    *fixture
+	testClient       *Client
+	testBridgeClient *Client // 迁移桥端点（独立端口，无信封可通）
+	testFix          *fixture
 )
 
 func TestMain(m *testing.M) {
@@ -90,7 +92,11 @@ func startServer(t *testing.T) *Client {
 	testFix = loadFixture(t)
 	if target := os.Getenv("DUBBOX_CONFORMANCE_TARGET"); target != "" {
 		certs := envOr("DUBBOX_CONFORMANCE_CERTS", defaultCertsDir())
-		return mustClient(t, target, certs)
+		c := mustClient(t, target, certs)
+		if bt := os.Getenv("DUBBOX_CONFORMANCE_BRIDGE_TARGET"); bt != "" {
+			testBridgeClient = makeClient(t, bt, certs)
+		}
+		return c
 	}
 	repo, _ := filepath.Abs(filepath.Join("..", ".."))
 	certs := filepath.Join(repo, "dubbox-transport-http", "certs")
@@ -109,10 +115,15 @@ func startServer(t *testing.T) *Client {
 	if err != nil {
 		t.Fatal(err)
 	}
+	bridgePort, err := freePort()
+	if err != nil {
+		t.Fatal(err)
+	}
 	cmd := exec.Command(java, "-cp", strings.Join(cp, string(os.PathListSeparator)),
 		"dev.dubbox.transport.ConformanceServer",
 		fmt.Sprint(port),
-		filepath.Join(certs, "server.pem"), filepath.Join(certs, "server.key"), filepath.Join(certs, "ca.pem"))
+		filepath.Join(certs, "server.pem"), filepath.Join(certs, "server.key"), filepath.Join(certs, "ca.pem"),
+		fmt.Sprint(bridgePort))
 	cmd.Dir, _ = filepath.Abs(repo)
 	cmd.Stderr = os.Stderr
 	if err := cmd.Start(); err != nil {
@@ -120,10 +131,16 @@ func startServer(t *testing.T) *Client {
 	}
 	t.Cleanup(func() { _ = cmd.Process.Kill(); _, _ = cmd.Process.Wait() })
 	addr := fmt.Sprintf("127.0.0.1:%d", port)
+	bridgeAddr := fmt.Sprintf("127.0.0.1:%d", bridgePort)
 	if !waitTCP(addr, 15*time.Second) {
 		t.Fatal("ConformanceServer not listening in 15s")
 	}
-	return mustClient(t, "https://"+addr, certs)
+	if !waitTCP(bridgeAddr, 15*time.Second) {
+		t.Fatal("ConformanceServer bridge port not listening in 15s")
+	}
+	c := mustClient(t, "https://"+addr, certs)
+	testBridgeClient = makeClient(t, "https://"+bridgeAddr, certs)
+	return c
 }
 
 func defaultCertsDir() string {
@@ -138,7 +155,7 @@ func envOr(k, def string) string {
 	return def
 }
 
-func mustClient(t *testing.T, addr, certsDir string) *Client {
+func makeClient(t *testing.T, addr, certsDir string) *Client {
 	t.Helper()
 	c, err := NewClient(ClientOptions{
 		Address:  addr,
@@ -149,6 +166,12 @@ func mustClient(t *testing.T, addr, certsDir string) *Client {
 	if err != nil {
 		t.Fatalf("client: %v", err)
 	}
+	return c
+}
+
+func mustClient(t *testing.T, addr, certsDir string) *Client {
+	t.Helper()
+	c := makeClient(t, addr, certsDir)
 	testClient = c
 	return c
 }
@@ -381,13 +404,95 @@ func TestUnknownMethod(t *testing.T) {
 	}
 }
 
-// —— 夹具中暂不可执行用例（如实声明，不静默丢弃；理由与 TS 侧一致）——
+// —— 流式 / 预算重复 / 迁移桥（P2 流式支持，4 个原 Skip 用例转绿）——
 
-func TestServerStreamOK(t *testing.T)         { t.Skip("内核当前为 unary（P0 范围），流式在后续内核阶段接入") }
-func TestBidiChatOK(t *testing.T)             { t.Skip("内核当前为 unary（P0 范围），流式在后续内核阶段接入") }
-func TestBudgetCallsExhaustedRepeat(t *testing.T) {
-	t.Skip("repeat 语义尚未在内核预算执行点实现；单次拒绝口径已由 error_budget_exhausted 覆盖")
+func TestServerStreamOK(t *testing.T) {
+	_ = startServer(t)
+	i, _ := testFix.caseByID("server_stream_ok")
+	c := testFix.Cases[i]
+	r, err := testClient.Stream(c.Request.Path, c.Request.Headers, [][]byte{msg})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.WireStatus != 200 || r.GrpcCode != 0 {
+		t.Fatalf("server stream: status=%d grpc=%d", r.WireStatus, r.GrpcCode)
+	}
+	minMsgs := num(c.Expect, "min_messages")
+	if len(r.Messages) < minMsgs {
+		t.Fatalf("messages=%d want >= %d", len(r.Messages), minMsgs)
+	}
+	for _, m := range r.Messages {
+		if !bytes.Equal(m, msg) {
+			t.Fatalf("stream echo mismatch: len=%d", len(m))
+		}
+	}
 }
+
+func TestBidiChatOK(t *testing.T) {
+	_ = startServer(t)
+	i, _ := testFix.caseByID("bidi_chat_ok")
+	c := testFix.Cases[i]
+	a := msg
+	b := []byte{1, 2, 3, 4}
+	d := []byte{9, 8, 7}
+	r, err := testClient.Stream(c.Request.Path, c.Request.Headers, [][]byte{a, b, d})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.WireStatus != 200 || r.GrpcCode != 0 {
+		t.Fatalf("bidi chat: status=%d grpc=%d", r.WireStatus, r.GrpcCode)
+	}
+	if len(r.Messages) != 3 {
+		t.Fatalf("messages=%d want 3", len(r.Messages))
+	}
+	for n, want := range [][]byte{a, b, d} {
+		if !bytes.Equal(r.Messages[n], want) {
+			t.Fatalf("frame %d mismatch", n)
+		}
+	}
+}
+
+func TestBudgetCallsExhaustedRepeat(t *testing.T) {
+	_ = startServer(t)
+	i, _ := testFix.caseByID("budget_calls_exhausted")
+	c := testFix.Cases[i]
+	repeat, _ := c.ExpectedError["repeat"].(map[string]any)
+	succ := num(repeat, "successes_before")
+	if succ <= 0 {
+		succ = 3
+	}
+	for n := 1; n <= succ; n++ {
+		r := sendCase(t, "budget_calls_exhausted", pathBody{path: "/dubbox.conformance.v1.Echo/BudgetCalls"})
+		if r.GrpcCode != 0 || !bytes.Equal(r.Body, msg) {
+			t.Fatalf("call %d should succeed: grpc=%d", n, r.GrpcCode)
+		}
+	}
+	for n := succ + 1; n <= succ+5; n++ {
+		r := sendCase(t, "budget_calls_exhausted", pathBody{path: "/dubbox.conformance.v1.Echo/BudgetCalls"})
+		assertWireError(t, c.ExpectedError, r)
+	}
+}
+
 func TestLegacyNoEnvelope(t *testing.T) {
-	t.Skip("bridge 端点是独立能力声明（E3 迁移实验已验证）；Java 内核无 bridge 端点")
+	_ = startServer(t)
+	i, _ := testFix.caseByID("legacy_no_envelope")
+	c := testFix.Cases[i]
+	if testBridgeClient == nil {
+		t.Skip("bridge 端点未启动（外部目标模式需设置 DUBBOX_CONFORMANCE_BRIDGE_TARGET）")
+	}
+	r, err := testBridgeClient.Unary(c.Request.Path, c.Request.Headers, msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.WireStatus != 200 || r.GrpcCode != 0 || !bytes.Equal(r.Body, msg) {
+		t.Fatalf("bridge no-envelope call: status=%d grpc=%d len=%d", r.WireStatus, r.GrpcCode, len(r.Body))
+	}
+	// 原生端点必须拒绝无信封调用（spec §7.3：两种行为按端点能力声明）
+	native, err := testClient.Unary(c.Request.Path, c.Request.Headers, msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if native.GrpcCode == 0 || native.Headers["dubbox-error-code"] == "" {
+		t.Fatalf("native endpoint must reject no-envelope call: grpc=%d", native.GrpcCode)
+	}
 }

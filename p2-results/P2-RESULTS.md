@@ -27,7 +27,7 @@ Java 17 经 surefire `-Djvm=/usr/lib/jvm/java-17-openjdk-amd64/bin/java` 跑同�
 |---|---|---|
 | dubbox-core | 40 | Budget 4 / Call 2 / EnvelopeValidator 11 / Balancer 4 / GovernedClient 8 / PolicyCache 4 / QpsLimiter 4 / RetryBudget 3 |
 | dubbox-codec-proto | 5 | Proto 3 / SchemaHash 2 |
-| dubbox-transport-http | 18 | Conformance 10 / Governance 5 / PolicyLimits 3 |
+| dubbox-transport-http | 18（P2.7 后 22：+Streaming 4） | Conformance 10 / Governance 5 / PolicyLimits 3 |
 | dubbox-resolver-xds | 3 | XdsEndpointClient 2 / XdsPolicyClient 1 |
 | dubbox-telemetry-otel | 4 | OtlpHttpTelemetrySink 4 |
 
@@ -166,10 +166,41 @@ inputSchema 的 `description` 全部来自 proto 注释。Java 版新增 `x-dubb
 
 - `McpHttpServerTest` 7/7：session 必需（无/错 session → 400）→ `tools/list` 3 工具 → `tools/call` 读（`PAID`）/写（`CREATED`，幂等键宿主生成）→ SSE 响应 → 通知 202 → GET 405 / 批量 400 → DELETE 终止（重复 404）。
 - `A2aServerTest` 8/8：Agent Card 位于 `/.well-known/agent-card.json`；data part 完成 task 并带 artifact；text part 调写方法；失败调用 → task `failed` 带错误体；未知 skill → task `failed` `unknown_tool`；非法 message → JSON-RPC 错误；`tasks/get` 未知 id `-32001` 与终态 `tasks/cancel` `-32002`；`message/stream` 返回 SSE 生命周期事件。
-- 全 reactor：`mvn -B clean test` **120/120 通过**（core 40 + codec 5 + transport 18 + resolver-xds 3 + telemetry-otel 4 + telemetry-otel-grpc 5 + agent 37 + schema-registry 8），Java 21。
+- 全 reactor：`mvn -B clean test` **120/120 通过**（core 40 + codec 5 + transport 18 + resolver-xds 3 + telemetry-otel 4 + telemetry-otel-grpc 5 + agent 37 + schema-registry 8），Java 21（P2.7 加入流式测试后为 124，见 §13）。
 
 **边界**
 
 - 会话与任务状态在内存（单进程原型），持久化/多副本留给控制面；无鉴权（沿用 mTLS 或前置网关）。
 - `message/stream` 的 SSE 事件是单次调用完成后的状态序列（非增量 token 流）；A2A 仅暴露 MCP tools 对应的 skill，无 push notification / webhook。
 - §10 中「无 Streamable HTTP / 无任务协议」两项已由本节闭环；P2 剩余：Go/TS SDK 流式支持、Dubbo 迁移 bridge、WASM 拦截器原型。
+
+## 13. P2.7 Go/TS SDK 流式支持 + 迁移桥端点 + 预算重复语义（2026-12-23，本机 macOS + 147）
+
+原 4 个 N/A/SKIP 用例（`server_stream_ok` / `bidi_chat_ok` / `budget_calls_exhausted` / `legacy_no_envelope`）全部转绿。
+
+**交付**
+
+| 产物 | 落点 | 说明 |
+|---|---|---|
+| 内核流式接口 | `dubbox-core/.../StreamHandler.java` + `StreamSink.java`（25 行） | `handle(CallContext, byte[] body, StreamSink sink)`；`sink.send(msg)` 写一条消息，`sink.end()` 写 trailers（grpc-status 0） |
+| H2Server 流式 | `dubbox-transport-http/.../H2Server.java` | `registerStream(method, StreamHandler)`：HEADERS（无 END_STREAM）→ 每条消息一个 gRPC 帧（>16 KiB 分片）DATA → trailers；流开始前错误走 trailers-only，流中错误走 trailers（`grpc-status`/`grpc-message`/`dubbox-error-*`，不带 `:status` 伪头）；`registerBridge(method, handler)`：迁移桥端点跳过信封校验（spec §7.3），原生端点仍拒绝 |
+| ConformanceServer 路由 | `dubbox-transport-http/.../ConformanceServer.java` | `Echo/StreamN`（回 3 条消息）、`Echo/Chat`（按 gRPC 帧逐条回显）、`Echo/BudgetCalls`（按 token id 计数，calls=3 前 3 次成功、第 4 次起 `DUBBOX_BUDGET_EXHAUSTED`，字段同 `error_budget_exhausted`）、第 5 个启动参数为 bridge 端口（独立 H2Server，注册 `Echo/Echo` 桥端点） |
+| Java 测试 | `dubbox-transport-http/.../StreamingIntegrationTest.java`（4 测试） | server-stream 3 帧、bidi 3 帧回显、budget calls 前 3 成功第 4–8 拒绝（grpc 8 / `DUBBOX_BUDGET_EXHAUSTED` / `policy_id=budget:tok-budget-3`）、bridge 无信封通过而原生端点 `DUBBOX_VERSION_REQUIRED` |
+| Go SDK 流式 | `sdks/go/client.go`（`StreamResult` + `Client.Stream`） | 多帧请求（每帧 5B gRPC 前缀）一次写出，读回全部消息帧；trailers 的 `grpc-status` 合并进 `Headers` |
+| TS SDK 流式 | `sdks/typescript/src/index.ts`（`StreamResult` + `stream()`） | node:http2 `response`/`trailers`/`data` 事件，帧拆解同 Go |
+| conformance 用例 | `sdks/go/conformance_test.go`、`sdks/typescript/test/conformance.test.ts` | 4 个 Skip 改为真测试（含原生端点拒绝空信封的反向断言） |
+| 原始输出 | `p2-results/p2.7-ts-conformance.txt`、`p2-results/p2.7-go-conformance-147.txt` | TS 19/19（0 skip）；Go 19/19（0 skip，147 go1.27.5） |
+
+**实测**
+
+- Java：`mvn -B clean test` **124/124 通过**（core 40 + codec 5 + transport 22 + resolver-xds 3 + telemetry-otel 4 + telemetry-otel-grpc 5 + agent 37 + schema-registry 8），Java 21 与 Java 17 运行时均全过；transport-http 由 18 → 22（+`StreamingIntegrationTest` 4）。
+- TS：`JAVA_HOME=~/.jenv/versions/21 node --test test/conformance.test.ts` → **19/19 pass，0 fail，0 skipped**（原 15 执行 + 4 skip）。
+- Go（147，go1.27.5）：`go test -v ./...` → **19 PASS，0 SKIP**（`TestServerStreamOK`、`TestBidiChatOK`、`TestBudgetCallsExhaustedRepeat`、`TestLegacyNoEnvelope` 全过）。
+- `scripts/ci.sh --allow-skip`：spec 夹具 / Java 全量 / registry 门禁 / TS conformance PASS，Go conformance 本机 SKIP（本机 go 1.20 < go.mod 1.25，147 上已验证）。
+
+**边界**
+
+- 内核 bidi 为 half-duplex：客户端多帧一次写出并结束请求流，服务端收齐后逐条回写；不做增量交错/背压。
+- 流式发送不做 HTTP/2 发送窗口管理（忽略 WINDOW_UPDATE）：单次流响应总量应 < 64 KiB 初始窗口；大响应需先补流控。
+- `Echo/BudgetCalls` 的计数在 ConformanceServer 进程内存（按 token id），仅用于夹具语义验证；内核预算执行点仍按单次请求校验签名与单次扣减。
+- bridge 端点是独立端口 + 独立 H2Server（按端点能力声明），不是路径前缀；`legacy_no_envelope` 在外部目标模式下需 `DUBBOX_CONFORMANCE_BRIDGE_TARGET`（Go）/ 同环境变量（TS）。

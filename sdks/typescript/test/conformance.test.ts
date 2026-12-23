@@ -34,6 +34,7 @@ const MSG = Buffer.concat([
 
 let proc: ReturnType<typeof spawn> | undefined
 let client: DubboxClient
+let bridgeClient: DubboxClient | undefined // 迁移桥端点（独立端口，无信封可通）
 
 // DUBBOX_CONFORMANCE_TARGET=https://host:port 指向外部 ConformanceServer 时不再本地拉起
 // （跨主机集成验证用；证书目录可用 DUBBOX_CONFORMANCE_CERTS 指定，默认仓库 certs/）
@@ -87,44 +88,52 @@ before(async () => {
     })
     return
   }
-  const port = await new Promise<number>((resolve) => {
+  const freePort = () => new Promise<number>((resolve) => {
     const srv = net.createServer()
     srv.listen(0, '127.0.0.1', () => {
       const p = (srv.address() as net.AddressInfo).port
       srv.close(() => resolve(p))
     })
   })
+  const port = await freePort()
+  const bridgePort = await freePort()
   const java = process.env.JAVA_HOME ? path.join(process.env.JAVA_HOME, 'bin', 'java') : 'java'
   proc = spawn(java, [
     '-cp', CP, 'dev.dubbox.transport.ConformanceServer',
     String(port),
     path.join(CERTS, 'server.pem'), path.join(CERTS, 'server.key'), path.join(CERTS, 'ca.pem'),
+    String(bridgePort),
   ], { stdio: ['ignore', 'pipe', 'inherit'] })
   // 就绪判定不依赖服务端 stdout：直接 TCP 探测端口（与 Java 侧 ConformanceTest 同口径，
   // 避免 READY 打印与 bind 之间的竞态把静默失败变成 ECONNREFUSED）
-  const deadline = Date.now() + 15000
-  let up = false
-  while (Date.now() < deadline) {
-    const ok = await new Promise<boolean>((res) => {
-      const s = net.connect(port, '127.0.0.1')
-      s.on('connect', () => { s.destroy(); res(true) })
-      s.on('error', () => res(false))
-    })
-    if (ok) { up = true; break }
-    if (proc!.exitCode !== null || proc!.signalCode) throw new Error('ConformanceServer exited before listening')
-    await new Promise((r) => setTimeout(r, 50))
+  const waitPort = async (p: number) => {
+    const deadline = Date.now() + 15000
+    while (Date.now() < deadline) {
+      const ok = await new Promise<boolean>((res) => {
+        const s = net.connect(p, '127.0.0.1')
+        s.on('connect', () => { s.destroy(); res(true) })
+        s.on('error', () => res(false))
+      })
+      if (ok) return true
+      if (proc!.exitCode !== null || proc!.signalCode) throw new Error('ConformanceServer exited before listening')
+      await new Promise((r) => setTimeout(r, 50))
+    }
+    return false
   }
-  if (!up) throw new Error('ConformanceServer not listening in 15s')
-  client = new DubboxClient({
-    address: `https://127.0.0.1:${port}`,
+  if (!(await waitPort(port))) throw new Error('ConformanceServer not listening in 15s')
+  if (!(await waitPort(bridgePort))) throw new Error('ConformanceServer bridge port not listening in 15s')
+  const tls = {
     ca: fs.readFileSync(path.join(CERTS, 'ca.pem')),
     cert: fs.readFileSync(path.join(CERTS, 'client.pem')),
     key: fs.readFileSync(path.join(CERTS, 'client.key')),
-  })
+  }
+  client = new DubboxClient({ address: `https://127.0.0.1:${port}`, ...tls })
+  bridgeClient = new DubboxClient({ address: `https://127.0.0.1:${bridgePort}`, ...tls })
 })
 
 after(() => {
   client?.close()
+  bridgeClient?.close()
   if (proc) proc.kill()
 })
 
@@ -217,8 +226,60 @@ test('unknown_method: 未注册方法拒绝（not_found=5，与 Java 侧对齐�
   assert.equal(r.grpcCode, 5)
 })
 
-// —— 夹具中暂不可执行用例（如实声明，不静默丢弃）——
-test('server_stream_ok', { skip: '内核当前为 unary（P0 范围），流式在后续内核阶段接入' }, () => {})
-test('bidi_chat_ok', { skip: '内核当前为 unary（P0 范围），流式在后续内核阶段接入' }, () => {})
-test('budget_calls_exhausted', { skip: 'repeat 语义（第 1-3 次成功第 4 次起稳定拒绝）尚未在内核预算执行点实现；本轮单次拒绝口径已由 error_budget_exhausted 覆盖' }, () => {})
-test('legacy_no_envelope', { skip: 'bridge 端点是独立能力声明（E3 迁移实验已验证）；Java 内核无 bridge 端点，原生端点必须拒绝空信封' }, () => {})
+// —— 流式 / 预算重复 / 迁移桥（P2 流式支持，4 个原 Skip 用例转绿）——
+
+test('server_stream_ok: server-stream 至少 3 条消息帧（信封齐全）', async () => {
+  const c = caseById('server_stream_ok')
+  const r = await client.stream(c.request.path, c.request.headers, [MSG])
+  assert.equal(r.wireStatus, 200)
+  assert.equal(r.grpcCode, 0)
+  assert.ok(r.messages.length >= (c.expect.min_messages ?? 3), `messages=${r.messages.length}`)
+  for (const m of r.messages) assert.ok(m.equals(MSG), 'stream 逐字节回显')
+})
+
+test('bidi_chat_ok: 客户端 3 条消息帧 → 服务端逐条回显', async () => {
+  const c = caseById('bidi_chat_ok')
+  const a = MSG
+  const b = Buffer.from([1, 2, 3, 4])
+  const d = Buffer.from([9, 8, 7])
+  const r = await client.stream(c.request.path, c.request.headers, [a, b, d])
+  assert.equal(r.wireStatus, 200)
+  assert.equal(r.grpcCode, 0)
+  assert.equal(r.messages.length, 3)
+  assert.ok(r.messages[0].equals(a) && r.messages[1].equals(b) && r.messages[2].equals(d))
+})
+
+test('budget_calls_exhausted: calls=3 令牌前 3 次成功，第 4 次起稳定拒绝（E4 repeat 口径）', async () => {
+  const c = caseById('budget_calls_exhausted')
+  const succ = c.expected_error.repeat?.successes_before ?? 3
+  for (let n = 1; n <= succ; n++) {
+    const r = await sendCase('budget_calls_exhausted', { path: '/dubbox.conformance.v1.Echo/BudgetCalls' })
+    assert.equal(r.grpcCode, 0, `call ${n} should succeed`)
+    assert.ok(r.body.equals(MSG))
+  }
+  for (let n = succ + 1; n <= succ + 5; n++) {
+    assertWireError(c.expected_error,
+      await sendCase('budget_calls_exhausted', { path: '/dubbox.conformance.v1.Echo/BudgetCalls' }))
+  }
+})
+
+test('legacy_no_envelope: 桥端点无信封可通；原生端点必须拒绝空信封', async () => {
+  const c = caseById('legacy_no_envelope')
+  if (!bridgeClient) {
+    // 外部目标模式：可用 DUBBOX_CONFORMANCE_BRIDGE_TARGET 指定桥端点
+    const bt = process.env.DUBBOX_CONFORMANCE_BRIDGE_TARGET
+    if (!bt) return
+    bridgeClient = new DubboxClient({
+      address: bt,
+      ca: fs.readFileSync(path.join(CERTS, 'ca.pem')),
+      cert: fs.readFileSync(path.join(CERTS, 'client.pem')),
+      key: fs.readFileSync(path.join(CERTS, 'client.key')),
+    })
+  }
+  const r = await bridgeClient.unary(c.request.path, c.request.headers, MSG)
+  assert.equal(r.wireStatus, 200)
+  assert.equal(r.grpcCode, 0)
+  assert.ok(r.body.equals(MSG))
+  const native = await client.unary(c.request.path, c.request.headers, MSG)
+  assert.ok(native.grpcCode !== 0 && native.headers['dubbox-error-code'], '原生端点必须拒绝无信封调用')
+})

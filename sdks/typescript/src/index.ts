@@ -62,6 +62,14 @@ export interface CallOptions {
   idempotencyKey?: string
 }
 
+/** 一次流式调用的原始结果：messages 为服务端按序返回的消息体（已去 gRPC 帧前缀）。 */
+export interface StreamResult {
+  wireStatus: number
+  headers: Record<string, string>
+  messages: Buffer[]
+  grpcCode: number
+}
+
 export interface DubboxClientOptions {
   address: string
   ca?: Buffer
@@ -133,6 +141,47 @@ export class DubboxClient {
         resolve({ wireStatus: Number(hs[':status'] ?? 0), headers: hs, body: Buffer.concat(chunks), grpcCode })
       })
       req.end(body)
+    })
+  }
+
+  /**
+   * 流式调用（server-stream / bidi 客户端流形态）：frames 每条加 5 字节 gRPC 帧前缀顺序写出并
+   * 结束请求流，读回服务端返回的全部消息帧直到流结束。trailers 的 grpc-status / dubbox-error-*
+   * 合并进 headers，错误映射口径与 unary 相同（errorFrom）。
+   */
+  stream(method: string, headers: Record<string, string>, frames: Uint8Array[]): Promise<StreamResult> {
+    return new Promise((resolve, reject) => {
+      const req = this.session.request({
+        ':method': 'POST',
+        ':path': method.startsWith('/') ? method : '/' + method,
+        'content-type': 'application/dubbox+proto',
+        ...headers,
+      })
+      const chunks: Buffer[] = []
+      let hs: Record<string, string> = {}
+      req.on('response', (h) => { hs = flatten(h) })
+      req.on('trailers', (h) => { hs = { ...hs, ...flatten(h) } })
+      req.on('data', (c: Buffer) => chunks.push(c))
+      req.on('error', reject)
+      req.on('close', () => {
+        const raw = Buffer.concat(chunks)
+        const messages: Buffer[] = []
+        for (let off = 0; off + 5 <= raw.length;) {
+          const n = raw.readUInt32BE(off + 1)
+          if (off + 5 + n > raw.length) break
+          messages.push(raw.subarray(off + 5, off + 5 + n))
+          off += 5 + n
+        }
+        const grpcCode = hs['grpc-status'] !== undefined ? Number(hs['grpc-status']) : 0
+        resolve({ wireStatus: Number(hs[':status'] ?? 0), headers: hs, messages, grpcCode })
+      })
+      const parts: Buffer[] = []
+      for (const m of frames) {
+        const hdr = Buffer.alloc(5)
+        hdr.writeUInt32BE(m.length, 1)
+        parts.push(hdr, Buffer.from(m))
+      }
+      req.end(Buffer.concat(parts))
     })
   }
 

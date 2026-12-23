@@ -23,6 +23,14 @@ const body = await client.call('dubbox.conformance.v1.Echo/Echo', payload, {
   idempotencyKey: 'ord-8f3c2a', // 可选
 })
 
+// 流式调用（server-stream / bidi 客户端流）：多条消息帧一次写出，读回全部消息帧
+const sr = await client.stream('dubbox.conformance.v1.Echo/StreamN', {
+  'dubbox-version': '1', 'dubbox-deadline': '1799999999000', 'dubbox-schema-hash': schemaHash,
+}, [payload])
+sr.grpcCode     // 0
+sr.messages     // Buffer[]（>= 3 条）
+if (sr.grpcCode !== 0) errorFrom({ wireStatus: sr.wireStatus, headers: sr.headers, body: Buffer.alloc(0), grpcCode: sr.grpcCode })
+
 try {
   await client.call('dubbox.conformance.v1.Echo/Create', payload, { schemaHash, deadlineMs: 0 })
 } catch (e) {
@@ -45,12 +53,12 @@ client.close()
 再由 node:test 自行拉起 `ConformanceServer`（mTLS + 静态策略）并读取共享夹具
 `spec/conformance/cases.json`（Dubbox/1 0.3，17 用例 + 2 黄金帧）逐字段断言：
 
-- **15 个用例可执行**：黄金帧逐字节比对、unary 回显（读/写+幂等键重放）、6 个信封拒绝、
-  `message_too_large`（5 MiB > 策略 4 MiB，覆盖服务端流级流控）、`rate_limited_per_principal`
+- **19 个用例全执行，0 N/A**（P2.7 流式支持后原 4 个 N/A 转绿）：黄金帧逐字节比对、unary 回显（读/写+幂等键重放）、
+  6 个信封拒绝、`message_too_large`（5 MiB > 策略 4 MiB，覆盖服务端流级流控）、`rate_limited_per_principal`
   （真实令牌桶突发打满）、`error_policy_denied` / `error_budget_exhausted` / `error_grpc_code_passthrough`、
-  `unknown_method` 附加用例（与 Java 侧对齐）。
-- **4 个用例如实声明 N/A**（不静默丢弃）：两个流式用例（内核当前 unary）、
-  `budget_calls_exhausted`（repeat 语义未在数据面执行）、`legacy_no_envelope`（bridge 端点属 E3 迁移能力）。
+  `unknown_method` 附加用例（与 Java 侧对齐），以及 `server_stream_ok`（`stream()` 读回 ≥3 帧）、
+  `bidi_chat_ok`（3 帧逐条回显）、`budget_calls_exhausted`（`Echo/BudgetCalls` calls=3 前 3 次成功第 4 次起拒绝）、
+  `legacy_no_envelope`（bridge 端点无信封可通，原生端点仍拒绝）。
 
 断言口径（服务端与夹具的两处表示差异，均为「夹具字段存在且相等，允许服务端多带」）：
 
@@ -63,5 +71,5 @@ client.close()
 | 语言 | 状态 | 落点 |
 |---|---|---|
 | Java | ✅（`ConformanceTest` 10 用例 + P1.3 限额 3 用例） | `dubbox-transport-http/src/test/.../ConformanceTest.java` |
-| TypeScript | ✅（本目录，15 用例，读共享夹具） | `sdks/typescript/test/conformance.test.ts` |
-| Go | ✅（15 用例，读同一夹具；147 `go vet` 无告警 + `go test` 全绿，跨主机模式实测） | `sdks/go/conformance_test.go` |
+| TypeScript | ✅（本目录，19 用例，读共享夹具） | `sdks/typescript/test/conformance.test.ts` |
+| Go | ✅（19 用例，读同一夹具；147 `go vet` 无告警 + `go test` 全绿，跨主机模式实测） | `sdks/go/conformance_test.go` |

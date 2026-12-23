@@ -3,7 +3,7 @@
 **结论**：P1 中可在本仓库闭环的两块已完成并实测通过——
 **P1.1 内核治理执行点**（Resolver + 3 均衡器 + PolicyCache LKG + RetryBudget + SPIFFE principal 注入 + Call Ledger + 遥测）与
 **P1.2 xDS delta 策略客户端**（可选 artifact `dubbox-resolver-xds`，对 E5 Go 控制面完成 v1→v2→stale NACK、LKG 重启恢复、`kill -9` 控制面后 fail-static）。
-全量 **75 个测试**（含 P1.3 / P1.4 / P1.5 新增）在 Java 21 与 Java 17 运行时均通过（0 失败）。
+全量 **79 个测试**（含 P1.3 / P1.4 / P1.5 / P2.7 流式新增）在 Java 21 与 Java 17 运行时均通过（0 失败）。
 P1 退出条件中的「3 个内部服务影子流量 2 周」需要真实业务环境，尚未执行；其余可离线验证项已闭环。
 
 **P1.5 补丁（2026-12-23）**：OTLP/gRPC（`:4317`）形态 + Trace/Log 桥接（可选模块 `dubbox-telemetry-otel-grpc`），
@@ -98,13 +98,13 @@ sleep 2.2; kill -9 $CONTROL_PLANE_PID; wait
 |---|---|---|
 | dubbox-core | 40 | 含治理单测：`BalancerTest`(4) / `RetryBudgetTest`(3) / `PolicyCacheTest`(4) / `GovernedClientTest`(8，+1 消息上限预检) / `QpsLimiterTest`(4) |
 | dubbox-codec-proto | 5 | 既有 |
-| dubbox-transport-http | 18 | Conformance 10 + `GovernanceIntegrationTest` 5 + `PolicyLimitsIntegrationTest` 3（413 / 429 / 指标） |
+| dubbox-transport-http | 22 | Conformance 10 + `GovernanceIntegrationTest` 5 + `PolicyLimitsIntegrationTest` 3（413 / 429 / 指标）+ `StreamingIntegrationTest` 4（server-stream / bidi / budget repeat / bridge） |
 | dubbox-resolver-xds | 3 | `XdsPolicyClientTest` 1 + `XdsEndpointClientTest` 2（EDS 映射/更新/NACK/移除 + 驱动 GovernedClient） |
 | dubbox-telemetry-otel | 4 | OTLP JSON 形状 / 周期 flush / 失败计数 / 有界缓冲（P1.4） |
 | dubbox-telemetry-otel-grpc | 5 | gauge 导出 / 有界缓冲 / 不可达计数 / span 派生 ID 与状态 / log 关联（P1.5） |
-| **合计** | **75** | Java 17 与 Java 21 运行时均全过 |
+| **合计** | **79** | Java 17 与 Java 21 运行时均全过 |
 
-- 主代码：**4,825 行**（core 1,865 + codec 124 + transport 1,254 + xds 684 + telemetry-otel 279 + telemetry-otel-grpc 619；2026-12-23 统计），仍远低于内核预算 ≤ 20,000 行 / core 6,000 行。`dubbox-core/codec/transport` 仍 0 第三方运行时依赖；`dubbox-resolver-xds`、`dubbox-telemetry-otel`、`dubbox-telemetry-otel-grpc` 为可选 artifact。
+- 主代码：**5,035 行**（core 1,890 + codec 124 + transport 1,439 + xds 684 + telemetry-otel 279 + telemetry-otel-grpc 619；2026-12-23 统计，含 P2.7 流式接口与 H2Server 流式响应），仍远低于内核预算 ≤ 20,000 行 / core 6,000 行。`dubbox-core/codec/transport` 仍 0 第三方运行时依赖；`dubbox-resolver-xds`、`dubbox-telemetry-otel`、`dubbox-telemetry-otel-grpc` 为可选 artifact。
 - 依赖纪律：`dubbox-core/codec/transport` 仍 **0 第三方运行时依赖**；xDS 依赖只存在于可选模块 `dubbox-resolver-xds`（classpath 32 jar / 53 MB，含 33 MB 的 controlplane api 全量 envoy proto）；`dubbox-telemetry-otel` 只用 JDK `HttpClient`（0 第三方依赖）；`dubbox-telemetry-otel-grpc` 是唯一带 gRPC 依赖的模块（otel-proto 1.3.1-alpha + grpc 1.66.0 + protobuf-java 3.25.4，仅用于 OTLP 导出，不进入数据面 classpath）。
 - 错误模型 0.2：新增 `DUBBOX_UNAVAILABLE`（gRPC 14 / HTTP 503 / retryable=true）；`DUBBOX_POLICY_DENIED` metadata 补 `fix_hint`。
 - 错误模型 0.3：新增 `DUBBOX_MESSAGE_TOO_LARGE`（8/413，`limit_bytes`/`actual_bytes`）与 `DUBBOX_RATE_LIMITED`（8/429，`limit_qps`/`retry_after_ms`，retryable=true）。`spec/dubbox-1.md` §4.2/§4.5、`spec/schema/error-body.schema.json`、`spec/conformance/cases.json`（17 用例）、`validate.py` REGISTRY 已同步，`validate.py` 全 PASS。
