@@ -1,0 +1,9 @@
+# P2.5 MCP Streamable HTTP (2026-12-23, macOS x86_64, Java 21)
+
+[INFO] Tests run: 10, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 2.111 s -- in dev.dubbox.agent.McpServerTest
+[INFO] Tests run: 8, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.098 s -- in dev.dubbox.agent.AgentViewsTest
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.034 s -- in dev.dubbox.agent.DescriptorSchemaTest
+[INFO] Running dev.dubbox.agent.McpHttpServerTest
+[INFO] Tests run: 7, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.958 s -- in dev.dubbox.agent.McpHttpServerTest
+[INFO] Tests run: 29, Failures: 0, Errors: 0, Skipped: 0
+[INFO] BUILD SUCCESS

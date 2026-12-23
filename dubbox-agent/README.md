@@ -1,6 +1,6 @@
 # dubbox-agent
 
-Dubbox 的可选模块（白皮书 §6.2，预算 ≤ 2,500 行，实测 main **1,287 行**）：
+Dubbox 的可选模块（白皮书 §6.2，预算 ≤ 2,500 行，实测 main **1,617 行**）：
 把同一份 `.proto` descriptor 变成 Agent 能用的能力视图（**生成**），再把 MCP 工具调用翻译成
 Dubbox/1 信封调用（**执行**）。MCP / A2A 只是适配层，wire 本体不变（ADR-09）。
 
@@ -56,10 +56,31 @@ java -cp ... dev.dubbox.agent.McpServer --addr https://127.0.0.1:9446 \
   `{"code":"DUBBOX_BUDGET_EXHAUSTED","grpc":"resource_exhausted","grpc_code":8,"http_status":429,"retryable":false,"retry_after_ms":1000,"fix_hint":"…","details":{…}}`。
 - 参数错 / 未知工具：`isError=true`，`code` = `INVALID_ARGS` / `UNKNOWN_TOOL`。
 
-## 实测（2026-12-23，Mac 本机；原始输出 `p2-results/p2.3-agent.txt`）
+## 3. 执行（运行期）：`McpHttpServer`（MCP Streamable HTTP，2025-06-18）
 
-- `mvn -pl dubbox-agent test`：**22 个测试**（`McpServerTest` 10 + `AgentViewsTest` 8 + `DescriptorSchemaTest` 4）；
-  全 reactor 92 个测试全过。
+```bash
+java -cp ... dev.dubbox.agent.McpHttpServer --addr https://127.0.0.1:9446 \
+  --ca ca.pem --cert client.pem --key client.key \
+  --descriptor descriptor.pb --service shop.v1.OrderService \
+  [--listen 127.0.0.1:9447] [--path /mcp] [--schema-hash hex] [--budget <token>] [--intent id] [--tenant acme] [--deadline-ms 5000]
+```
+
+单一 HTTP 端点（默认 `POST/GET/DELETE /mcp`），JSON-RPC 分发复用 `McpServer`（同一套 tools/call 语义）：
+
+- `POST /mcp`：单条 JSON-RPC 消息。通知/响应（无 `id`）→ `202 Accepted` 无 body；请求（有 `id`）→
+  `200`，默认 `application/json`；当 `Accept` 只含 `text/event-stream` 时返回 SSE（`event: message\ndata: <json>\n\n`）。
+- 会话：`initialize` 响应头下发 `Mcp-Session-Id`（16 字节随机 hex）；之后每个请求必须携带，
+  缺失/未知 → `400` + JSON-RPC error `-32000`；`DELETE /mcp` 带 session id → 终止会话（未知 → `404`）。
+- `GET /mcp` → `405` + `Allow: POST, DELETE`（不提供服务端主动推送流）；批量数组 → `400`（2025-06-18 已移除批量）。
+- 零第三方依赖：JDK `com.sun.net.httpserver.HttpServer` + 固定线程池（daemon）。
+
+## 实测（2026-12-23，Mac 本机；原始输出 `p2-results/p2.3-agent.txt`、`p2-results/p2.5-mcp-http.txt`）
+
+- `mvn -pl dubbox-agent test`：**29 个测试**（`McpServerTest` 10 + `AgentViewsTest` 8 + `DescriptorSchemaTest` 4 + `McpHttpServerTest` 7）；
+  全 reactor 107 个测试全过。
+- Streamable HTTP 端到端（`McpHttpServerTest` 7）：initialize 下发 `Mcp-Session-Id` → 无/错 session 400 →
+  tools/list 3 工具 → tools/call 读（`PAID`）/写（`CREATED`，幂等键宿主生成）→ `Accept: text/event-stream` 返回 SSE →
+  通知 202 → GET 405 / 批量 400 → DELETE 终止会话（重复 DELETE 404）。
 - 与 `experiments/e4-agent`（E4 Go 实验）产物**语义相等**：剔除新增的 `x-dubbox-method-kind` 后，
   `mcp-tools.json` 与 `agent-card.json` 的 canonical JSON 完全相同。
 - 真实 `H2Server` + mTLS 端到端：`initialize` → `tools/list`（3 个工具）→
@@ -70,8 +91,8 @@ java -cp ... dev.dubbox.agent.McpServer --addr https://127.0.0.1:9446 \
 - 只有 unary 方法 → 工具（流式方法跳过）；一个进程一个 service。
 - 参数映射只支持标量 / 枚举 / repeated 标量；嵌套 message 参数与 float/double 暂不支持。
 - 枚举编码按声明顺序编号（未解析显式值号）。
-- 只做 MCP 的 tools 原语（无 resources/prompts），stdio 传输（无 Streamable HTTP）。
-- A2A 只生成 Agent Card，不含任务协议（message/send、任务状态机）。
+- 只做 MCP 的 tools 原语（无 resources/prompts）；传输支持 stdio 与 Streamable HTTP（POST JSON / SSE，无 GET 服务端推送流）。
+- A2A 只生成 Agent Card，不含任务协议（message/send、任务状态机）——见 `A2aServer`（P2.6 后续）。
 - `x-dubbox-*` 是 Dubbox 扩展字段，不属于 MCP / A2A 规范。
 
 ## 测试夹具
