@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>dev.dubbox</groupId>
+        <artifactId>dubbox</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+    </parent>
+    <artifactId>dubbox-agent</artifactId>
+    <name>dubbox-agent</name>
+    <description>可选 artifact：从 schema 生成 MCP tools / A2A Agent Card（零手写描述）；MCP stdio 适配器把 tools/call 桥到内核调用信封（仅 JDK，无第三方依赖）</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>dev.dubbox</groupId>
+            <artifactId>dubbox-core</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>dev.dubbox</groupId>
+            <artifactId>dubbox-codec-proto</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>dev.dubbox</groupId>
+            <artifactId>dubbox-transport-http</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+</project>

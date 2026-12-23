@@ -1,0 +1,47 @@
+# P2.3 dubbox-agent：schema → MCP tools / A2A Agent Card + MCP stdio 适配器（Mac 本机，2026-12-23）
+
+环境：Mac arm64 · maven.compiler.release=17（JDK 21 编译/运行）· Maven 3.8.7 · protoc 34.1.0
+模块：dubbox-agent（白皮书 §6.2 可选 artifact，预算 ≤ 2,500 行；main 1,287 行 = DescriptorSchema 350 + Json 266 + AgentViews 209 + McpServer 408 + AgentGen 54）
+
+## 1. AgentGen CLI：descriptor.pb → mcp-tools.json + agent-card.json（零手写描述）
+
+$ java -cp dubbox-agent/target/classes:dubbox-core/target/classes:dubbox-codec-proto/target/classes \
+    dev.dubbox.agent.AgentGen dubbox-agent/src/test/resources/shop-orders.pb shop.v1.OrderService /tmp/p2.3-gen https://shop.example.com/dubbox 0.1.0
+{
+  "service": "shop.v1.OrderService",
+  "tools": 3,
+  "skills": 3,
+  "streaming_methods_skipped": 2,
+  "tool_names": [
+    "shop_v1_OrderService_GetOrder",
+    "shop_v1_OrderService_CreateOrder",
+    "shop_v1_OrderService_Fail"
+  ],
+  "handwritten_descriptions": 0,
+  "lint": "ok"
+}
+
+## 2. 与 E4 Go 实验产物语义对照（canonical JSON；剔除本模块新增的 x-dubbox-method-kind 后）
+mcp-tools semantic equal: True
+agent-card semantic equal: True
+
+## 3. MCP stdio CLI 冒烟（真实 H2Server + mTLS：OrderDemoServer :9555 + McpServer stdio）
+
+# stdin（每行一条 JSON-RPC）：initialize → notifications/initialized（通知，无响应）→ tools/list → GetOrder → CreateOrder → Fail
+# stderr: [mcp] ready tools=3 service=shop.v1.OrderService
+{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{"listChanged":false}},"serverInfo":{"name":"dubbox-mcp","version":"0.1.0"}}}
+{"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"shop_v1_OrderService_GetOrder","description":"读取一笔订单。只读方法（safe），不要求幂等键。","inputSchema":{"type":"object","properties":{"orderId":{"type":"string","description":"订单号。"}},"additionalProperties":false}},{"name":"shop_v1_OrderService_CreateOrder","description":"创建一笔订单。写方法，必须携带 dubbox-idempotency-key。","inputSchema":{"type":"object","properties":{"orderId":{"type":"string","description":"订单号（同时作为幂等键的业务来源）。"},"sku":{"type":"string","description":"商品 SKU。"},"qty":{"type":"integer","description":"数量，必须大于 0。"}},"additionalProperties":false}},{"name":"shop_v1_OrderService_Fail","description":"按指定错误码失败，用于验证错误体映射到 gRPC 状态码。","inputSchema":{"type":"object","properties":{"grpcCode":{"type":"integer","description":"期望的 gRPC 状态码（0-16）。"},"dubboxCode":{"type":"string","description":"期望附带的 Dubbox 扩展错误码，例如 DUBBOX_POLICY_DENIED。"},"message":{"type":"string","description":"错误消息。"}},"additionalProperties":false}}]}}
+{"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"{\"orderId\":\"ord-1\",\"sku\":\"SKU-1\",\"qty\":2,\"status\":\"PAID\"}"}],"isError":false}}
+{"jsonrpc":"2.0","id":4,"result":{"content":[{"type":"text","text":"{\"orderId\":\"ord-9\",\"sku\":\"SKU-1\",\"qty\":2,\"status\":\"CREATED\"}"}],"isError":false}}
+{"jsonrpc":"2.0","id":5,"result":{"content":[{"type":"text","text":"{\"code\":\"DUBBOX_BUDGET_EXHAUSTED\",\"grpc\":\"resource_exhausted\",\"grpc_code\":8,\"http_status\":429,\"retryable\":false,\"retry_after_ms\":1000,\"fix_hint\":\"Do not retry this call; request a new budget token from the control plane.\",\"details\":{\"limit\":\"3\",\"retry_after_ms\":\"1000\",\"scope\":\"calls\"}}"}],"isError":true}}
+
+# Fail 的 tool 错误体（第 5 行 result.content[0].text）：
+{"code":"DUBBOX_BUDGET_EXHAUSTED","grpc":"resource_exhausted","grpc_code":8,"http_status":429,"retryable":false,"retry_after_ms":1000,"fix_hint":"Do not retry this call; request a new budget token from the control plane.","details":{"limit":"3","retry_after_ms":"1000","scope":"calls"}}
+
+## 4. mvn test（Mac 全 reactor）
+
+dubbox-agent: Tests run: 22, Failures: 0, Errors: 0, Skipped: 0
+  - McpServerTest 10（真实 H2Server mTLS e2e + 信封字段断言 + serve() stdio 循环）
+  - AgentViewsTest 8（生成 3 tool / 跳过 2 流式 / E4 对照 / 枚举与 repeated / lint ×4）
+  - DescriptorSchemaTest 4（service/methods/comments/fields；注解 + 枚举 + repeated）
+全 reactor: 92 个测试全过（原 70 + 22），BUILD SUCCESS

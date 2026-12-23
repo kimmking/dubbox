@@ -1,0 +1,75 @@
+{
+  "tools": [
+    {
+      "name": "shop_v1_OrderService_GetOrder",
+      "x-dubbox-method": "/shop.v1.OrderService/GetOrder",
+      "x-dubbox-method-kind": "read",
+      "description": "读取一笔订单。只读方法（safe），不要求幂等键。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "string",
+            "description": "订单号。"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "shop_v1_OrderService_CreateOrder",
+      "x-dubbox-method": "/shop.v1.OrderService/CreateOrder",
+      "x-dubbox-method-kind": "write",
+      "description": "创建一笔订单。写方法，必须携带 dubbox-idempotency-key。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "string",
+            "description": "订单号（同时作为幂等键的业务来源）。"
+          },
+          "sku": {
+            "type": "string",
+            "description": "商品 SKU。"
+          },
+          "qty": {
+            "type": "integer",
+            "description": "数量，必须大于 0。"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "shop_v1_OrderService_Fail",
+      "x-dubbox-method": "/shop.v1.OrderService/Fail",
+      "x-dubbox-method-kind": "write",
+      "description": "按指定错误码失败，用于验证错误体映射到 gRPC 状态码。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "grpcCode": {
+            "type": "integer",
+            "description": "期望的 gRPC 状态码（0-16）。"
+          },
+          "dubboxCode": {
+            "type": "string",
+            "description": "期望附带的 Dubbox 扩展错误码，例如 DUBBOX_POLICY_DENIED。"
+          },
+          "message": {
+            "type": "string",
+            "description": "错误消息。"
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  ],
+  "x-dubbox-generation": {
+    "source": "orders/v1/orders.proto",
+    "rule": "unary methods → 1 tool each; streaming methods are not exposed as tools",
+    "unary_methods": 3,
+    "streaming_methods_skipped": 2,
+    "handwritten_descriptions": 0
+  }
+}

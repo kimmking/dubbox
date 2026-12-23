@@ -1,8 +1,9 @@
-# P2 生态（第一批）测试结果
+# P2 生态测试结果（第一批 SDK + 第二批 dubbox-agent）
 
-日期：2026-12-23 · 范围：Go SDK + 三语言 conformance + 跨主机集成 + 内核性能回归
+日期：2026-12-23 · 第一批范围：Go SDK + 三语言 conformance + 跨主机集成 + 内核性能回归；
+第二批：`dubbox-agent`（MCP tools / A2A Agent Card 生成 + MCP stdio 适配器）。
 环境：147（Linux x86_64，32 核，Java 21.0.13 / Java 17.0.x、Maven 3.8.7 + surefire 3.2.5、go1.27.5）；
-Mac（arm64，node v24.21.0、go1.25.5）。
+Mac（arm64，node v24.21.0、go1.25.5、protoc 34.1.0）。
 
 ## 1. 交付物
 
@@ -82,6 +83,47 @@ grpc-java 同轮对照：e2-perf harness（Netty + mTLS，grpc21 tag，`SEQ_N=20
 
 - 4 个 N/A 用例（流式 ×2 / budget repeat / legacy bridge）三语言同口径如实声明，等内核流式与
   数据面 repeat 语义落地后转正。
-- MCP / A2A 生成器、Dubbo 迁移 bridge、schema registry 与 CI 门禁、WASM 拦截器原型、
-  外部服务接入（P2 退出条件 10 个）不在本批次。
+- Dubbo 迁移 bridge、schema registry 与 CI 门禁、WASM 拦截器原型、外部服务接入（P2 退出条件 10 个）
+  不在本批次。
 - grpc 对照仅在 147 单机同轮执行；多机压测与 OTel Collector / Envoy 联调属 P1 收尾项。
+
+---
+
+# 第二批：dubbox-agent（MCP / A2A 适配层）
+
+日期：2026-12-23（Mac 本机）· 原始输出 `p2.3-agent.txt` + `p2.3-mcp-tools.json` + `p2.3-agent-card.json`
+
+## 8. 交付物
+
+| 产物 | 落点 | 行数 | 职责 |
+|---|---|---|---|
+| descriptor 解析（含 SourceCodeInfo 注释） | `dubbox-agent/.../DescriptorSchema.java` | 350 | `FileDescriptorSet` → service/method/field + 注释（无 protobuf-java 依赖） |
+| 生成器（MCP tools + A2A Agent Card） | `AgentViews.java` | 209 | 每个 unary 方法 1 tool、流式跳过并计数、注释 lint |
+| MCP stdio 服务端 | `McpServer.java` | 408 | JSON-RPC 2.0：initialize / ping / tools/list / tools/call → 内核信封调用 |
+| 最小 JSON | `Json.java` | 266 | 解析 + 输出（pretty / compact / canonical） |
+| CLI | `AgentGen.java` | 54 | descriptor → `mcp-tools.json` + `agent-card.json` |
+| 测试 + 夹具 | `src/test/**` + `gen_fixture.sh` | 1,800 总（含夹具脚本） | 22 个测试 |
+| 文档 | `dubbox-agent/README.md` | — | 用法 / 规则 / 边界 |
+
+模块 main 合计 **1,287 行**（白皮书 §6.2 预算 ≤ 2,500）✔；依赖仅有 core / codec-proto / transport-http + JDK，无第三方。
+
+## 9. 实测
+
+| 项 | 结果 |
+|---|---|
+| `mvn -pl dubbox-agent test` | **22/22 通过**（`McpServerTest` 10、`AgentViewsTest` 8、`DescriptorSchemaTest` 4） |
+| 全 reactor `mvn test` | **92/92 通过**（原 70 + 22），BUILD SUCCESS |
+| 生成（AgentGen CLI） | shop.v1.OrderService → 3 tools + 3 skills + 2 streaming skipped + `handwritten_descriptions: 0`，lint ok |
+| 与 E4 Go 实验产物对照 | 剔除新增 `x-dubbox-method-kind` 后，`mcp-tools.json` 与 `agent-card.json` canonical JSON **完全相等** |
+| MCP stdio CLI 冒烟（真实 H2Server + mTLS） | initialize → tools/list(3) → GetOrder=`PAID` → CreateOrder=`CREATED`（写方法幂等键宿主生成）→ Fail=`DUBBOX_BUDGET_EXHAUSTED`（grpc 8 / http 429 / retryable=false / retry_after_ms=1000 / details.scope=calls） |
+| 注解判定 | `NO_SIDE_EFFECTS` → read、`IDEMPOTENT` → write（注解优先于命名约定）；未注解按命名兜底 |
+
+口径与 E4 实验一致：工具名 `shop_v1_OrderService_GetOrder`、`x-dubbox-method=/shop.v1.OrderService/GetOrder`、
+inputSchema 的 `description` 全部来自 proto 注释。Java 版新增 `x-dubbox-method-kind`（read|write）供 MCP 适配器
+决定是否生成 `dubbox-idempotency-key`。
+
+## 10. 边界与后续
+
+- 只 exposed unary 方法；参数映射仅标量 / 枚举 / repeated 标量（无嵌套 message、无 float/double）；枚举按声明顺序编号。
+- 仅 MCP tools 原语 + stdio（无 resources/prompts、无 Streamable HTTP）；A2A 只做 Agent Card（无任务协议）。
+- 下一步：MCP Streamable HTTP 传输、A2A 任务协议、Dubbo 迁移 bridge、schema registry 与 CI 门禁。

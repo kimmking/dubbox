@@ -1,0 +1,78 @@
+// 注解驱动的测试契约：验证 MethodOptions.idempotency_level 的读写判定、枚举与重复字段的 Schema 映射。
+syntax = "proto3";
+
+package inventory.v1;
+
+// 库存服务：读写方法由 descriptor 注解声明（NO_SIDE_EFFECTS / IDEMPOTENT）。
+service InventoryService {
+  // 读取单个库存。显式注解 NO_SIDE_EFFECTS（read）。
+  rpc GetStock(GetStockRequest) returns (Stock) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+
+  // 生成库存报表。名字不像读动词，但注解 NO_SIDE_EFFECTS → read（注解优先于命名约定）。
+  rpc StockReport(StockReportRequest) returns (Stock) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+
+  // 调整库存。显式注解 IDEMPOTENT → write，调用必须带 dubbox-idempotency-key。
+  rpc AdjustStock(AdjustStockRequest) returns (Stock) {
+    option idempotency_level = IDEMPOTENT;
+  }
+
+  // 清理库存记录。未注解，命名约定兜底 → write。
+  rpc PurgeStock(PurgeStockRequest) returns (Stock);
+
+  // 批量查询。重复字段 + 枚举。
+  rpc QueryStocks(QueryStocksRequest) returns (Stock);
+}
+
+message GetStockRequest {
+  // SKU。
+  string sku = 1;
+}
+
+message StockReportRequest {
+  // 仓号。
+  string warehouse = 1;
+}
+
+message AdjustStockRequest {
+  // SKU。
+  string sku = 1;
+  // 调整量，可为负。
+  int32 delta = 2;
+}
+
+message PurgeStockRequest {
+  // SKU。
+  string sku = 1;
+}
+
+message QueryStocksRequest {
+  // 要查询的 SKU 列表。
+  repeated string skus = 1;
+  // 展示粒度。
+  Level level = 2;
+}
+
+message Stock {
+  // SKU。
+  string sku = 1;
+  // 可用数量。
+  int32 available = 2;
+  // 仓库状态。
+  Status status = 3;
+  // 标签。
+  repeated string tags = 4;
+}
+
+enum Level {
+  LEVEL_SUMMARY = 0;
+  LEVEL_DETAIL = 1;
+}
+
+enum Status {
+  STATUS_IN_STOCK = 0;
+  STATUS_OUT_OF_STOCK = 1;
+}
