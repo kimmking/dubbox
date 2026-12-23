@@ -127,3 +127,26 @@ inputSchema 的 `description` 全部来自 proto 注释。Java 版新增 `x-dubb
 - 只 exposed unary 方法；参数映射仅标量 / 枚举 / repeated 标量（无嵌套 message、无 float/double）；枚举按声明顺序编号。
 - 仅 MCP tools 原语 + stdio（无 resources/prompts、无 Streamable HTTP）；A2A 只做 Agent Card（无任务协议）。
 - 下一步：MCP Streamable HTTP 传输、A2A 任务协议、Dubbo 迁移 bridge、schema registry 与 CI 门禁。
+
+## 11. P2.4 schema registry 与 CI 门禁（2026-12-23，本机 macOS + Java 21）
+
+**交付**
+
+| 产物 | 落点 | 说明 |
+|---|---|---|
+| schema registry 模块 | `dubbox-schema-registry/`（`SchemaRegistry` / `Compat` / `RegistryCli`，8 个测试） | descriptor set → `schema-hash`（SHA-256，与内核 `SchemaHash` 同口径）注册/校验；方法签名漂移检测；breaking 门禁（方法删除/streaming 变化/类型变化；字段删除/编号/名称/类型/repeated 变化；枚举值删除）；注释 lint（service / method / 字段必填）；零第三方依赖（复用 `dubbox-agent` 的 descriptor 解析与最小 JSON） |
+| 注册表 | `spec/registry.json` | 登记 `shop.v1.OrderService`（`939d5ccd…b273d`）与 `inventory.v1.InventoryService`（`2c4e7d0e…4fbc7`），含方法与 streaming 标志 |
+| CI 门禁 | `scripts/ci.sh` | 一条命令：spec 夹具 `validate.py` → `mvn -B test` → registry `verify`/`lint`/`check` → Go conformance → TS conformance；`--allow-skip` 允许工具缺失记 SKIP；失败退出码 1 |
+| 原始输出 | `p2-results/p2.4-schema-registry.txt` | CI 汇总（PASS=4 / FAIL=0 / SKIP=1：本机 go 1.20 < go.mod 要求的 1.25，Go conformance 需在 147 上跑）+ `RegistryCli list` |
+
+**实测**
+
+- `mvn -B -pl dubbox-schema-registry -am test`：`SchemaRegistryTest` 8/8 通过（注册持久化、未注册/hash_mismatch、方法签名漂移、lint 正反例、compat breaking 规则、自比较无变更、CLI 全子命令退出码）。
+- `scripts/ci.sh --allow-skip`：spec 夹具 PASS、Java 全量 PASS、registry 门禁 PASS、TS conformance PASS、Go conformance SKIP（本机 Go 版本不足）。
+- 全 reactor：100 个测试（原 92 + registry 8）。
+
+**边界**
+
+- 注册表是文件型 JSON，不含服务发现/签名/权限；多副本同步留给控制面。
+- 兼容性规则覆盖方法/字段/枚举的常见 breaking，不含 `reserved`、oneof 语义、packed 编码变化（oneof 成员按普通字段处理）。
+- Go conformance 在 147（go 1.27.5）上验证；本机 Go 1.20 不满足 `go.mod` 的 `go 1.25`。

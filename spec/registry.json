@@ -1,0 +1,89 @@
+{
+  "format_version": 1,
+  "services": {
+    "shop.v1.OrderService": {
+      "schema_hash": "939d5ccd52d270552b92cb93c3783a99ec3d29b0956d1fb607b20aa76cfb273d",
+      "version": "1",
+      "source_file": "orders/v1/orders.proto",
+      "methods": [
+        {
+          "name": "GetOrder",
+          "input": ".shop.v1.GetOrderRequest",
+          "output": ".shop.v1.Order",
+          "client_streaming": false,
+          "server_streaming": false
+        },
+        {
+          "name": "CreateOrder",
+          "input": ".shop.v1.CreateOrderRequest",
+          "output": ".shop.v1.Order",
+          "client_streaming": false,
+          "server_streaming": false
+        },
+        {
+          "name": "WatchOrders",
+          "input": ".shop.v1.WatchRequest",
+          "output": ".shop.v1.Order",
+          "client_streaming": false,
+          "server_streaming": true
+        },
+        {
+          "name": "Chat",
+          "input": ".shop.v1.ChatMessage",
+          "output": ".shop.v1.ChatMessage",
+          "client_streaming": true,
+          "server_streaming": true
+        },
+        {
+          "name": "Fail",
+          "input": ".shop.v1.FailRequest",
+          "output": ".shop.v1.Order",
+          "client_streaming": false,
+          "server_streaming": false
+        }
+      ]
+    },
+    "inventory.v1.InventoryService": {
+      "schema_hash": "2c4e7d0eacb7165c6308a5d036dbf32fd2c65bf14c22cb336f58df149294fbc7",
+      "version": "1",
+      "source_file": "inventory/v1/inventory.proto",
+      "methods": [
+        {
+          "name": "GetStock",
+          "input": ".inventory.v1.GetStockRequest",
+          "output": ".inventory.v1.Stock",
+          "client_streaming": false,
+          "server_streaming": false
+        },
+        {
+          "name": "StockReport",
+          "input": ".inventory.v1.StockReportRequest",
+          "output": ".inventory.v1.Stock",
+          "client_streaming": false,
+          "server_streaming": false
+        },
+        {
+          "name": "AdjustStock",
+          "input": ".inventory.v1.AdjustStockRequest",
+          "output": ".inventory.v1.Stock",
+          "client_streaming": false,
+          "server_streaming": false
+        },
+        {
+          "name": "PurgeStock",
+          "input": ".inventory.v1.PurgeStockRequest",
+          "output": ".inventory.v1.Stock",
+          "client_streaming": false,
+          "server_streaming": false
+        },
+        {
+          "name": "QueryStocks",
+          "input": ".inventory.v1.QueryStocksRequest",
+          "output": ".inventory.v1.Stock",
+          "client_streaming": false,
+          "server_streaming": false
+        }
+      ]
+    }
+  }
+}

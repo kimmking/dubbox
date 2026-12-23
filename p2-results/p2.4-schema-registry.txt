@@ -1,0 +1,44 @@
+# P2.4 schema registry + CI gate (2026-12-23, macOS x86_64, Java 21)
+
+## scripts/ci.sh --allow-skip
+[ci] JAVA_HOME=/Users/kimmking/.jenv/versions/21 (openjdk version "21.0.13.1" 2026-11-17 LTS)
+==> spec fixture validate.py
+    PASS
+==> java mvn test
+    PASS
+==> schema registry gate (verify/lint/check)
+    PASS
+==> go conformance (sdks/go)
+    SKIP (go 缺失或版本低于 go.mod 要求)
+==> ts conformance (sdks/typescript)
+    PASS
+
+================ CI 汇总 ================
+  PASS  spec fixture validate.py
+  PASS  java mvn test
+  PASS  schema registry gate (verify/lint/check)
+  SKIP  go conformance (sdks/go)  (go 缺失或版本低于 go.mod 要求)
+  PASS  ts conformance (sdks/typescript)
+  PASS=4 FAIL=0 SKIP=1
+  CI PASS
+
+## RegistryCli list spec/registry.json
+{
+  "count": 2,
+  "entries": [
+    {
+      "service": "shop.v1.OrderService",
+      "schema_hash": "939d5ccd52d270552b92cb93c3783a99ec3d29b0956d1fb607b20aa76cfb273d",
+      "version": "1",
+      "source_file": "orders/v1/orders.proto",
+      "methods": 5
+    },
+    {
+      "service": "inventory.v1.InventoryService",
+      "schema_hash": "2c4e7d0eacb7165c6308a5d036dbf32fd2c65bf14c22cb336f58df149294fbc7",
+      "version": "1",
+      "source_file": "inventory/v1/inventory.proto",
+      "methods": 5
+    }
+  ]
+}

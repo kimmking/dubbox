@@ -12,6 +12,8 @@
 | [`conformance/cases.json`](conformance/cases.json) | 一致性用例 0.3：17 个用例（E1 13 用例 + E4 预算超限 + E3 迁移桥 + 0.3 策略限额 2 用例） |
 | [`conformance/golden/`](conformance/golden/) | 黄金帧：68 字节消息的 unary gRPC 帧逐字节比对 |
 | [`conformance/validate.py`](conformance/validate.py) | 夹具自检：`python3 validate.py`，17 用例 + 2 黄金帧全过（需 jsonschema ≥ 4） |
+| [`registry.json`](registry.json) | schema registry：descriptor → `schema-hash` 注册表（`dubbox-schema-registry` CLI 注册/校验；含方法签名），CI 门禁校验 |
+| [`../scripts/ci.sh`](../scripts/ci.sh) | CI 门禁：spec 夹具 → Java 全量测试 → schema registry（verify/lint/check）→ Go/TS conformance，一条命令 |
 | [`../sdks/typescript/`](../sdks/typescript/) | TypeScript SDK + 跨语言 conformance（P2）：`bash run.sh` 拉起 Java `ConformanceServer`，15 用例执行 + 4 个如实声明 N/A，读本目录同一夹具断言 |
 | [`../sdks/go/`](../sdks/go/) | Go SDK + 跨语言 conformance（P2，零第三方依赖）：`go test ./...` 拉起同一 `ConformanceServer`，同一夹具 15 用例执行 + 4 个如实声明 Skip；`DUBBOX_CONFORMANCE_TARGET` 可指向外部服务端做跨主机验证 |
 

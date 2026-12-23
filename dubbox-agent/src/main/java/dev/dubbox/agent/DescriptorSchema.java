@@ -83,6 +83,56 @@ public final class DescriptorSchema {
         throw new IllegalArgumentException("service not found in descriptor set: " + serviceFullName);
     }
 
+    /** 解析 descriptor set 中的全部 service（按文件顺序；schema registry 用）。 */
+    public static List<Service> parseAll(byte[] descriptorSet) {
+        List<Service> out = new ArrayList<>();
+        Rd set = new Rd(descriptorSet);
+        while (set.more()) {
+            long tag = set.varint();
+            int fn = (int) (tag >>> 3), wt = (int) (tag & 7);
+            if (fn == 1 && wt == 2) {
+                byte[] file = set.bytes();
+                for (String full : serviceNamesOf(file)) {
+                    Service s = serviceOf(file, full);
+                    if (s != null) out.add(s);
+                }
+            } else {
+                set.skip(wt);
+            }
+        }
+        return out;
+    }
+
+    private static List<String> serviceNamesOf(byte[] file) {
+        String pkg = "";
+        List<String> shortNames = new ArrayList<>();
+        Rd rd = new Rd(file);
+        while (rd.more()) {
+            long tag = rd.varint();
+            int fn = (int) (tag >>> 3), wt = (int) (tag & 7);
+            if (fn == 2 && wt == 2) {
+                pkg = str(rd.bytes());
+            } else if (fn == 6 && wt == 2) {
+                byte[] sb = rd.bytes();
+                Rd sr = new Rd(sb);
+                while (sr.more()) {
+                    long t = sr.varint();
+                    int f2 = (int) (t >>> 3), w2 = (int) (t & 7);
+                    if (f2 == 1 && w2 == 2) {
+                        shortNames.add(str(sr.bytes()));
+                        break;
+                    }
+                    sr.skip(w2);
+                }
+            } else {
+                rd.skip(wt);
+            }
+        }
+        List<String> out = new ArrayList<>(shortNames.size());
+        for (String n : shortNames) out.add(pkg.isEmpty() ? n : pkg + "." + n);
+        return out;
+    }
+
     private static Service serviceOf(byte[] file, String wanted) {
         String fileName = "", pkg = "";
         List<byte[]> msgBufs = new ArrayList<>(), svcBufs = new ArrayList<>(), enumBufs = new ArrayList<>();

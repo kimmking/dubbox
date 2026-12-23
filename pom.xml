@@ -16,6 +16,7 @@
         <module>dubbox-resolver-xds</module>
         <module>dubbox-telemetry-otel</module>
         <module>dubbox-agent</module>
+        <module>dubbox-schema-registry</module>
     </modules>
 
     <properties>
