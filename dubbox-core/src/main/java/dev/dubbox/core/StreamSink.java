@@ -10,4 +10,14 @@ public interface StreamSink {
     void send(byte[] message) throws IOException;
 
     void end() throws IOException;
+
+    /** 以结构化错误结束响应（trailers 携带 grpc-status / dubbox-error-*）；默认退化为 {@link #end()}。 */
+    default void endWithError(DubboxException error) throws IOException {
+        end();
+    }
+
+    /** 流是否已被取消（RST_STREAM / deadline）；取消后 {@code send} 抛 IOException。 */
+    default boolean isCancelled() {
+        return false;
+    }
 }

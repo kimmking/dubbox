@@ -107,9 +107,14 @@ class FlowControlTest {
 
     @Test
     void connectionWindowCapsTotalAcrossStreamsAndRecovers() throws Exception {
-        try (RawH2Client c = new RawH2Client(port, 1 << 20)) {
+        // 初始流窗口 0：两条流都先排入服务端发送队列（确定性避免“先到的流吃满连接窗口”的时序竞争）
+        try (RawH2Client c = new RawH2Client(port, 0)) {
             c.sendHeaders(1, headers("/dubbox.test.v1.Flow/Big64"), true);
             c.sendHeaders(3, headers("/dubbox.test.v1.Flow/Big64"), true);
+            Thread.sleep(150);
+            assertEquals(0, c.totalDataBytes(), "流窗口为 0 时两条流都不应发送 DATA");
+            // 单帧 SETTINGS 同时放开两条已打开流的流窗口（避免逐个 WINDOW_UPDATE 造成的先到先发时序）
+            c.sendSettingsInitialWindow(1 << 20);
             assertTrue(c.await(() -> c.totalDataBytes() >= 65535, 3000), "应发满连接窗口 65535");
             Thread.sleep(150);
             assertEquals(65535, c.totalDataBytes(), "连接级窗口耗尽后不得继续发送（即使流窗口充足）");

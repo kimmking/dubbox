@@ -2,6 +2,7 @@ package dev.dubbox.transport;
 
 import dev.dubbox.core.CallContext;
 import dev.dubbox.core.DubboxException;
+import dev.dubbox.core.DuplexStreamHandler;
 import dev.dubbox.core.Handler;
 import dev.dubbox.core.Hashes;
 import dev.dubbox.core.Request;
@@ -29,10 +30,16 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * 零第三方依赖的 HTTP/2 服务端（仅 JDK）：手写帧层 + HPACK 解码，
@@ -66,12 +73,21 @@ public final class H2Server implements Server {
     private final javax.net.ssl.SSLContext sslContext; // null = 明文 prior-knowledge
     private final Map<String, Handler> handlers = new ConcurrentHashMap<>();
     private final Map<String, StreamHandler> streamHandlers = new ConcurrentHashMap<>();
+    private final Map<String, DuplexStreamHandler> duplexHandlers = new ConcurrentHashMap<>();
     private final Set<String> writeMethods = ConcurrentHashMap.newKeySet();
     private final Set<String> bridgeMethods = ConcurrentHashMap.newKeySet();
     private final PolicySource policySource;
     private final QpsLimiter qpsLimiter = new QpsLimiter(); // spec §4.5：max_qps_per_principal 令牌桶
     private final CallLedger ledger;
     private final TelemetrySink telemetry;
+    private final AtomicInteger activeStreams = new AtomicInteger();
+    private final AtomicLong cancelledStreams = new AtomicLong();
+    private static final java.util.concurrent.ScheduledExecutorService TIMER =
+            java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
+                Thread t = new Thread(r, "dubbox-h2-timer");
+                t.setDaemon(true);
+                return t;
+            });
     private volatile boolean running;
     private ServerSocket listener;
 
@@ -110,10 +126,26 @@ public final class H2Server implements Server {
         return this;
     }
 
-    /** 注册流式方法（server-stream / bidi）：handler 可写多条消息帧。 */
+    /** 注册流式方法（server-stream / half-duplex bidi）：收齐请求体后回调，handler 可写多条消息帧。 */
     public Server registerStream(String method, StreamHandler handler) {
         streamHandlers.put(method, handler);
         return this;
+    }
+
+    /** 注册全双工 / 客户端流式方法（P3-3）：onStart/onMessage/onHalfClose/onCancel 生命周期。 */
+    public Server registerDuplex(String method, DuplexStreamHandler handler) {
+        duplexHandlers.put(method, handler);
+        return this;
+    }
+
+    /** 当前活跃的流式调用数（handler 线程尚未结束；取消后 100ms 内应回落，可观测）。 */
+    public int activeStreams() {
+        return activeStreams.get();
+    }
+
+    /** 累计被取消（RST_STREAM 或 deadline 到期）的流数。 */
+    public long cancelledStreams() {
+        return cancelledStreams.get();
     }
 
     /**
@@ -203,18 +235,21 @@ public final class H2Server implements Server {
         BufferedOutputStream out = new BufferedOutputStream(s.getOutputStream(), 1 << 16);
         if (!java.util.Arrays.equals(readNBytes(in, PREFACE.length), PREFACE)) return;
         // 每连接的路由表：路径字符串（HPACK 解码产物）直接查，免去 substring("/") 与 CHM 查找
-        Map<String, Route> routes = new HashMap<>(handlers.size() * 2 + streamHandlers.size());
+        Map<String, Route> routes = new HashMap<>(handlers.size() * 2 + streamHandlers.size() + duplexHandlers.size());
         for (Map.Entry<String, Handler> e : handlers.entrySet()) {
-            routes.put("/" + e.getKey(), new Route(e.getValue(), null, writeMethods.contains(e.getKey()),
+            routes.put("/" + e.getKey(), new Route(e.getValue(), null, null, writeMethods.contains(e.getKey()),
                     bridgeMethods.contains(e.getKey())));
         }
         for (Map.Entry<String, StreamHandler> e : streamHandlers.entrySet()) {
-            routes.put("/" + e.getKey(), new Route(null, e.getValue(), false, false));
+            routes.put("/" + e.getKey(), new Route(null, e.getValue(), null, false, false));
+        }
+        for (Map.Entry<String, DuplexStreamHandler> e : duplexHandlers.entrySet()) {
+            routes.put("/" + e.getKey(), new Route(null, null, e.getValue(), false, false));
         }
         new Conn(s, in, out, peerPrincipal, routes).run();
     }
 
-    private record Route(Handler handler, StreamHandler stream, boolean write, boolean bridge) {}
+    private record Route(Handler handler, StreamHandler stream, DuplexStreamHandler duplex, boolean write, boolean bridge) {}
 
     /** 一条流的发送侧状态（DATA 队列 + 流级发送窗口 + 可选 trailers）。 */
     private static final class OutStream {
@@ -264,6 +299,7 @@ public final class H2Server implements Server {
         int peerInitialWindow = INITIAL_WINDOW;
         final Map<Integer, OutStream> outStreams = new HashMap<>(8);
         final ArrayDeque<OutStream> ready = new ArrayDeque<>();
+        final ConcurrentHashMap<Integer, StreamState> streams = new ConcurrentHashMap<>();
         boolean closed;
         Thread writerThread;
 
@@ -304,6 +340,37 @@ public final class H2Server implements Server {
                             sp = 0;
                         }
                         streamPending.put(streamId, sp);
+                        if (!streams.isEmpty()) {
+                            StreamState dst = streams.get(streamId);
+                            if (dst != null && dst.route.duplex() != null) {
+                                if (len > 0) {
+                                    if (len > payload.length) payload = new byte[Math.max(len, payload.length * 2)];
+                                    if (!readFully(in, payload, 0, len)) return;
+                                    feedDuplex(dst, payload, 0, len);
+                                }
+                                if ((flags & 0x01) != 0) {
+                                    dst.requestHalfClosed = true;
+                                    dst.inbound.offer(Event.HALF_CLOSE);
+                                    maybeRemoveStream(dst);
+                                }
+                                connPending += len;
+                                if (connPending >= 65535) { sendWindowUpdate(0, connPending); connPending = 0; }
+                                if (in.available() == 0) flushLocked();
+                                continue;
+                            }
+                        }
+                        if (bodies.get(streamId) == null && pending.get(streamId) == null) {
+                            // 已关闭/未知流上的迟到 DATA（如服务端提前结束响应后的上传）：读掉并丢弃
+                            if (len > 0) {
+                                if (len > payload.length) payload = new byte[Math.max(len, payload.length * 2)];
+                                if (!readFully(in, payload, 0, len)) return;
+                            }
+                            if ((flags & 0x01) != 0) streamPending.remove(streamId);
+                            connPending += len;
+                            if (connPending >= 65535) { sendWindowUpdate(0, connPending); connPending = 0; }
+                            if (in.available() == 0) flushLocked();
+                            continue;
+                        }
                         if ((flags & 0x01) != 0) {
                             streamPending.remove(streamId);
                             BodyAcc acc = bodies.remove(streamId);
@@ -351,8 +418,16 @@ public final class H2Server implements Server {
                                 off++;
                                 end -= pad;
                             }
-                            Map<String, String> headers = hpack.decode(payload, off, end - off);
-                            if ((flags & 0x01) != 0) { // END_STREAM：无 body，立即处理
+                            Map<String, String> headers = applyGrpcTimeout(hpack.decode(payload, off, end - off),
+                                    System.currentTimeMillis());
+                            Route duplexRoute = null;
+                            if (!duplexHandlers.isEmpty()) {
+                                Route r = routes.get(headers.getOrDefault(":path", ""));
+                                if (r != null && r.duplex() != null) duplexRoute = r;
+                            }
+                            if (duplexRoute != null) { // 全双工/客户端流：HEADERS 到达即建流并启动 handler 线程
+                                startDuplexStream(streamId, headers, duplexRoute, (flags & 0x01) != 0);
+                            } else if ((flags & 0x01) != 0) { // END_STREAM：无 body，立即处理
                                 handleRequest(streamId, headers, EMPTY);
                             } else {
                                 pending.put(streamId, headers);
@@ -368,6 +443,17 @@ public final class H2Server implements Server {
                                 sp = 0;
                             }
                             streamPending.put(streamId, sp);
+                            StreamState dst = streams.isEmpty() ? null : streams.get(streamId);
+                            if (dst != null && dst.route.duplex() != null) {
+                                feedDuplex(dst, payload, 0, len);
+                                if ((flags & 0x01) != 0) {
+                                    dst.requestHalfClosed = true;
+                                    dst.inbound.offer(Event.HALF_CLOSE);
+                                    maybeRemoveStream(dst);
+                                }
+                                break;
+                            }
+                            if (bodies.get(streamId) == null && pending.get(streamId) == null) break; // 丢弃迟到 DATA
                             if ((flags & 0x01) != 0) {
                                 streamPending.remove(streamId);
                                 BodyAcc acc = bodies.remove(streamId);
@@ -467,6 +553,8 @@ public final class H2Server implements Server {
         }
 
         void resetStream(int streamId) {
+            StreamState st;
+            boolean first = false;
             synchronized (lock) {
                 OutStream os = outStreams.remove(streamId);
                 if (os != null) {
@@ -476,7 +564,21 @@ public final class H2Server implements Server {
                     ready.remove(os);
                     os.queued = false;
                 }
+                st = streams.get(streamId);
+                if (st != null && !st.cancelled) {
+                    st.cancelled = true;
+                    st.requestHalfClosed = true;
+                    cancelledStreams.incrementAndGet();
+                    first = true;
+                }
                 lock.notifyAll();
+            }
+            if (st != null && first) {
+                if (st.deadlineFuture != null) st.deadlineFuture.cancel(false);
+                Thread ht = st.handlerThread;
+                if (ht != null) ht.interrupt();
+                st.inbound.offer(Event.CANCEL);
+                maybeRemoveStream(st);
             }
         }
 
@@ -526,16 +628,65 @@ public final class H2Server implements Server {
             }
         }
 
-        void sendStreamData(int streamId, byte[] message) throws IOException {
+        void sendStreamTrailers(int streamId, DubboxException e) throws IOException {
             synchronized (lock) {
-                if (!closed) writer.streamData(streamId, message);
+                if (!closed) writer.writeHeaders(streamId, buildTrailers(e), true);
             }
         }
 
-        void sendStreamTrailers(int streamId, DubboxException e) throws IOException {
+        /** 流式消息入队：gRPC 帧前缀 + 消息，受流级/连接级发送窗口与 1 MiB 流级背压水位约束。 */
+        void enqueueStreamMessage(StreamState st, byte[] message) throws IOException {
+            byte[] framed = new byte[5 + message.length];
+            framed[1] = (byte) (message.length >>> 24);
+            framed[2] = (byte) (message.length >>> 16);
+            framed[3] = (byte) (message.length >>> 8);
+            framed[4] = (byte) message.length;
+            System.arraycopy(message, 0, framed, 5, message.length);
             synchronized (lock) {
-                if (!closed) writer.streamTrailers(streamId, e);
+                while (!st.cancelled && !closed && outQueuedLocked(st.id) > STREAM_HIGH_WATER) {
+                    try {
+                        lock.wait(50);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        throw new IOException("interrupted while waiting for stream backpressure");
+                    }
+                }
+                if (closed) throw new IOException("connection closed");
+                if (st.cancelled) throw new IOException("stream cancelled");
+                OutStream os = outStreams.get(st.id);
+                if (os == null) {
+                    os = new OutStream(st.id, peerInitialWindow);
+                    outStreams.put(st.id, os);
+                }
+                os.data.addLast(new Chunk(framed, 0, framed.length));
+                os.queuedBytes += framed.length;
+                enqueueReadyLocked(os);
+                ensureWriterLocked();
             }
+        }
+
+        private long outQueuedLocked(int streamId) {
+            OutStream os = outStreams.get(streamId);
+            return os == null ? 0 : os.queuedBytes;
+        }
+
+        /** 结束响应：挂入 trailers（数据清空后发送）；dropPending=true 用于 deadline/取消时丢弃未发数据立即发 trailers。 */
+        void finishStreamLocked(StreamState st, DubboxException e, boolean dropPending) {
+            if (closed) return;
+            if (st.cancelled && (e == null || !dropPending)) return; // 客户端取消后不再写 trailers
+            OutStream os = outStreams.get(st.id);
+            if (os == null) {
+                os = new OutStream(st.id, peerInitialWindow);
+                outStreams.put(st.id, os);
+            }
+            if (dropPending) {
+                os.data.clear();
+                os.queuedBytes = 0;
+            }
+            os.endOnData = false;
+            os.trailers = e == null ? OK_TRAILERS : buildTrailers(e);
+            enqueueReadyLocked(os);
+            ensureWriterLocked();
         }
 
         private void ensureWriterLocked() {
@@ -678,6 +829,7 @@ public final class H2Server implements Server {
             int grpcCode = 0;
             String policyId = null;
             boolean streamStarted = false;
+            boolean async = false;
             try {
                 // 迁移桥端点（route.bridge）跳过信封校验：存量调用方不带信封头可通（spec §7.3）
                 if (!route.bridge()) {
@@ -705,9 +857,8 @@ public final class H2Server implements Server {
                     // 流式响应：HEADERS（不带 END_STREAM）→ 若干 DATA（gRPC 帧）→ trailers（grpc-status: 0）
                     sendResponseHeaders(streamId);
                     streamStarted = true;
-                    StreamSinkImpl sink = new StreamSinkImpl(this, streamId);
-                    route.stream().handle(ctx, body, sink);
-                    sink.end();
+                    async = true;
+                    startLegacyStream(streamId, route, ctx, body, method, principal, started, policyId);
                 } else {
                     byte[] respBody = route.handler().handle(ctx, body);
                     sendUnary(streamId, respBody);
@@ -723,34 +874,321 @@ public final class H2Server implements Server {
                 grpcCode = de.grpcCode();
                 if (streamStarted) sendStreamTrailers(streamId, de); else sendError(streamId, de);
             } finally {
-                recordServer(ctx, method, principal, status, grpcCode, 1, body,
-                        System.nanoTime() - started, policyId);
+                if (!async) {
+                    recordServer(ctx, method, principal, status, grpcCode, 1, body,
+                            System.nanoTime() - started, policyId);
+                }
+            }
+        }
+
+        // ---- 流式生命周期（P3-3：全双工 / 客户端流 / 取消 / deadline） ----
+
+        private void startDuplexStream(int streamId, Map<String, String> h, Route route, boolean endStream)
+                throws IOException {
+            String path = h.getOrDefault(":path", "");
+            String method = path.startsWith("/") ? path.substring(1) : path;
+            long started = System.nanoTime();
+            CallContext ctx = null;
+            boolean headersSent = false;
+            try {
+                if (!route.bridge()) {
+                    dev.dubbox.core.EnvelopeValidator.validate(h, method, route.write(), expectedSchemaHash, System.currentTimeMillis());
+                }
+                ctx = CallContext.fromWire(h, principal);
+                String policyId = null;
+                if (policySource != null && !route.bridge()) {
+                    PolicySnapshot snap = policySource.current();
+                    MethodPolicy mp = snap.method(method);
+                    if (mp != null && mp.deny()) {
+                        policyId = mp.policyId();
+                        throw DubboxException.policyDenied(mp.policyId(), mp.fixHint());
+                    }
+                    if (mp != null && mp.maxQpsPerPrincipal() > 0
+                            && !qpsLimiter.tryAcquire(method, principal, mp.maxQpsPerPrincipal(), System.nanoTime())) {
+                        throw DubboxException.rateLimited(mp.maxQpsPerPrincipal(),
+                                QpsLimiter.retryAfterMs(mp.maxQpsPerPrincipal()));
+                    }
+                }
+                sendResponseHeaders(streamId); // 立即发响应头，客户端可据此进入全双工读写
+                headersSent = true;
+                StreamState st = new StreamState(streamId, route, ctx, method, principal, 0, started, policyId);
+                st.sink = new StreamSinkImpl(this, st);
+                streams.put(streamId, st);
+                activeStreams.incrementAndGet();
+                scheduleDeadline(st);
+                if (endStream) {
+                    st.requestHalfClosed = true;
+                    st.inbound.offer(Event.HALF_CLOSE);
+                }
+                DuplexStreamHandler handler = route.duplex();
+                st.handlerThread = startThread("dubbox-stream", () -> runDuplexHandler(st, handler));
+                if (st.cancelled) st.handlerThread.interrupt();
+            } catch (DubboxException e) {
+                if (headersSent) sendStreamTrailers(streamId, e); else sendError(streamId, e);
+                recordServer(ctx, method, principal, e.code(), e.grpcCode(), 1, EMPTY,
+                        System.nanoTime() - started, null);
+            } catch (Exception e) {
+                DubboxException de = DubboxException.internal(
+                        e.getMessage() == null ? "stream handler failed" : e.getMessage());
+                if (headersSent) sendStreamTrailers(streamId, de); else sendError(streamId, de);
+                recordServer(ctx, method, principal, de.code(), de.grpcCode(), 1, EMPTY,
+                        System.nanoTime() - started, null);
+            }
+        }
+
+        private void startLegacyStream(int streamId, Route route, CallContext ctx, byte[] body,
+                                       String method, String principal, long started, String policyId) {
+            StreamState st = new StreamState(streamId, route, ctx, method, principal, body.length, started, policyId);
+            st.legacyBody = body;
+            st.requestHalfClosed = true; // 请求体已收齐（legacy 路径），流可随 handler 结束而回收
+            st.sink = new StreamSinkImpl(this, st);
+            streams.put(streamId, st);
+            activeStreams.incrementAndGet();
+            scheduleDeadline(st);
+            StreamHandler handler = route.stream();
+            st.handlerThread = startThread("dubbox-stream", () -> runLegacyHandler(st, handler, body));
+            if (st.cancelled) st.handlerThread.interrupt();
+        }
+
+        private void scheduleDeadline(StreamState st) {
+            long deadline = st.ctx == null ? 0 : st.ctx.deadlineMs();
+            if (deadline <= 0) return;
+            long delay = deadline - System.currentTimeMillis();
+            if (delay <= 0) {
+                timeoutStream(st);
+                return;
+            }
+            st.deadlineFuture = TIMER.schedule(() -> timeoutStream(st), delay, TimeUnit.MILLISECONDS);
+        }
+
+        private void timeoutStream(StreamState st) {
+            synchronized (lock) {
+                if (st.cancelled || st.sink.ended() || st.handlerDone) return;
+                st.cancelled = true;
+                st.requestHalfClosed = true;
+                cancelledStreams.incrementAndGet();
+                lock.notifyAll();
+            }
+            DubboxException de = DubboxException.deadlineExpired(st.ctx != null ? st.ctx.deadlineMs() : 0);
+            st.status = de.code();
+            st.grpcCode = de.grpcCode();
+            st.sink.endWithError(de, true); // 丢弃未发数据，立即写错误 trailers
+            Thread ht = st.handlerThread;
+            if (ht != null) ht.interrupt();
+            st.inbound.offer(Event.CANCEL);
+            maybeRemoveStream(st);
+        }
+
+        private void runDuplexHandler(StreamState st, DuplexStreamHandler handler) {
+            try {
+                handler.onStart(st.ctx, st.sink);
+                while (!st.cancelled && !st.sink.ended()) {
+                    Event ev;
+                    try {
+                        ev = st.inbound.poll(50, TimeUnit.MILLISECONDS);
+                    } catch (InterruptedException ie) {
+                        if (st.cancelled) break;
+                        Thread.currentThread().interrupt();
+                        break;
+                    }
+                    if (ev == null) continue;
+                    if (ev == Event.CANCEL) break;
+                    if (ev == Event.HALF_CLOSE) {
+                        handler.onHalfClose(st.sink);
+                        if (!st.sink.ended() && !st.cancelled) st.sink.end();
+                        break;
+                    }
+                    handler.onMessage(ev.message, st.sink);
+                }
+            } catch (Throwable t) {
+                if (!st.cancelled && !st.sink.ended()) {
+                    DubboxException de = t instanceof DubboxException d ? d
+                            : DubboxException.internal(t.getMessage() == null ? "stream handler failed" : t.getMessage());
+                    st.status = de.code();
+                    st.grpcCode = de.grpcCode();
+                    try {
+                        st.sink.endWithError(de);
+                    } catch (IOException ignored) {
+                    }
+                }
+            } finally {
+                if (st.cancelled) {
+                    try {
+                        handler.onCancel();
+                    } catch (Throwable ignored) {
+                    }
+                }
+                finishStreamState(st);
+            }
+        }
+
+        private void runLegacyHandler(StreamState st, StreamHandler handler, byte[] body) {
+            try {
+                handler.handle(st.ctx, body, st.sink);
+                if (!st.sink.ended() && !st.cancelled) st.sink.end();
+            } catch (Throwable t) {
+                if (!st.cancelled && !st.sink.ended()) {
+                    DubboxException de = t instanceof DubboxException d ? d
+                            : DubboxException.internal(t.getMessage() == null ? "stream handler failed" : t.getMessage());
+                    st.status = de.code();
+                    st.grpcCode = de.grpcCode();
+                    try {
+                        st.sink.endWithError(de);
+                    } catch (IOException ignored) {
+                    }
+                }
+            } finally {
+                finishStreamState(st);
+            }
+        }
+
+        private void finishStreamState(StreamState st) {
+            st.handlerDone = true;
+            if (st.deadlineFuture != null) st.deadlineFuture.cancel(false);
+            if (st.route.duplex() != null && !st.requestHalfClosed && !st.cancelled) {
+                // 服务端提前结束响应：按 gRPC 惯例发 RST_STREAM(NO_ERROR) 停止客户端继续上传
+                try {
+                    synchronized (lock) {
+                        if (!closed) writer.frame(0x03, 0x00, st.id, rstNoError(), 0, 4);
+                    }
+                } catch (IOException ignored) {
+                }
+                st.requestHalfClosed = true;
+            }
+            maybeRemoveStream(st);
+            activeStreams.decrementAndGet();
+            recordServer(st.ctx, st.method, st.principal, st.status, st.grpcCode, 1,
+                    st.legacyBody, System.nanoTime() - st.startedNanos, st.policyId);
+        }
+
+        private void maybeRemoveStream(StreamState st) {
+            if (st.handlerDone && st.requestHalfClosed) streams.remove(st.id, st);
+        }
+
+        /** 全双工入站 gRPC 帧解析：跨 DATA 帧拼帧，完整消息入队交给 handler 线程（不阻塞读线程）。 */
+        private void feedDuplex(StreamState st, byte[] src, int off, int n) {
+            if (st.cancelled || n <= 0) return;
+            int need = st.parseLen + n;
+            if (need > st.parseBuf.length) {
+                st.parseBuf = Arrays.copyOf(st.parseBuf, Math.max(need, st.parseBuf.length * 2));
+            }
+            System.arraycopy(src, off, st.parseBuf, st.parseLen, n);
+            st.parseLen = need;
+            int p = 0;
+            while (st.parseLen - p >= 5) {
+                int mlen = ((st.parseBuf[p + 1] & 0xFF) << 24) | ((st.parseBuf[p + 2] & 0xFF) << 16)
+                        | ((st.parseBuf[p + 3] & 0xFF) << 8) | (st.parseBuf[p + 4] & 0xFF);
+                if (mlen < 0 || mlen > (4 << 20)) {
+                    st.parseLen = 0; // 非法帧长度：丢弃缓冲
+                    return;
+                }
+                if (st.parseLen - p < 5 + mlen) break;
+                byte[] msg = Arrays.copyOfRange(st.parseBuf, p + 5, p + 5 + mlen);
+                p += 5 + mlen;
+                st.inbound.offer(Event.message(msg));
+            }
+            if (p > 0) {
+                System.arraycopy(st.parseBuf, p, st.parseBuf, 0, st.parseLen - p);
+                st.parseLen -= p;
             }
         }
     }
 
-    /** 流式响应写端：send → DATA（gRPC 帧），end → trailers（幂等，handler 提前调用后不再重复写）。 */
+    /** 流式响应写端：send → DATA（gRPC 帧，受发送窗口约束），end → trailers（幂等）。 */
     private final class StreamSinkImpl implements StreamSink {
         private final Conn conn;
-        private final int streamId;
-        private boolean ended;
+        private final StreamState state;
+        private volatile boolean ended;
 
-        StreamSinkImpl(Conn conn, int streamId) {
+        StreamSinkImpl(Conn conn, StreamState state) {
             this.conn = conn;
-            this.streamId = streamId;
+            this.state = state;
         }
 
         @Override
         public void send(byte[] message) throws IOException {
             if (ended) throw new IOException("stream already ended");
-            conn.sendStreamData(streamId, message);
+            if (state.cancelled) throw new IOException("stream cancelled");
+            conn.enqueueStreamMessage(state, message);
         }
 
         @Override
         public void end() throws IOException {
-            if (ended) return;
-            ended = true;
-            conn.sendStreamTrailers(streamId, null);
+            endWithError(null, false);
+        }
+
+        @Override
+        public void endWithError(DubboxException error) throws IOException {
+            endWithError(error, false);
+        }
+
+        void endWithError(DubboxException error, boolean dropPending) {
+            synchronized (conn.lock) {
+                if (ended) return;
+                ended = true;
+                conn.finishStreamLocked(state, error, dropPending);
+            }
+        }
+
+        boolean ended() {
+            return ended;
+        }
+
+        @Override
+        public boolean isCancelled() {
+            return state.cancelled;
+        }
+    }
+
+    /** 流式调用状态：handler 线程 + 入站事件队列 + 出站 sink + deadline 定时器。 */
+    private static final class StreamState {
+        final int id;
+        final Route route;
+        final CallContext ctx;
+        final String method;
+        final String principal;
+        final int requestBytes;
+        final long startedNanos;
+        final String policyId;
+        final LinkedBlockingQueue<Event> inbound = new LinkedBlockingQueue<>();
+        byte[] parseBuf = new byte[256];
+        int parseLen;
+        byte[] legacyBody;
+        volatile StreamSinkImpl sink;
+        volatile boolean cancelled;
+        volatile boolean requestHalfClosed;
+        volatile boolean handlerDone;
+        volatile Thread handlerThread;
+        volatile ScheduledFuture<?> deadlineFuture;
+        volatile String status = "OK";
+        volatile int grpcCode;
+
+        StreamState(int id, Route route, CallContext ctx, String method, String principal,
+                    int requestBytes, long startedNanos, String policyId) {
+            this.id = id;
+            this.route = route;
+            this.ctx = ctx;
+            this.method = method;
+            this.principal = principal;
+            this.requestBytes = requestBytes;
+            this.startedNanos = startedNanos;
+            this.policyId = policyId;
+        }
+    }
+
+    private static final class Event {
+        static final Event CANCEL = new Event(0, null);
+        static final Event HALF_CLOSE = new Event(1, null);
+        final int kind;
+        final byte[] message;
+
+        Event(int kind, byte[] message) {
+            this.kind = kind;
+            this.message = message;
+        }
+
+        static Event message(byte[] m) {
+            return new Event(2, m);
         }
     }
 
@@ -991,6 +1429,92 @@ public final class H2Server implements Server {
         } catch (NumberFormatException e) {
             return 0;
         }
+    }
+
+    private static final byte[] OK_TRAILERS = buildTrailers(null);
+    private static final byte[] RST_NO_ERROR = new byte[]{0, 0, 0, 0};
+
+    private static byte[] rstNoError() {
+        return RST_NO_ERROR;
+    }
+
+    /** 流 trailers 头块（HEADERS END_STREAM）：e=null → grpc-status: 0；否则带 grpc-status/grpc-message/dubbox-error-*。 */
+    private static byte[] buildTrailers(DubboxException e) {
+        ByteArrayOutputStream bo = new ByteArrayOutputStream();
+        if (e == null) {
+            writeLiteral(bo, "grpc-status", "0");
+        } else {
+            appendErrorFields(bo, e);
+        }
+        return bo.toByteArray();
+    }
+
+    /**
+     * 统一 deadline（P3-3）：gRPC 标准头 {@code grpc-timeout}（如 {@code 100m}）换算为绝对截止时间；
+     * 与 {@code dubbox-deadline} 同时存在时取更严格（更早）者；缺失 dubbox-deadline 时由它补齐。
+     */
+    static Map<String, String> applyGrpcTimeout(Map<String, String> h, long nowMs) {
+        String gt = h.get("grpc-timeout");
+        if (gt == null) return h;
+        long ms = parseGrpcTimeoutMs(gt);
+        if (ms <= 0) return h;
+        long deadline = nowMs + ms;
+        String dl = h.get("dubbox-deadline");
+        if (dl != null) {
+            long existing;
+            try {
+                existing = Long.parseLong(dl);
+            } catch (NumberFormatException e) {
+                return h; // 非法 dubbox-deadline 交由 EnvelopeValidator 报 DUBBOX_DEADLINE_INVALID
+            }
+            if (existing <= deadline) return h;
+        }
+        Map<String, String> copy = new HashMap<>(h);
+        copy.put("dubbox-deadline", Long.toString(deadline));
+        return copy;
+    }
+
+    /** gRPC timeout 语法：1–8 位十进制数字 + 单位 H/M/S/m/u/n；非法返回 0（忽略）。 */
+    static long parseGrpcTimeoutMs(String s) {
+        if (s == null || s.length() < 2) return 0;
+        char unit = s.charAt(s.length() - 1);
+        int digits = s.length() - 1;
+        if (digits > 8) return 0;
+        long v = 0;
+        for (int i = 0; i < digits; i++) {
+            char c = s.charAt(i);
+            if (c < '0' || c > '9') return 0;
+            v = v * 10 + (c - '0');
+        }
+        long unitNanos = switch (unit) {
+            case 'H' -> 3_600_000_000_000L;
+            case 'M' -> 60_000_000_000L;
+            case 'S' -> 1_000_000_000L;
+            case 'm' -> 1_000_000L;
+            case 'u' -> 1_000L;
+            case 'n' -> 1L;
+            default -> 0L;
+        };
+        if (unitNanos == 0) return 0;
+        if (v > Long.MAX_VALUE / unitNanos) return Long.MAX_VALUE / 1_000_000L;
+        long nanos = v * unitNanos;
+        if (nanos == 0) return 1; // 0n 等：按 1ms 最小超时处理
+        return Math.max(1, (nanos + 999_999L) / 1_000_000L);
+    }
+
+    private static Thread startThread(String name, Runnable task) {
+        if (isVirtualThreadSupported()) {
+            try {
+                Method m = Thread.class.getMethod("startVirtualThread", Runnable.class);
+                return (Thread) m.invoke(null, task);
+            } catch (Exception ignored) {
+                // Java 17：回退平台线程
+            }
+        }
+        Thread t = new Thread(task, name);
+        t.setDaemon(true);
+        t.start();
+        return t;
     }
 
     private static byte[] buildErrorHeaders(DubboxException e) {
