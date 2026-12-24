@@ -120,6 +120,50 @@ class StreamingIntegrationTest {
             if (!any) sink.send(b);
             sink.end();
         });
+        // P3-3 全双工 / 客户端流 / deadline（conformance cases: client_stream_ok / full_duplex_ok / deadline_stream_ok）
+        server.registerDuplex("dubbox.conformance.v1.Echo/Collect", new dev.dubbox.core.DuplexStreamHandler() {
+            private final ThreadLocal<int[]> acc = ThreadLocal.withInitial(() -> new int[2]);
+
+            @Override
+            public void onStart(dev.dubbox.core.CallContext ctx, dev.dubbox.core.StreamSink sink) {
+                int[] a = acc.get();
+                a[0] = 0;
+                a[1] = 0;
+            }
+
+            @Override
+            public void onMessage(byte[] message, dev.dubbox.core.StreamSink sink) {
+                int[] a = acc.get();
+                a[0]++;
+                a[1] += message.length;
+            }
+
+            @Override
+            public void onHalfClose(dev.dubbox.core.StreamSink sink) throws java.io.IOException {
+                int[] a = acc.get();
+                sink.send(("count=" + a[0] + ";bytes=" + a[1]).getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+                sink.end();
+                acc.remove();
+            }
+        });
+        server.registerDuplex("dubbox.conformance.v1.Echo/ChatDuplex", new dev.dubbox.core.DuplexStreamHandler() {
+            @Override
+            public void onMessage(byte[] message, dev.dubbox.core.StreamSink sink) throws java.io.IOException {
+                sink.send(message);
+            }
+        });
+        server.registerDuplex("dubbox.conformance.v1.Echo/Slow", new dev.dubbox.core.DuplexStreamHandler() {
+            @Override
+            public void onStart(dev.dubbox.core.CallContext ctx, dev.dubbox.core.StreamSink sink) throws Exception {
+                try {
+                    Thread.sleep(2000);
+                } catch (InterruptedException e) {
+                    return; // deadline 取消
+                }
+                sink.send(new byte[]{1});
+                sink.end();
+            }
+        });
         Map<String, Integer> budgetCalls = new ConcurrentHashMap<>();
         server.register("dubbox.conformance.v1.Echo/BudgetCalls", (c, b) -> {
             int n = budgetCalls.merge(String.valueOf(c.budgetToken()), 1, Integer::sum);
@@ -268,6 +312,58 @@ class StreamingIntegrationTest {
             assertNull(r.headers().firstValue("grpc-status").orElse(null), size + " 字节响应不应出错");
             assertArrayEquals(big, r.body(), size + " 字节响应应完整回显");
         }
+    }
+
+    /** P3-3 客户端流：多条请求消息 + 半关闭 → 服务端单条聚合响应（trailers grpc-status: 0）。 */
+    @Test
+    void duplexClientStreamAggregatesFrames() throws Exception {
+        byte[] a = msg();
+        byte[] b = new byte[]{1, 2, 3};
+        HttpResponse<byte[]> r = post(port, "dubbox.conformance.v1.Echo/Collect", envelope(),
+                concat(grpcFrame(a), grpcFrame(b)));
+        assertEquals(200, r.statusCode());
+        List<byte[]> frames = parseFrames(r.body());
+        assertEquals(1, frames.size(), "client-stream 应只回一条聚合消息");
+        assertEquals("count=2;bytes=" + (a.length + b.length),
+                new String(frames.get(0), java.nio.charset.StandardCharsets.US_ASCII));
+    }
+
+    /** P3-3 全双工：ChatDuplex 逐条回显（3 条请求消息 → 3 条响应消息）。 */
+    @Test
+    void duplexChatDuplexEchoesEachFrame() throws Exception {
+        byte[] a = msg();
+        byte[] b = new byte[]{1, 2, 3};
+        byte[] c = new byte[]{9, 8, 7};
+        HttpResponse<byte[]> r = post(port, "dubbox.conformance.v1.Echo/ChatDuplex", envelope(),
+                concat(grpcFrame(a), grpcFrame(b), grpcFrame(c)));
+        assertEquals(200, r.statusCode());
+        List<byte[]> frames = parseFrames(r.body());
+        assertEquals(3, frames.size());
+        assertArrayEquals(a, frames.get(0));
+        assertArrayEquals(b, frames.get(1));
+        assertArrayEquals(c, frames.get(2));
+    }
+
+    /**
+     * P3-3 deadline：grpc-timeout 200m 到期 → DEADLINE_EXCEEDED trailers（JDK 17 HttpResponse 不暴露
+     * HTTP/2 trailers，此处断言：响应在 ~200ms 内结束、无 Slow 消息体、服务端流资源释放；
+     * trailers 逐字段断言见 DuplexStreamTest 与 Go/TS conformance）。
+     */
+    @Test
+    void grpcTimeoutDeadlineExceededOverTls() throws Exception {
+        Map<String, String> h = envelope();
+        h.put("grpc-timeout", "200m");
+        long t0 = System.nanoTime();
+        HttpResponse<byte[]> r = post(port, "dubbox.conformance.v1.Echo/Slow", h, grpcFrame(msg()));
+        long elapsedMs = (System.nanoTime() - t0) / 1_000_000L;
+        assertEquals(200, r.statusCode());
+        assertEquals(0, r.body().length, "deadline 到期不应再写出 Slow 的消息体");
+        assertTrue(elapsedMs >= 100 && elapsedMs < 1500, "deadline 应约 200ms 生效（实际 " + elapsedMs + "ms）");
+        long deadline = System.currentTimeMillis() + 1000;
+        while (server.activeStreams() > 0 && System.currentTimeMillis() < deadline) {
+            Thread.sleep(5);
+        }
+        assertEquals(0, server.activeStreams(), "deadline 到期后流资源应释放");
     }
 
     private static byte[] concat(byte[]... parts) {

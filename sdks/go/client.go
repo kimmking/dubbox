@@ -5,13 +5,16 @@ package dubbox
 
 import (
 	"bytes"
+	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/binary"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -223,8 +226,162 @@ func (c *Client) Stream(method string, headers map[string]string, frames [][]byt
 	return &StreamResult{WireStatus: resp.StatusCode, Headers: h, Messages: msgs, GrpcCode: code}, nil
 }
 
-// Call 信封调用：自动补 dubbox-version/deadline/schema-hash（+幂等键）；
-// 非 0 grpc-status 返回 *DubboxError（errors.As / 类型断言取用）。
+// ClientStream：全双工 / 客户端流式调用句柄（P3-3）。请求体经 io.Pipe 增量写出
+// （HTTP/2 上可边写请求边读响应），Cancel 取消请求上下文触发 RST_STREAM(CANCEL)。
+// 单写者/单读者：Send/CloseSend 可在同一 goroutine，Recv 在另一 goroutine 并发调用是安全的。
+type ClientStream struct {
+	cancel   context.CancelFunc
+	pw       *io.PipeWriter
+	respCh   chan streamResp
+	respOnce sync.Once
+	resp     *http.Response
+	respErr  error
+	headers  map[string]string
+	grpcCode int
+	mu       sync.Mutex
+	closed   bool
+}
+
+type streamResp struct {
+	resp *http.Response
+	err  error
+}
+
+// NewStream 建立全双工 / 客户端流（默认 background context；用 NewStreamContext 传 ctx 控制取消）。
+func (c *Client) NewStream(method string, headers map[string]string) (*ClientStream, error) {
+	return c.NewStreamContext(context.Background(), method, headers)
+}
+
+// NewStreamContext 同 NewStream，附带调用方 context（取消时 HTTP/2 发送 RST_STREAM(CANCEL)）。
+func (c *Client) NewStreamContext(ctx context.Context, method string, headers map[string]string) (*ClientStream, error) {
+	p := "/" + strings.TrimPrefix(method, "/")
+	pr, pw := io.Pipe()
+	sctx, cancel := context.WithCancel(ctx)
+	req, err := http.NewRequestWithContext(sctx, http.MethodPost, c.addr+p, pr)
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	req.Header.Set("content-type", "application/dubbox+proto")
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	s := &ClientStream{cancel: cancel, pw: pw, respCh: make(chan streamResp, 1), headers: map[string]string{}}
+	go func() {
+		resp, err := c.hc.Do(req)
+		s.respCh <- streamResp{resp: resp, err: err}
+	}()
+	return s, nil
+}
+
+// Send 发送一条消息：加 5 字节 gRPC 帧前缀（1B 压缩标志 0 + 4B 大端长度）写入请求流。
+func (s *ClientStream) Send(msg []byte) error {
+	frame := make([]byte, 5+len(msg))
+	binary.BigEndian.PutUint32(frame[1:5], uint32(len(msg)))
+	copy(frame[5:], msg)
+	_, err := s.pw.Write(frame)
+	return err
+}
+
+// CloseSend 半关闭请求流（END_STREAM）；之后仍可 Recv 读取服务端响应消息与 trailers。
+func (s *ClientStream) CloseSend() error {
+	return s.pw.Close()
+}
+
+// Cancel 取消流：取消请求上下文（HTTP/2 RST_STREAM(CANCEL)）并关闭请求写端；幂等。
+func (s *ClientStream) Cancel() {
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return
+	}
+	s.closed = true
+	s.mu.Unlock()
+	s.cancel()
+	_ = s.pw.CloseWithError(context.Canceled)
+}
+
+// Close 释放流资源（取消 + 关闭响应体）；幂等。
+func (s *ClientStream) Close() error {
+	s.Cancel()
+	resp, _ := s.awaitResponse()
+	if resp != nil && resp.Body != nil {
+		return resp.Body.Close()
+	}
+	return nil
+}
+
+// ResponseHeaders 等待服务端响应头（流建立）并返回合并后的头（含 trailers-only 错误头）。
+func (s *ClientStream) ResponseHeaders() (map[string]string, error) {
+	resp, err := s.awaitResponse()
+	if err != nil {
+		return nil, err
+	}
+	_ = resp
+	return s.headers, nil
+}
+
+// GrpcCode 流结束后的 gRPC 状态码（trailers 或 trailers-only 头；未结束前为 0）。
+func (s *ClientStream) GrpcCode() int { return s.grpcCode }
+
+func (s *ClientStream) awaitResponse() (*http.Response, error) {
+	s.respOnce.Do(func() {
+		r := <-s.respCh
+		s.resp, s.respErr = r.resp, r.err
+		if r.resp != nil {
+			s.headers = flatten(r.resp.Header)
+			s.headers[":status"] = fmt.Sprint(r.resp.StatusCode) // 与 TS SDK 头集口径一致（含 :status 伪头）
+		}
+	})
+	return s.resp, s.respErr
+}
+
+// Recv 读取下一条消息（已剥离 gRPC 帧前缀）。流正常结束返回 io.EOF；
+// 非 0 grpc-status 返回 *DubboxError（trailers 字段已合并进 headers）。
+func (s *ClientStream) Recv() ([]byte, error) {
+	resp, err := s.awaitResponse()
+	if err != nil {
+		return nil, err
+	}
+	var hdr [5]byte
+	if _, err := io.ReadFull(resp.Body, hdr[:]); err != nil {
+		if err == io.EOF {
+			return nil, s.finishStream(resp)
+		}
+		return nil, err
+	}
+	n := int(hdr[1])<<24 | int(hdr[2])<<16 | int(hdr[3])<<8 | int(hdr[4])
+	if n < 0 {
+		return nil, fmt.Errorf("dubbox: invalid frame length %d", n)
+	}
+	msg := make([]byte, n)
+	if n > 0 {
+		if _, err := io.ReadFull(resp.Body, msg); err != nil {
+			return nil, err
+		}
+	}
+	return msg, nil
+}
+
+// finishStream 在响应体 EOF 时合并 trailers 并返回终止语义（io.EOF 或 *DubboxError）。
+func (s *ClientStream) finishStream(resp *http.Response) error {
+	_ = resp.Body.Close()
+	for k, v := range flatten(resp.Trailer) {
+		if _, ok := s.headers[k]; !ok {
+			s.headers[k] = v
+		}
+	}
+	s.grpcCode = 0
+	if raw, ok := s.headers["grpc-status"]; ok {
+		s.grpcCode = atoiOrZero(raw)
+	}
+	if s.grpcCode != 0 {
+		return ErrorFrom(&UnaryResult{WireStatus: resp.StatusCode, Headers: s.headers, GrpcCode: s.grpcCode})
+	}
+	return io.EOF
+}
+
+// Call 信封调用：自动补 dubbox-version/deadline/schema-hash（+幂等键）；非 0 grpc-status 返回 *DubboxError（errors.As / 类型断言取用）。
 func (c *Client) Call(method string, body []byte, o CallOptions) ([]byte, error) {
 	headers := map[string]string{
 		"dubbox-version":     "1",

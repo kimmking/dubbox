@@ -4,7 +4,7 @@
  * 仅用 Node 内建模块（node:http2）；错误模型两层：DUBBOX_* 语义 reason + gRPC 基础码。
  */
 import http2 from 'node:http2'
-import type { ClientHttp2Session, IncomingHttpHeaders } from 'node:http2'
+import type { ClientHttp2Session, ClientHttp2Stream, IncomingHttpHeaders } from 'node:http2'
 
 /** gRPC 状态码 → 语义名（spec §4.1）。 */
 export const GRPC_NAME: Record<number, string> = {
@@ -108,6 +108,122 @@ export function errorFrom(r: UnaryResult): DubboxError {
   })
 }
 
+/**
+ * 全双工 / 客户端流式调用句柄（P3-3）：send 逐条写出请求消息（加 5 字节 gRPC 帧前缀），
+ * end 半关闭请求流（END_STREAM），cancel 发 RST_STREAM(CANCEL)，recv 逐条读取响应消息。
+ * 单读者语义：recv 可按序 await；流正常结束返回 null，非 0 grpc-status 抛 DubboxError。
+ */
+export class ClientStream {
+  private req: ClientHttp2Stream
+  private headers: Record<string, string> = {}
+  private headerReady = false
+  private headerWaiters: Array<(h: Record<string, string>) => void> = []
+  private buf: Buffer = Buffer.alloc(0)
+  private queue: Buffer[] = []
+  private msgWaiters: Array<{ resolve: (m: Buffer | null) => void; reject: (e: Error) => void }> = []
+  private done = false
+  private cancelled = false
+  private error: DubboxError | null = null
+  private grpcCode = 0
+
+  constructor(req: ClientHttp2Stream) {
+    this.req = req
+    req.on('response', (h) => {
+      this.headers = flatten(h)
+      this.headerReady = true
+      for (const w of this.headerWaiters.splice(0)) w(this.headers)
+    })
+    req.on('trailers', (h) => { this.headers = { ...this.headers, ...flatten(h) } })
+    req.on('data', (c: Buffer) => this.onData(c))
+    req.on('end', () => this.finish())
+    req.on('error', (e: Error) => this.fail(e))
+    req.on('close', () => this.finish())
+  }
+
+  private onData(chunk: Buffer) {
+    this.buf = this.buf.length ? Buffer.concat([this.buf, chunk]) : chunk
+    while (this.buf.length >= 5) {
+      const n = this.buf.readUInt32BE(1)
+      if (n < 0 || this.buf.length < 5 + n) break
+      const msg = Buffer.from(this.buf.subarray(5, 5 + n))
+      this.buf = this.buf.subarray(5 + n)
+      const w = this.msgWaiters.shift()
+      if (w) w.resolve(msg)
+      else this.queue.push(msg)
+    }
+  }
+
+  private finish() {
+    if (this.done) return
+    this.done = true
+    const raw = this.headers['grpc-status']
+    this.grpcCode = raw !== undefined ? Number(raw) : 0
+    if (this.grpcCode !== 0) {
+      this.error = errorFrom({
+        wireStatus: Number(this.headers[':status'] ?? 0),
+        headers: this.headers,
+        body: Buffer.alloc(0),
+        grpcCode: this.grpcCode,
+      })
+    }
+    while (this.msgWaiters.length) {
+      const w = this.msgWaiters.shift()!
+      if (this.error) w.reject(this.error)
+      else w.resolve(null)
+    }
+  }
+
+  private fail(e: Error) {
+    if (this.done) return
+    this.done = true
+    while (this.msgWaiters.length) this.msgWaiters.shift()!.reject(e)
+  }
+
+  /** 等待服务端响应头（流建立；含 trailers-only 错误头）。 */
+  response(): Promise<Record<string, string>> {
+    if (this.headerReady) return Promise.resolve(this.headers)
+    return new Promise((resolve) => this.headerWaiters.push(resolve))
+  }
+
+  /** 发送一条消息（5 字节 gRPC 帧前缀：1B 压缩标志 0 + 4B 大端长度）。 */
+  send(msg: Uint8Array): void {
+    if (this.done || this.cancelled) throw new Error('dubbox: stream closed')
+    const body = Buffer.from(msg)
+    const hdr = Buffer.alloc(5)
+    hdr.writeUInt32BE(body.length, 1)
+    this.req.write(Buffer.concat([hdr, body]))
+  }
+
+  /** 半关闭请求流（END_STREAM）；之后仍可 recv 读取响应。 */
+  end(): void {
+    if (!this.done && !this.cancelled) this.req.end()
+  }
+
+  /** 取消流：发 RST_STREAM(CANCEL)，服务端触发 onCancel 释放资源。幂等。 */
+  cancel(): void {
+    if (this.cancelled || this.done) return
+    this.cancelled = true
+    this.req.close(http2.constants.NGHTTP2_CANCEL)
+  }
+
+  /** 读取下一条响应消息；流正常结束返回 null；非 0 grpc-status 抛 DubboxError。 */
+  recv(): Promise<Buffer | null> {
+    if (this.queue.length) return Promise.resolve(this.queue.shift()!)
+    if (this.done) return this.error ? Promise.reject(this.error) : Promise.resolve(null)
+    return new Promise((resolve, reject) => this.msgWaiters.push({ resolve, reject }))
+  }
+
+  /** 流结束后的 gRPC 状态码（未结束前为 0）。 */
+  get statusCode(): number {
+    return this.grpcCode
+  }
+
+  /** 响应/尾部头（小写键合并）。 */
+  get responseHeaders(): Record<string, string> {
+    return this.headers
+  }
+}
+
 /** Dubbox 客户端：单 HTTP/2 会话多路复用；mTLS 证书通过 options 提供。 */
 export class DubboxClient {
   private session: ClientHttp2Session
@@ -183,6 +299,17 @@ export class DubboxClient {
       }
       req.end(Buffer.concat(parts))
     })
+  }
+
+  /** 建立全双工 / 客户端流（P3-3）：返回句柄，可边 send 边 recv，cancel 发 RST_STREAM(CANCEL)。 */
+  newStream(method: string, headers: Record<string, string>): ClientStream {
+    const req = this.session.request({
+      ':method': 'POST',
+      ':path': method.startsWith('/') ? method : '/' + method,
+      'content-type': 'application/dubbox+proto',
+      ...headers,
+    })
+    return new ClientStream(req)
   }
 
   /** 信封调用：自动补 dubbox-version/deadline/schema-hash（+写方法幂等键）；非 0 grpc-status 抛 DubboxError。 */

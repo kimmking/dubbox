@@ -16,6 +16,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -495,4 +496,220 @@ func TestLegacyNoEnvelope(t *testing.T) {
 	if native.GrpcCode == 0 || native.Headers["dubbox-error-code"] == "" {
 		t.Fatalf("native endpoint must reject no-envelope call: grpc=%d", native.GrpcCode)
 	}
+}
+
+// —— P3-3 全双工 / 客户端流 / 取消 / deadline（cases.json 4 个新用例）——
+
+type streamStat struct {
+	active    int64
+	cancelled int64
+}
+
+// streamStats 查询服务端流资源计数（Echo/StreamStats）：取消/deadline 后可观测 active 回落。
+func streamStats(t *testing.T) streamStat {
+	t.Helper()
+	r, err := testClient.Unary("/dubbox.conformance.v1.Echo/StreamStats", map[string]string{
+		"dubbox-version":     "1",
+		"dubbox-deadline":    fmt.Sprintf("%d", time.Now().Add(5*time.Second).UnixMilli()),
+		"dubbox-schema-hash": conformanceHash,
+	}, nil)
+	if err != nil {
+		t.Fatalf("stats: %v", err)
+	}
+	var st streamStat
+	if _, err := fmt.Sscanf(string(r.Body), "active=%d;cancelled=%d", &st.active, &st.cancelled); err != nil {
+		t.Fatalf("stats parse %q: %v", r.Body, err)
+	}
+	return st
+}
+
+func waitActiveZero(t *testing.T, timeout time.Duration) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for {
+		if st := streamStats(t); st.active == 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("active streams not released within %v", timeout)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func TestClientStreamOK(t *testing.T) {
+	_ = startServer(t)
+	i, _ := testFix.caseByID("client_stream_ok")
+	c := testFix.Cases[i]
+	s, err := testClient.NewStream(c.Request.Path, c.Request.Headers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	msgs := [][]byte{msg, []byte{1, 2, 3}, []byte{4, 5}}
+	total := 0
+	for _, m := range msgs {
+		if err := s.Send(m); err != nil {
+			t.Fatal(err)
+		}
+		total += len(m)
+	}
+	if err := s.CloseSend(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Recv()
+	if err != nil {
+		t.Fatalf("recv: %v", err)
+	}
+	want := fmt.Sprintf("count=3;bytes=%d", total)
+	if string(got) != want {
+		t.Fatalf("aggregate = %q want %q", got, want)
+	}
+	minMsgs := num(c.Expect, "min_messages")
+	if minMsgs < 1 {
+		minMsgs = 1
+	}
+	if minMsgs > 1 {
+		t.Fatalf("unexpected min_messages=%d", minMsgs)
+	}
+	if _, err := s.Recv(); err != io.EOF {
+		t.Fatalf("want EOF, got %v", err)
+	}
+	if s.GrpcCode() != 0 {
+		t.Fatalf("grpc=%d want 0", s.GrpcCode())
+	}
+	hs, err := s.ResponseHeaders()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hs["grpc-status"] != "0" {
+		t.Fatalf("grpc-status header = %q", hs["grpc-status"])
+	}
+	waitActiveZero(t, time.Second)
+}
+
+func TestFullDuplexOK(t *testing.T) {
+	_ = startServer(t)
+	i, _ := testFix.caseByID("full_duplex_ok")
+	c := testFix.Cases[i]
+	s, err := testClient.NewStream(c.Request.Path, c.Request.Headers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	hs, err := s.ResponseHeaders()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hs[":status"] != "200" {
+		t.Fatalf(":status = %q", hs[":status"])
+	}
+	a := msg
+	b := []byte{1, 2, 3}
+	if err := s.Send(a); err != nil {
+		t.Fatal(err)
+	}
+	// 关键：客户端尚未 CloseSend，服务端就应回显第一条（全双工增量交错）
+	got1, err := s.Recv()
+	if err != nil {
+		t.Fatalf("recv before half-close: %v", err)
+	}
+	if !bytes.Equal(got1, a) {
+		t.Fatalf("echo 1 mismatch: len=%d", len(got1))
+	}
+	if err := s.Send(b); err != nil {
+		t.Fatal(err)
+	}
+	got2, err := s.Recv()
+	if err != nil {
+		t.Fatalf("recv 2: %v", err)
+	}
+	if !bytes.Equal(got2, b) {
+		t.Fatalf("echo 2 mismatch: %v", got2)
+	}
+	if err := s.CloseSend(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Recv(); err != io.EOF {
+		t.Fatalf("want EOF after half-close, got %v", err)
+	}
+	if s.GrpcCode() != 0 {
+		t.Fatalf("grpc=%d want 0", s.GrpcCode())
+	}
+	waitActiveZero(t, time.Second)
+}
+
+func TestCancelStreamOK(t *testing.T) {
+	_ = startServer(t)
+	i, _ := testFix.caseByID("cancel_stream_ok")
+	c := testFix.Cases[i]
+	before := streamStats(t)
+	s, err := testClient.NewStream(c.Request.Path, c.Request.Headers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if _, err := s.ResponseHeaders(); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for streamStats(t).active == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("stream never became active")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	releaseMs := num(c.Expect, "release_ms")
+	if releaseMs <= 0 {
+		releaseMs = 100
+	}
+	t0 := time.Now()
+	s.Cancel()
+	deadline = time.Now().Add(2 * time.Second)
+	for {
+		st := streamStats(t)
+		if st.active == 0 && st.cancelled > before.cancelled {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("stream not released after cancel: %+v", st)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	elapsed := time.Since(t0)
+	if elapsed > time.Duration(releaseMs)*time.Millisecond {
+		t.Fatalf("cancel release took %v > %dms", elapsed, releaseMs)
+	}
+	t.Logf("cancel release observed in %v", elapsed)
+}
+
+func TestDeadlineStreamOK(t *testing.T) {
+	_ = startServer(t)
+	i, _ := testFix.caseByID("deadline_stream_ok")
+	c := testFix.Cases[i]
+	h := map[string]string{}
+	for k, v := range c.Request.Headers {
+		h[k] = v
+	}
+	timeoutMs := num(c.Expect, "timeout_ms")
+	if timeoutMs <= 0 {
+		timeoutMs = 200
+	}
+	h["grpc-timeout"] = fmt.Sprintf("%dm", timeoutMs)
+	t0 := time.Now()
+	r, err := testClient.Stream(c.Request.Path, h, [][]byte{msg})
+	if err != nil {
+		t.Fatal(err)
+	}
+	elapsed := time.Since(t0)
+	if r.GrpcCode != 4 {
+		t.Fatalf("grpc=%d want 4 (deadline_exceeded)", r.GrpcCode)
+	}
+	if r.Headers["dubbox-error-code"] != "DUBBOX_DEADLINE_EXPIRED" {
+		t.Fatalf("dubbox-error-code = %q", r.Headers["dubbox-error-code"])
+	}
+	if elapsed > 1500*time.Millisecond {
+		t.Fatalf("deadline not enforced in time: %v", elapsed)
+	}
+	waitActiveZero(t, 500*time.Millisecond)
 }

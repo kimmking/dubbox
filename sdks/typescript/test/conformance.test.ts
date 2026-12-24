@@ -283,3 +283,95 @@ test('legacy_no_envelope: 桥端点无信封可通；原生端点必须拒绝空
   const native = await client.unary(c.request.path, c.request.headers, MSG)
   assert.ok(native.grpcCode !== 0 && native.headers['dubbox-error-code'], '原生端点必须拒绝无信封调用')
 })
+
+// —— P3-3 全双工 / 客户端流 / 取消 / deadline（cases.json 4 个新用例）——
+
+async function streamStats(): Promise<{ active: number; cancelled: number }> {
+  const r = await client.unary('/dubbox.conformance.v1.Echo/StreamStats', {
+    'dubbox-version': '1',
+    'dubbox-deadline': String(Date.now() + 5000),
+    'dubbox-schema-hash': HASH,
+  }, Buffer.alloc(0))
+  const m = /^active=(\d+);cancelled=(\d+)$/.exec(r.body.toString('ascii'))
+  assert.ok(m, `stats body: ${r.body.toString()}`)
+  return { active: Number(m![1]), cancelled: Number(m![2]) }
+}
+
+async function waitActiveZero(timeoutMs: number) {
+  const deadline = Date.now() + timeoutMs
+  while ((await streamStats()).active !== 0) {
+    assert.ok(Date.now() < deadline, `active streams not released within ${timeoutMs}ms`)
+    await new Promise((r) => setTimeout(r, 5))
+  }
+}
+
+test('client_stream_ok: 客户端多条消息 + 半关闭 → 服务端单条聚合响应', async () => {
+  const c = caseById('client_stream_ok')
+  const s = client.newStream(c.request.path, c.request.headers)
+  const msgs = [MSG, Buffer.from([1, 2, 3]), Buffer.from([4, 5])]
+  for (const m of msgs) s.send(m)
+  s.end()
+  const got = await s.recv()
+  assert.ok(got, '应收到聚合响应消息')
+  const total = msgs.reduce((n, m) => n + m.length, 0)
+  assert.equal(got!.toString('ascii'), `count=3;bytes=${total}`)
+  assert.equal(await s.recv(), null, '聚合响应后流应正常结束')
+  assert.equal(s.statusCode, 0)
+  assert.equal(s.responseHeaders['grpc-status'], '0')
+  await waitActiveZero(1000)
+})
+
+test('full_duplex_ok: 客户端未半关闭即收到逐条回显（消息级增量交错）', async () => {
+  const c = caseById('full_duplex_ok')
+  const s = client.newStream(c.request.path, c.request.headers)
+  const hs = await s.response()
+  assert.equal(hs[':status'], '200')
+  const a = MSG
+  const b = Buffer.from([1, 2, 3])
+  s.send(a)
+  const got1 = await s.recv() // 未 end：服务端应立即回显第一条
+  assert.ok(got1 && got1.equals(a), '第一条消息应在半关闭前回显')
+  s.send(b)
+  const got2 = await s.recv()
+  assert.ok(got2 && got2.equals(b), '第二条消息应增量回显')
+  s.end()
+  assert.equal(await s.recv(), null)
+  assert.equal(s.statusCode, 0)
+  await waitActiveZero(1000)
+})
+
+test('cancel_stream_ok: RST_STREAM(CANCEL) 后服务端释放流资源且不再写 trailers', async () => {
+  const c = caseById('cancel_stream_ok')
+  const before = await streamStats()
+  const s = client.newStream(c.request.path, c.request.headers)
+  await s.response()
+  const deadline = Date.now() + 2000
+  while ((await streamStats()).active === 0) {
+    assert.ok(Date.now() < deadline, 'stream never became active')
+    await new Promise((r) => setTimeout(r, 5))
+  }
+  const releaseMs = c.expect.release_ms ?? 100
+  const t0 = Date.now()
+  s.cancel()
+  for (;;) {
+    const st = await streamStats()
+    if (st.active === 0 && st.cancelled > before.cancelled) break
+    assert.ok(Date.now() - t0 < 2000, `stream not released after cancel: ${JSON.stringify(st)}`)
+    await new Promise((r) => setTimeout(r, 5))
+  }
+  const elapsed = Date.now() - t0
+  assert.ok(elapsed <= releaseMs, `cancel release took ${elapsed}ms > ${releaseMs}ms`)
+})
+
+test('deadline_stream_ok: grpc-timeout 到期返回 DEADLINE_EXCEEDED(4) 并释放流资源', async () => {
+  const c = caseById('deadline_stream_ok')
+  const timeoutMs = c.expect.timeout_ms ?? 200
+  const headers = { ...c.request.headers, 'grpc-timeout': `${timeoutMs}m` }
+  const t0 = Date.now()
+  const r = await client.stream(c.request.path, headers, [MSG])
+  const elapsed = Date.now() - t0
+  assert.equal(r.grpcCode, 4, 'deadline_exceeded = 4')
+  assert.equal(r.headers['dubbox-error-code'], 'DUBBOX_DEADLINE_EXPIRED')
+  assert.ok(elapsed < 1500, `deadline not enforced in time: ${elapsed}ms`)
+  await waitActiveZero(500)
+})

@@ -392,6 +392,79 @@
    }
   },
   {
+   "id": "client_stream_ok",
+   "name": "client-stream：客户端多条消息 + 半关闭 → 服务端单条聚合响应（P3-3）",
+   "kind": "accept_stream",
+   "request": {
+    "path": "/dubbox.conformance.v1.Echo/Collect",
+    "headers": {
+     "dubbox-version": "1",
+     "dubbox-deadline": "1799999999000",
+     "dubbox-schema-hash": "f68924144f6a6112383e0e3287dfb9452a591fde4f20353684e325eebef359cc"
+    }
+   },
+   "expect": {
+    "grpc": "ok",
+    "stream": "client",
+    "min_messages": 1
+   }
+  },
+  {
+   "id": "full_duplex_ok",
+   "name": "full-duplex：消息级增量交错回显（客户端未半关闭即收到回显，P3-3）",
+   "kind": "accept_stream",
+   "request": {
+    "path": "/dubbox.conformance.v1.Echo/ChatDuplex",
+    "headers": {
+     "dubbox-version": "1",
+     "dubbox-deadline": "1799999999000",
+     "dubbox-schema-hash": "f68924144f6a6112383e0e3287dfb9452a591fde4f20353684e325eebef359cc"
+    }
+   },
+   "expect": {
+    "grpc": "ok",
+    "stream": "bidi",
+    "incremental": true
+   }
+  },
+  {
+   "id": "cancel_stream_ok",
+   "name": "RST_STREAM(CANCEL) 取消：服务端释放流资源且不再写 trailers（P3-3）",
+   "kind": "accept_stream",
+   "request": {
+    "path": "/dubbox.conformance.v1.Echo/Hang",
+    "headers": {
+     "dubbox-version": "1",
+     "dubbox-deadline": "1799999999000",
+     "dubbox-schema-hash": "f68924144f6a6112383e0e3287dfb9452a591fde4f20353684e325eebef359cc"
+    }
+   },
+   "expect": {
+    "grpc": "cancelled",
+    "stream": "server",
+    "cancel": true,
+    "release_ms": 100
+   }
+  },
+  {
+   "id": "deadline_stream_ok",
+   "name": "grpc-timeout 到期：DEADLINE_EXCEEDED(4) trailers 并取消 handler（P3-3）",
+   "kind": "accept_stream",
+   "request": {
+    "path": "/dubbox.conformance.v1.Echo/Slow",
+    "headers": {
+     "dubbox-version": "1",
+     "dubbox-deadline": "1799999999000",
+     "dubbox-schema-hash": "f68924144f6a6112383e0e3287dfb9452a591fde4f20353684e325eebef359cc"
+    }
+   },
+   "expect": {
+    "grpc": "deadline_exceeded",
+    "stream": "server",
+    "timeout_ms": 200
+   }
+  },
+  {
    "id": "budget_calls_exhausted",
    "name": "Agent 预算第 4 次调用稳定拒绝（E4 口径）",
    "kind": "reject",

@@ -72,6 +72,68 @@ public final class ConformanceServer {
             sink.end();
         });
 
+        // P3-3 全双工 / 客户端流 / 取消 / deadline（cases.json client_stream_ok / full_duplex_ok /
+        // cancel_stream_ok / deadline_stream_ok）
+        server.registerDuplex("dubbox.conformance.v1.Echo/Collect", new dev.dubbox.core.DuplexStreamHandler() {
+            // 每条流独立 handler 线程：按线程保存聚合状态，避免共享实例在并发流下串扰
+            private final ThreadLocal<int[]> acc = ThreadLocal.withInitial(() -> new int[2]);
+
+            @Override
+            public void onStart(dev.dubbox.core.CallContext ctx, dev.dubbox.core.StreamSink sink) {
+                int[] a = acc.get();
+                a[0] = 0;
+                a[1] = 0;
+            }
+
+            @Override
+            public void onMessage(byte[] message, dev.dubbox.core.StreamSink sink) {
+                int[] a = acc.get();
+                a[0]++;
+                a[1] += message.length;
+            }
+
+            @Override
+            public void onHalfClose(dev.dubbox.core.StreamSink sink) throws java.io.IOException {
+                int[] a = acc.get();
+                sink.send(("count=" + a[0] + ";bytes=" + a[1]).getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+                sink.end();
+                acc.remove();
+            }
+        });
+        server.registerDuplex("dubbox.conformance.v1.Echo/ChatDuplex", new dev.dubbox.core.DuplexStreamHandler() {
+            @Override
+            public void onMessage(byte[] message, dev.dubbox.core.StreamSink sink) throws java.io.IOException {
+                sink.send(message); // 立即回显（客户端未半关闭即可收到，验证全双工增量交错）
+            }
+        });
+        server.registerDuplex("dubbox.conformance.v1.Echo/Hang", new dev.dubbox.core.DuplexStreamHandler() {
+            @Override
+            public void onStart(dev.dubbox.core.CallContext ctx, dev.dubbox.core.StreamSink sink) throws Exception {
+                // 不发任何消息、不结束：阻塞直到 RST_STREAM 取消（中断 handler 线程）或 deadline 到期
+                try {
+                    Thread.sleep(60_000);
+                } catch (InterruptedException ignored) {
+                    // 取消路径
+                }
+            }
+        });
+        server.registerDuplex("dubbox.conformance.v1.Echo/Slow", new dev.dubbox.core.DuplexStreamHandler() {
+            @Override
+            public void onStart(dev.dubbox.core.CallContext ctx, dev.dubbox.core.StreamSink sink) throws Exception {
+                try {
+                    Thread.sleep(2000);
+                } catch (InterruptedException e) {
+                    return; // deadline 到期被中断：不再写响应，错误 trailers 已由传输层发出
+                }
+                sink.send(new byte[]{1});
+                sink.end();
+            }
+        });
+        // 流资源可观测：返回当前活跃流数与累计取消数（取消后 100 ms 内 active 应回落，conformance 轮询用）
+        server.register("dubbox.conformance.v1.Echo/StreamStats", (c, b) ->
+                ("active=" + server.activeStreams() + ";cancelled=" + server.cancelledStreams())
+                        .getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+
         // 预算重复语义（cases.json budget_calls_exhausted）：calls=3 令牌前 3 次成功，第 4 次起稳定拒绝
         java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger> budgetCalls =
                 new java.util.concurrent.ConcurrentHashMap<>();

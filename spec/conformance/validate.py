@@ -94,6 +94,15 @@ def main() -> int:
                 msgs.append(f"合法用例未通过信封校验: {errs[0].message}")
             if forbidden and any(h in headers for h in forbidden):
                 msgs.append(f"合法用例不得携带禁发头: {forbidden}")
+            if kind == "accept_stream":
+                # 流式用例 expect 契约：grpc 状态名合法、stream 形态为 server/client/bidi
+                exp = case.get("expect") or {}
+                if exp.get("grpc") not in GRPC_TO_HTTP:
+                    msgs.append(f"accept_stream expect.grpc 非法: {exp.get('grpc')}")
+                if exp.get("stream") not in ("server", "client", "bidi"):
+                    msgs.append(f"accept_stream expect.stream 非法: {exp.get('stream')}")
+                if "min_messages" in exp and not isinstance(exp["min_messages"], int):
+                    msgs.append("accept_stream expect.min_messages 应为整数")
         elif kind == "accept_bridge":
             pass  # 空信封放行，仅在桥端点
         elif kind == "reject":
