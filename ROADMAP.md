@@ -1,0 +1,110 @@
+# 后续研究方向（10 个主题）
+
+依据：截至 2026-12-24（`5885c27`）的实测数据与代码现状。每个主题给出「现状依据 / 要回答的问题 / 做法 / 验收标准 / 成本与风险」，优先级按「对结论影响 × 可闭环程度」排序。
+
+## 总览
+
+| # | 主题 | 优先级 | 现状锚点 | 预计产出 |
+|---|---|---|---|---|
+| 1 | 大包响应拷贝路径优化 | P0 | 256 KiB seq mean 487.2 vs Dubbo 417.3 µs（+16.8%）、p50 +24.8% | 内核改动 + 基准刷新 |
+| 2 | HTTP/2 发送流控与多路复用公平性 | P0 | 服务端忽略 `WINDOW_UPDATE`；实测到 1 MiB 可通，但无窗口管理 | 流控实现 + 对照实验 |
+| 3 | 全双工流式与取消/超时语义 | P0 | 现为 half-duplex bidi，无 client-stream、无 RST_STREAM 取消语义 | 内核 + 三语言 SDK + conformance 用例 |
+| 4 | 跨机 RTT 与 TLS 公平基准 | P1 | 现有对照同机 loopback、Dubbo 明文（对 Dubbox 不利但只测了一种网络） | netem 曲线 + 归因报告 |
+| 5 | 治理热路径开销与策略评估点 | P1 | 治理/遥测/ledger 开启后的 p99 增量未量化 | 开销基线 + 优化 + OPA/Cedar 评估点 |
+| 6 | 真实控制面联调（Envoy/Istio）与影子流量自动化 | P1 | 仅离线等效演练与本地控制面；真实 Envoy/Istio 未联调 | 联调脚本 + 演练报告 |
+| 7 | Dubbo 3.3 Triple 直连桥 | P1 | 现桥走 Dubbo 2.7 `GenericService.$invoke`；3.3 错误体无 `ErrorInfo` | 新桥实现 + 错误码矩阵 |
+| 8 | WASM 策略沙箱生产化 | P2 | 手写解释器仅 i32 子集（if/else/call），无 loop/memory/gas | 解释器扩展 + 工具链互操作 |
+| 9 | 三语言 SDK 差分测试与 wire fuzz | P2 | 三语言同跑 17 用例；无随机/属性测试 | 差分 fuzz 套件 + CI 门禁 |
+| 10 | 冷启动 / 体积 / 内存与 native-image | P2 | 启动 2–3 ms vs Dubbo ~450 ms；未测 RSS/镜像体积/AOT | 裁剪与 AOT 实验报告 |
+
+---
+
+## 1. 大包响应拷贝路径优化（P0）
+
+- **现状依据**：E6 v2 四档 payload 中，256 KiB sequential mean 487.2 µs（Dubbo 417.3，+16.8%）、p50 462.9 vs 371.0 µs（+24.8%）；但 p99 800.0 vs 841.4 µs 仍优，concurrent8 p99 2783.6 vs 3990.2 µs（−30.2%）。32 KiB 段 seq p50 也已出现 +12.1% 的交叉点。根因候选：`Writer.response` 把整个响应体拷入写缓冲（一次 `ensure` + `arraycopy`），随后经 TLS 整块写出；客户端 JDK HttpClient 读路径同样整包落地。
+- **要回答的问题**：拷贝占 256 KiB 响应的多少时间？分片直写（HEADERS 后逐片 `arraycopy` + write，跳过整包缓冲）能回收多少？缓冲池化（ThreadLocal / 有界池）是否值得复杂度？
+- **做法**：① 用 JFR/async-profiler 在 147 上采 256 KiB 场景，定位 copy/TLS record/GC 占比；② 实现「大响应分片直写」路径（阈值如 >32 KiB 走直写，小响应保持单帧单次 write 的热路径）；③ 客户端侧复用读缓冲、避免 `ByteArrayOutputStream`。
+- **验收**：256 KiB sequential mean ≤ Dubbo 3.3 同轮（≤417 µs），p99 仍 ≤ −20%；64 B 热路径零回归（p99 波动 <3%）；新增 >16 KiB 分片与直写路径测试。
+- **成本与风险**：改动集中在 `H2Server.Writer`，风险是破坏现有「小响应单次 write」优化；需用 KernelBench + E6 v2 脚本回归。
+
+## 2. HTTP/2 发送流控与多路复用公平性（P0）
+
+- **现状依据**：`H2Server` 对 `WINDOW_UPDATE` 直接忽略（P0 不做发送流控），实测 32 KiB–1 MiB 均能通（JDK HttpClient 消费快），但这是对端宽容而非协议正确；多路并发下大响应流可能挤占同连接小请求（无 per-stream 配额）。
+- **要回答的问题**：在慢消费者 / 小窗口对端（如 gRPC-Go 默认 64 KiB 连接窗口）下会不会断流？如何在不牺牲小包热路径的前提下做发送窗口记账与分片调度？
+- **做法**：① 引入连接级 + 流级发送窗口（初始 65535，收 `WINDOW_UPDATE` 增量，`SETTINGS_INITIAL_WINDOW_SIZE` 生效）；② 发送队列按流轮转，避免单流饿死；③ 用 grpc-go / grpc-java 客户端做对端验证。
+- **验收**：与 gRPC-Go、gRPC-Java 客户端各跑 256 KiB / 1 MiB / 4 MiB 流式与大包 unary 全部通过；小包 64 B 的 sequential/concurrent8 无回归；新增窗口耗尽-恢复单测。
+- **成本与风险**：需要改连接读写循环（当前同步阻塞模型），是内核最大的一处结构性改动；建议先做「大响应直写 + 窗口记账」最小闭环，再考虑异步写。
+
+## 3. 全双工流式与取消/超时语义（P0）
+
+- **现状依据**：P2.7 的 bidi 是 half-duplex（客户端多帧 → 服务端逐条回显），无 client-stream、无 full-duplex、无 `RST_STREAM`/`grpc-timeout` 取消传播、无流级背压；conformance 只覆盖 server-stream 3 帧与 bidi 回显。
+- **要回答的问题**：在同步阻塞读写模型下能否支持 full-duplex（独立读/写线程或 NIO）？取消如何传播到 handler（`StreamSink` 中断、资源释放、trailers `grpc-status: 1`）？超时如何与 `dubbox-deadline` 统一？
+- **做法**：① 定义 `StreamHandler` 生命周期（`onMessage`/`onHalfClose`/`onCancel`）与流状态机；② H2Server 支持 `RST_STREAM(CANCEL)` 与 `grpc-timeout`；③ Go/TS SDK 加 `ClientStream`、取消 API；④ conformance 新增 4–6 用例（client-stream、full-duplex、cancel、deadline）。
+- **验收**：三语言 conformance 新增用例全绿；流式吞吐 ≥ 同轮 grpc-java 的 80%（同机同轮）；取消后 100 ms 内服务端释放流资源（可观测）。
+- **成本与风险**：涉及 SDK 与内核协议面，工作量最大；建议与主题 2 的窗口管理合并设计。
+
+## 4. 跨机 RTT 与 TLS 公平基准（P1）
+
+- **现状依据**：E6 v1/v2 均为同机 loopback、Dubbo 侧明文；差距（64 B seq mean −44%）对 Dubbox 不利，但无法回答「跨机 RTT 10 ms 时差异还剩多少」「Dubbo 开 TLS 后差距如何」。
+- **要回答的问题**：RTT 0.1 / 1 / 10 ms 下两者 mean/p99 如何变化？TLS 握手摊销（长连接）对两者的影响？连接池大小（pool=1/4/8）敏感性？
+- **做法**：① 两台 LAN 主机用 `tc netem` 注入 RTT 与 0.1% 丢包；② Dubbo 侧开 `ssl-enabled` + 自签证书；③ 矩阵：{RTT 3 档} × {TLS 2 档} × {payload 3 档}，各 3 轮；④ 结果写 `experiments/e6-dubbo-perf/`。
+- **验收**：给出 RTT 曲线与归因（序列化、framing、TLS record、调度各占多少）；结论在 README 与 index 同步。
+- **成本与风险**：需要第二台测试机（147 与另一台）；netem 需要 root（147 有）。
+
+## 5. 治理热路径开销与策略评估点（P1）
+
+- **现状依据**：KernelBench 走无策略源路径（`policySource == null`），治理/遥测/ledger 开启后的开销从未量化；P2.9 WASM 拦截器每调用做 3 次 fnv1a + 解释执行，开销未知。
+- **要回答的问题**：开启 PolicySource + OTel + ledger + 拦截器后 p99 增量多少？信封校验/哈希/JSON 序列化哪项最贵？哪些可采样/批量/异步化？OPA/Cedar 评估点放在哪一层？
+- **做法**：① 新建 `GovernanceBench`（同 KernelBench 口径，打开策略/遥测/ledger 开关矩阵）；② 逐项开关定位成本；③ 优化候选：ledger 批量异步落盘、telemetry 采样、信封校验零拷贝；④ 预留 `PolicyEngine` SPI（本地 YAML / OPA / Cedar 三种实现）。
+- **验收**：全开状态下 sequential p99 增量 ≤5%（相对无治理基线）；给出逐项开关成本表；新增策略引擎 SPI 单测。
+- **成本与风险**：低风险；需注意 benchmark 与治理测试都改 `ConformanceServer` 时避免互相污染。
+
+## 6. 真实控制面联调（Envoy/Istio）与影子流量自动化（P1）
+
+- **现状依据**：xDS 客户端只对自写控制面（Go `controlplane-eds`）演练过；真实 Envoy/Istio 的 delta ADS 行为（nonce、TTL、资源版本、NACK 细节）未验证。影子流量只有离线等效演练（15 s × 100 QPS、1,501 请求、0 不一致）。
+- **要回答的问题**：Istio 的 `EnvoyFilter`/`WorkloadEntry` 能否直接下发 `DubboxPolicy`/`ClusterLoadAssignment`？与真实控制面断连/重连/版本回退行为是否一致？影子流量如何做成可重复的 CI 任务？
+- **做法**：① 在 147 上起 kind/k3s + Istio，注册自定义 xDS type URL；② 用真实服务做 24h 影子（回放录制的生产流量样本，至少 3 个服务）；③ 把离线演练脚本化为 `experiments/shadow-drill/run.sh` 并接入 CI（可选 nightly）。
+- **验收**：Istio 下 v1→v2 热更新 / stale NACK / removed 清空 / 控制面 `kill -9` fail-static 四项演练通过；影子差异率 0 且有报告。
+- **成本与风险**：需要集群环境与真实服务样本；外部依赖最多，但这是 P1 退出条件的唯一缺口。
+
+## 7. Dubbo 3.3 Triple 直连桥（P1）
+
+- **现状依据**：`dubbox-bridge-dubbo` 走 Dubbo 2.7.18 `GenericService.$invoke`，8 个测试含真实 2.7 provider；E3 实验暴露 3.3 的错误体无 `ErrorInfo`、JSON 状态码与 gRPC 码分叉。
+- **要回答的问题**：桥直接调 Dubbo 3.3 Triple（gRPC 兼容形态）能否去掉 2.7 泛化层的序列化开销？3.3 的 `tri://` 服务端错误体如何映射到 `DUBBOX_*` 结构化错误？双向（Dubbo 调 Dubbox）是否对称？
+- **做法**：① 新增 `TripleBridge`（JSON → Triple protobuf 或 DynamicMessage），保留 2.7 泛化作为回退；② 建错误码矩阵（gRPC code / Dubbo biz exception / timeout / transport → `DUBBOX_*`）；③ 与主题 4 共用 3.3 测试服务。
+- **验收**：桥接延迟相对 2.7 泛化下降 ≥30%（同机同轮）；错误码矩阵 100% 覆盖并测试；真实 3.3 provider 直连通过。
+- **成本与风险**：需要依赖 Dubbo 3.3 的 triple client（Netty 4.2），与内核零依赖原则冲突——保持独立可选模块。
+
+## 8. WASM 策略沙箱生产化（P2）
+
+- **现状依据**：`dubbox-wasm-interceptor`（322 行）手写解析 + i32 栈式解释器，仅支持 if/else/call；不支持 loop/block/br/memory/浮点/导入函数；无指令预算，恶意模块可死循环。
+- **要回答的问题**：如何在不引入第三方依赖的前提下补齐控制流与线性内存？宿主 ABI 如何暴露 headers/principal/policy（只读视图 vs 拷贝）？gas 计量与 AOT 缓存如何做？
+- **做法**：① 解释器补 `block/loop/br/br_if/return`、线性内存（1 页起）、`i64`、导入函数表；② 指令计数上限（如 100k 步/调用）+ 超限失败关闭；③ 与 TinyGo / Rust `wasm32-unknown-unknown` 产物互操作测试；④ 解析结果缓存按模块哈希。
+- **验收**：能加载真实 Rust/TinyGo 策略模块并做 allow/deny 判定；单次判定 <1 µs（3 次 fnv1a + 简单比较路径）；死循环模块被预算截断；新增 10+ 测试。
+- **成本与风险**：解释器复杂度上升，注意失败关闭语义与性能回归。
+
+## 9. 三语言 SDK 差分测试与 wire fuzz（P2）
+
+- **现状依据**：Java/Go/TS 三语言跑同一 `cases.json` 17 用例（各 19 测试），但夹具是手写固定样本；无随机化、无属性测试、无跨语言差分。
+- **要回答的问题**：随机 header 顺序/分片/大小写/重复头/超长值下三语言行为是否一致？HPACK 解码（服务端 Hpack.java 手写）对畸形输入是否健壮？边界值（0 字节 body、最大头表、非法 gRPC 帧长度）谁先崩？
+- **做法**：① 写 `spec/conformance/fuzz.py` 生成随机合法/非法信封与帧（种子固定，可复现）；② 三语言各自跑同一批随机用例并输出规范化结果 JSON，做三方 diff；③ 把高价值种子固化为 `cases.json` 新用例；④ 接入 CI（nightly 跑 1000 例，PR 跑 50 例）。
+- **验收**：三语言在 1000 随机用例上 0 差异；至少发现并修复 1 个真实边界缺陷；CI 新增 fuzz 步骤。
+- **成本与风险**：低风险；收益是可长期防回归的测试资产。
+
+## 10. 冷启动 / 体积 / 内存与 native-image（P2）
+
+- **现状依据**：启动到 READY 2–3 ms vs Dubbo 3.3 ~450 ms（E6 v2）；但未测 RSS、jar 体积、镜像大小，也未尝试 GraalVM native-image / AOT / jlink。
+- **要回答的问题**：native-image 后启动能到 sub-ms 吗？TLS（JDK SSLContext + mTLS）在 native-image 下的反射/安全提供者配置成本多大？内核 0 第三方依赖（除可选模块）对镜像裁剪的帮助有多大？
+- **做法**：① 度量矩阵：JVM（G1/ZGC/Serial）、jlink 裁剪运行时、native-image（含 `--enable-https` 与证书资源）；② 记录启动、RSS、二进制体积、p99（小包/大包）；③ 输出 `experiments/e7-coldstart/` 与结论。
+- **验收**：给出三形态对比表；native-image 启动 <50 ms 且 p99 退化 ≤20%；可复现脚本。
+- **成本与风险**：GraalVM 版本与 macOS/Linux 交叉构建有坑；作为探索性主题，允许结论是「不值得」（并写明原因）。
+
+---
+
+## 建议执行顺序
+
+1. **先做 1 + 2（一起设计）**：大包直写与发送流控共用 `Writer` 改造，一次回归 KernelBench + E6 v2。
+2. **再做 3**：流式语义是内核协议面最后一块短板，做完 conformance 可扩到 21+ 用例。
+3. **并行 4 / 5 / 9**：4 需要第二台机器，5 与 9 都在本机可闭环，适合穿插。
+4. **6 / 7 依赖外部环境**（集群、真实服务样本、Dubbo 3.3 测试服务），可与内部主题并行推进。
+5. **8 / 10** 探索性，允许负结论。
