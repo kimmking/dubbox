@@ -28,27 +28,38 @@ import java.lang.reflect.Method;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * 零第三方依赖的 HTTP/2 unary 服务端（仅 JDK）：手写帧层 + HPACK 解码，
- * 每连接一个线程（Java 21 虚拟线程优先，17 平台线程回退）。
+ * 零第三方依赖的 HTTP/2 服务端（仅 JDK）：手写帧层 + HPACK 解码，
+ * 每连接一个读线程（Java 21 虚拟线程优先，17 平台线程回退）+ 按需惰性启动的写调度线程。
  * 内核默认值：{@code TCP_NODELAY=true}（E2 冷启动根因：Nagle × 延迟 ACK）。
  * 错误以 trailers-only 承载：响应头带 {@code grpc-status}/{@code grpc-message} 与
  * {@code dubbox-error-*} 摘要（spec §4.4）。
  *
- * <p>P0.2 修正（2026-12-22）：连接状态全部改为 {@link #serve} 局部变量
- * （原 {@code pendingHeaders}/{@code connPending} 是跨连接共享实例字段，多连接下互相污染）；
- * 响应 HEADERS+DATA 两帧合并为一次 write；请求体流表在 END_STREAM 时移除（原实现整场压测不清理）；
- * 补 SETTINGS ACK / PING ACK / RST_STREAM / GOAWAY 处理。
+ * <p>P0.2（2026-12-22）：连接状态全部改为 {@link Conn} 局部对象（原跨连接共享字段互相污染）；
+ * 响应 HEADERS+DATA 合并为一次 write；请求体流表在 END_STREAM 时移除；补 SETTINGS ACK / PING ACK /
+ * RST_STREAM / GOAWAY 处理。
+ *
+ * <p>P3-1（2026-12-24）：大响应直写路径（>16 KiB 跳过整包缓冲，按 16 KiB DATA 分片直接写原始 body 区间）；
+ * 请求体按 content-length 预分配、DATA 帧直接读入目标数组；unary 响应头带 content-length。
+ *
+ * <p>P3-2（2026-12-24）：HTTP/2 发送流控（连接级 + 流级窗口，遵守对端 SETTINGS_INITIAL_WINDOW_SIZE 与
+ * WINDOW_UPDATE）与多路复用公平调度（按流轮转，每轮每流至多一帧 16 KiB；窗口耗尽时挂起队列，不阻塞读线程）。
+ * 小响应热路径保持读线程内联单次写，不经过写调度线程。
  */
 public final class H2Server implements Server {
     private static final byte[] PREFACE = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".getBytes(StandardCharsets.US_ASCII);
     private static final byte[] SETTINGS = buildSettings();
     private static final byte[] EMPTY = new byte[0];
+    private static final int MAX_FRAME = 16384;
+    private static final int INITIAL_WINDOW = 65535;
+    private static final int CONN_RECV_WINDOW = 1 << 20;
+    private static final int STREAM_HIGH_WATER = 1 << 20;
 
     private final int port;
     private final String expectedSchemaHash;
@@ -180,7 +191,7 @@ public final class H2Server implements Server {
         }
     }
 
-    // ---- 单连接处理（所有连接状态均为局部变量） ----
+    // ---- 单连接处理 ----
 
     private void serve(Socket s) throws Exception {
         String peerPrincipal = null;
@@ -188,18 +199,9 @@ public final class H2Server implements Server {
             ssl.startHandshake(); // TLS 握手 + ALPN h2 协商，之后才是 h2 帧
             peerPrincipal = SpiffePrincipals.peerPrincipal(ssl.getSession());
         }
-        final String principal = peerPrincipal;
         InputStream in = new BufferedInputStream(s.getInputStream(), 1 << 16);
-        OutputStream out = new BufferedOutputStream(s.getOutputStream(), 1 << 16);
+        BufferedOutputStream out = new BufferedOutputStream(s.getOutputStream(), 1 << 16);
         if (!java.util.Arrays.equals(readNBytes(in, PREFACE.length), PREFACE)) return;
-        Writer writer = new Writer(out);
-        writer.frame(0x04, 0x00, 0, SETTINGS, 0, SETTINGS.length); // 服务端 SETTINGS
-        out.flush();
-
-        Hpack hpack = new Hpack(); // 每连接一个：动态表跨 stream 复用（E2 实证：per-stream 新建是 p99 尾延迟主因）
-        Map<Integer, BodyAcc> bodies = new HashMap<>(8);
-        Map<Integer, Map<String, String>> pending = new HashMap<>(8);
-        Map<Integer, Integer> streamPending = new HashMap<>(8); // 流级窗口攒批计数（大请求体用例：单流可超 1 MiB 初始窗口）
         // 每连接的路由表：路径字符串（HPACK 解码产物）直接查，免去 substring("/") 与 CHM 查找
         Map<String, Route> routes = new HashMap<>(handlers.size() * 2 + streamHandlers.size());
         for (Map.Entry<String, Handler> e : handlers.entrySet()) {
@@ -209,229 +211,546 @@ public final class H2Server implements Server {
         for (Map.Entry<String, StreamHandler> e : streamHandlers.entrySet()) {
             routes.put("/" + e.getKey(), new Route(null, e.getValue(), false, false));
         }
-        byte[] fh = new byte[9]; // 复用帧头缓冲，避免每帧分配
-        byte[] payload = new byte[1 << 16]; // 复用帧负载缓冲（客户端默认最大帧 16 KiB）
-        int connPending = 0; // 连接级窗口攒批计数
-        while (true) {
-            if (!readFully(in, fh, fh.length)) return;
-            int len = ((fh[0] & 0xFF) << 16) | ((fh[1] & 0xFF) << 8) | (fh[2] & 0xFF);
-            int type = fh[3] & 0xFF;
-            int flags = fh[4] & 0xFF;
-            int streamId = ((fh[5] & 0x7F) << 24) | ((fh[6] & 0xFF) << 16)
-                    | ((fh[7] & 0xFF) << 8) | (fh[8] & 0xFF);
-            if (type == 0x00 && (flags & 0x08) == 0) { // DATA（无 PADDED）：直接读入请求体数组，省一次中转拷贝
-                int sp = streamPending.getOrDefault(streamId, 0) + len;
-                if (sp >= (1 << 20)) {
-                    writer.windowUpdate(streamId, sp);
-                    sp = 0;
-                }
-                streamPending.put(streamId, sp);
-                if ((flags & 0x01) != 0) {
-                    streamPending.remove(streamId);
-                    BodyAcc acc = bodies.remove(streamId);
-                    byte[] body;
-                    if (acc == null) {
-                        body = new byte[len];
-                        if (len > 0 && !readFully(in, body, 0, len)) return;
-                    } else {
-                        acc.ensure(len);
-                        if (len > 0 && !readFully(in, acc.buf, acc.len, len)) return;
-                        acc.len += len;
-                        body = acc.finish();
-                    }
-                    Map<String, String> headers = pending.remove(streamId);
-                    handleRequest(writer, routes, streamId, headers == null ? Map.of() : headers, body, principal);
-                } else {
-                    BodyAcc acc = bodies.get(streamId);
-                    if (acc == null) {
-                        int expect = contentLength(pending.get(streamId));
-                        acc = new BodyAcc(expect > 0 ? expect : Math.max(len, 128));
-                        bodies.put(streamId, acc);
-                    }
-                    acc.ensure(len);
-                    if (len > 0 && !readFully(in, acc.buf, acc.len, len)) return;
-                    acc.len += len;
-                }
-                connPending += len + 9;
-                if (connPending >= 65535) {
-                    writer.windowUpdate(0, connPending);
-                    connPending = 0;
-                }
-                if (in.available() == 0) out.flush();
-                continue;
-            }
-            if (len > payload.length) payload = new byte[Math.max(len, payload.length * 2)];
-            if (len > 0 && !readFully(in, payload, len)) return;
-
-            switch (type) {
-                case 0x01 -> { // HEADERS
-                    int off = (flags & 0x20) != 0 ? 5 : 0; // PRIORITY 字段
-                    int end = len;
-                    if ((flags & 0x08) != 0) { // PADDED
-                        int pad = payload[end - 1] & 0xFF;
-                        off++;
-                        end -= pad;
-                    }
-                    Map<String, String> headers = hpack.decode(payload, off, end - off);
-                    if ((flags & 0x01) != 0) { // END_STREAM：无 body，立即处理
-                        handleRequest(writer, routes, streamId, headers, EMPTY, principal);
-                    } else {
-                        pending.put(streamId, headers);
-                    }
-                }
-                case 0x09 -> { // CONTINUATION：P0 unary 不处理（客户端应发 END_HEADERS）
-                    return;
-                }
-                case 0x00 -> { // DATA
-                    int sp = streamPending.getOrDefault(streamId, 0) + len;
-                    if (sp >= (1 << 20)) { // 服务端宣告的初始流窗口 1 MiB，消费满即整批补回（5 MiB 用例不件停等）
-                        writer.windowUpdate(streamId, sp);
-                        sp = 0;
-                    }
-                    streamPending.put(streamId, sp);
-                    if ((flags & 0x01) != 0) { // END_STREAM：单帧 body 直接拷贝一次，多帧走 BodyAcc（无二次拷贝）
-                        streamPending.remove(streamId);
-                        BodyAcc acc = bodies.remove(streamId);
-                        byte[] body;
-                        if (acc == null) {
-                            body = java.util.Arrays.copyOf(payload, len);
-                        } else {
-                            acc.append(payload, 0, len);
-                            body = acc.finish();
-                        }
-                        Map<String, String> headers = pending.remove(streamId);
-                        handleRequest(writer, routes, streamId, headers == null ? Map.of() : headers, body, principal);
-                    } else {
-                        BodyAcc acc = bodies.get(streamId);
-                        if (acc == null) {
-                            Map<String, String> hdrs = pending.get(streamId);
-                            int expect = contentLength(hdrs);
-                            acc = new BodyAcc(expect > 0 ? expect : Math.max(len, 128));
-                            bodies.put(streamId, acc);
-                        }
-                        acc.append(payload, 0, len);
-                    }
-                }
-                case 0x04 -> { // SETTINGS：非 ACK 时回 ACK
-                    if ((flags & 0x01) == 0) writer.frame(0x04, 0x01, 0, EMPTY, 0, 0);
-                }
-                case 0x06 -> { // PING：非 ACK 时原样回 ACK
-                    if ((flags & 0x01) == 0 && len == 8) writer.frame(0x06, 0x01, 0, payload, 0, len);
-                }
-                case 0x08 -> { // WINDOW_UPDATE：忽略（P0 不做发送流控） */
-                }
-                case 0x03 -> { // RST_STREAM
-                    bodies.remove(streamId);
-                    pending.remove(streamId);
-                    streamPending.remove(streamId);
-                }
-                case 0x07 -> { // GOAWAY
-                    return;
-                }
-                default -> { }
-            }
-            connPending += len + 9; // 帧头 9 + payload：攒批补连接级窗口
-            if (connPending >= 65535) {
-                writer.windowUpdate(0, connPending);
-                connPending = 0;
-            }
-            if (in.available() == 0) out.flush(); // 仅当输入缓冲已空（即将阻塞读）时 flush，避免每帧多余 flush
-        }
+        new Conn(s, in, out, peerPrincipal, routes).run();
     }
 
     private record Route(Handler handler, StreamHandler stream, boolean write, boolean bridge) {}
 
-    private void handleRequest(Writer writer, Map<String, Route> routes, int streamId,
-                               Map<String, String> h, byte[] body, String principal) throws IOException {
-        String path = h.getOrDefault(":path", "");
-        String method = path.startsWith("/") ? path.substring(1) : path;
-        Route route = routes.get(path);
-        if (route == null) {
-            long started = System.nanoTime();
-            DubboxException e = DubboxException.unknownMethod(method);
-            writer.error(streamId, e);
-            recordServer(null, method, principal, e.code(), e.grpcCode(), 1, body,
-                    System.nanoTime() - started, null);
-            return;
+    /** 一条流的发送侧状态（DATA 队列 + 流级发送窗口 + 可选 trailers）。 */
+    private static final class OutStream {
+        final int id;
+        int sendWindow;
+        final ArrayDeque<Chunk> data = new ArrayDeque<>();
+        long queuedBytes;
+        byte[] trailers;      // 流式结束 trailers（HEADERS END_STREAM），数据清空后发送
+        boolean endOnData;    // unary：末个 DATA 帧带 END_STREAM
+        boolean responseDone;
+        boolean cancelled;
+        boolean queued;       // 是否在 ready 轮转队列中
+
+        OutStream(int id, int window) {
+            this.id = id;
+            this.sendWindow = window;
         }
-        long started = System.nanoTime();
-        CallContext ctx = null;
-        String status = "OK";
-        int grpcCode = 0;
-        String policyId = null;
-        boolean streamStarted = false;
-        try {
-            // 迁移桥端点（route.bridge）跳过信封校验：存量调用方不带信封头可通（spec §7.3）
-            if (!route.bridge()) {
-                dev.dubbox.core.EnvelopeValidator.validate(h, method, route.write(), expectedSchemaHash, System.currentTimeMillis());
+    }
+
+    private static final class Chunk {
+        final byte[] buf;
+        int off;
+        int len;
+
+        Chunk(byte[] buf, int off, int len) {
+            this.buf = buf;
+            this.off = off;
+            this.len = len;
+        }
+    }
+
+    /**
+     * 单连接：读线程执行 {@link #run}，写调度线程只在存在受流控限制/排队的数据时惰性启动。
+     * 所有对 {@code out} 的写入与发送窗口/队列状态的修改都持有 {@link #lock}。
+     */
+    private final class Conn {
+        final Socket socket;
+        final InputStream in;
+        final BufferedOutputStream out;
+        final String principal;
+        final Map<String, Route> routes;
+        final Hpack hpack = new Hpack();
+        final Writer writer;
+        final Object lock = new Object();
+        // 发送流控（受 lock 保护）
+        int connSendWindow = INITIAL_WINDOW;
+        int peerInitialWindow = INITIAL_WINDOW;
+        final Map<Integer, OutStream> outStreams = new HashMap<>(8);
+        final ArrayDeque<OutStream> ready = new ArrayDeque<>();
+        boolean closed;
+        Thread writerThread;
+
+        Conn(Socket socket, InputStream in, BufferedOutputStream out, String principal, Map<String, Route> routes) {
+            this.socket = socket;
+            this.in = in;
+            this.out = out;
+            this.writer = new Writer(out);
+            this.principal = principal;
+            this.routes = routes;
+        }
+
+        void run() throws Exception {
+            try {
+                synchronized (lock) {
+                    writer.frame(0x04, 0x00, 0, SETTINGS, 0, SETTINGS.length); // 服务端 SETTINGS（流接收窗口 1 MiB）
+                    writer.windowUpdate(0, CONN_RECV_WINDOW - INITIAL_WINDOW); // 连接级接收窗口同时扩到 1 MiB
+                    out.flush();
+                }
+                Map<Integer, BodyAcc> bodies = new HashMap<>(8);
+                Map<Integer, Map<String, String>> pending = new HashMap<>(8);
+                Map<Integer, Integer> streamPending = new HashMap<>(8); // 流级接收窗口攒批计数
+                byte[] fh = new byte[9]; // 复用帧头缓冲，避免每帧分配
+                byte[] payload = new byte[1 << 16]; // 复用帧负载缓冲（非 DATA 帧）
+                int connPending = 0; // 连接级接收窗口攒批计数（仅 DATA payload 计入流控）
+                while (true) {
+                    if (!readFully(in, fh, fh.length)) return;
+                    int len = ((fh[0] & 0xFF) << 16) | ((fh[1] & 0xFF) << 8) | (fh[2] & 0xFF);
+                    int type = fh[3] & 0xFF;
+                    int flags = fh[4] & 0xFF;
+                    int streamId = ((fh[5] & 0x7F) << 24) | ((fh[6] & 0xFF) << 16)
+                            | ((fh[7] & 0xFF) << 8) | (fh[8] & 0xFF);
+
+                    if (type == 0x00 && (flags & 0x08) == 0) { // DATA（无 PADDED）：直接读入请求体数组，省一次中转拷贝
+                        int sp = streamPending.getOrDefault(streamId, 0) + len;
+                        if (sp >= (1 << 20)) { // 流接收窗口 1 MiB，消费满即整批补回
+                            sendWindowUpdate(streamId, sp);
+                            sp = 0;
+                        }
+                        streamPending.put(streamId, sp);
+                        if ((flags & 0x01) != 0) {
+                            streamPending.remove(streamId);
+                            BodyAcc acc = bodies.remove(streamId);
+                            byte[] body;
+                            if (acc == null) {
+                                body = new byte[len];
+                                if (len > 0 && !readFully(in, body, 0, len)) return;
+                            } else {
+                                acc.ensure(len);
+                                if (len > 0 && !readFully(in, acc.buf, acc.len, len)) return;
+                                acc.len += len;
+                                body = acc.finish();
+                            }
+                            Map<String, String> headers = pending.remove(streamId);
+                            handleRequest(streamId, headers == null ? Map.of() : headers, body);
+                        } else {
+                            BodyAcc acc = bodies.get(streamId);
+                            if (acc == null) {
+                                int expect = contentLength(pending.get(streamId));
+                                acc = new BodyAcc(expect > 0 ? expect : Math.max(len, 128));
+                                bodies.put(streamId, acc);
+                            }
+                            acc.ensure(len);
+                            if (len > 0 && !readFully(in, acc.buf, acc.len, len)) return;
+                            acc.len += len;
+                        }
+                        connPending += len;
+                        if (connPending >= 65535) {
+                            sendWindowUpdate(0, connPending);
+                            connPending = 0;
+                        }
+                        if (in.available() == 0) flushLocked();
+                        continue;
+                    }
+
+                    if (len > payload.length) payload = new byte[Math.max(len, payload.length * 2)];
+                    if (len > 0 && !readFully(in, payload, len)) return;
+
+                    switch (type) {
+                        case 0x01 -> { // HEADERS
+                            int off = (flags & 0x20) != 0 ? 5 : 0; // PRIORITY 字段
+                            int end = len;
+                            if ((flags & 0x08) != 0) { // PADDED
+                                int pad = payload[end - 1] & 0xFF;
+                                off++;
+                                end -= pad;
+                            }
+                            Map<String, String> headers = hpack.decode(payload, off, end - off);
+                            if ((flags & 0x01) != 0) { // END_STREAM：无 body，立即处理
+                                handleRequest(streamId, headers, EMPTY);
+                            } else {
+                                pending.put(streamId, headers);
+                            }
+                        }
+                        case 0x09 -> { // CONTINUATION：不处理（客户端应发 END_HEADERS）
+                            return;
+                        }
+                        case 0x00 -> { // DATA（带 PADDED 的回退路径：拷贝进 BodyAcc）
+                            int sp = streamPending.getOrDefault(streamId, 0) + len;
+                            if (sp >= (1 << 20)) {
+                                sendWindowUpdate(streamId, sp);
+                                sp = 0;
+                            }
+                            streamPending.put(streamId, sp);
+                            if ((flags & 0x01) != 0) {
+                                streamPending.remove(streamId);
+                                BodyAcc acc = bodies.remove(streamId);
+                                byte[] body;
+                                if (acc == null) {
+                                    body = java.util.Arrays.copyOf(payload, len);
+                                } else {
+                                    acc.append(payload, 0, len);
+                                    body = acc.finish();
+                                }
+                                Map<String, String> headers = pending.remove(streamId);
+                                handleRequest(streamId, headers == null ? Map.of() : headers, body);
+                            } else {
+                                BodyAcc acc = bodies.get(streamId);
+                                if (acc == null) {
+                                    int expect = contentLength(pending.get(streamId));
+                                    acc = new BodyAcc(expect > 0 ? expect : Math.max(len, 128));
+                                    bodies.put(streamId, acc);
+                                }
+                                acc.append(payload, 0, len);
+                            }
+                        }
+                        case 0x04 -> { // SETTINGS：解析对端 INITIAL_WINDOW_SIZE；非 ACK 时回 ACK
+                            if ((flags & 0x01) == 0) {
+                                applySettings(payload, len);
+                                synchronized (lock) {
+                                    writer.frame(0x04, 0x01, 0, EMPTY, 0, 0);
+                                }
+                            }
+                        }
+                        case 0x06 -> { // PING：非 ACK 时原样回 ACK
+                            if ((flags & 0x01) == 0 && len == 8) {
+                                synchronized (lock) {
+                                    writer.frame(0x06, 0x01, 0, payload, 0, len);
+                                }
+                            }
+                        }
+                        case 0x08 -> { // WINDOW_UPDATE：连接级 / 流级发送窗口
+                            if (len >= 4) {
+                                int inc = ((payload[0] & 0x7F) << 24) | ((payload[1] & 0xFF) << 16)
+                                        | ((payload[2] & 0xFF) << 8) | (payload[3] & 0xFF);
+                                applyWindowUpdate(streamId, inc);
+                            }
+                        }
+                        case 0x03 -> { // RST_STREAM
+                            bodies.remove(streamId);
+                            pending.remove(streamId);
+                            streamPending.remove(streamId);
+                            resetStream(streamId);
+                        }
+                        case 0x07 -> { // GOAWAY
+                            return;
+                        }
+                        default -> { }
+                    }
+                    if (type == 0x00) connPending += len;
+                    if (connPending >= 65535) {
+                        sendWindowUpdate(0, connPending);
+                        connPending = 0;
+                    }
+                    if (in.available() == 0) flushLocked(); // 仅当输入缓冲已空（即将阻塞读）时 flush
+                }
+            } finally {
+                close();
             }
-            ctx = CallContext.fromWire(h, principal);
-            if (policySource != null && !route.bridge()) {
-                PolicySnapshot snap = policySource.current();
-                MethodPolicy mp = snap.method(method);
-                if (mp != null && mp.deny()) {
-                    policyId = mp.policyId();
-                    throw DubboxException.policyDenied(mp.policyId(), mp.fixHint());
+        }
+
+        // ---- 发送流控 / 写调度 ----
+
+        void applySettings(byte[] p, int len) {
+            synchronized (lock) {
+                for (int off = 0; off + 6 <= len; off += 6) {
+                    int id = ((p[off] & 0xFF) << 8) | (p[off + 1] & 0xFF);
+                    int val = ((p[off + 2] & 0xFF) << 24) | ((p[off + 3] & 0xFF) << 16)
+                            | ((p[off + 4] & 0xFF) << 8) | (p[off + 5] & 0xFF);
+                    if (id == 0x04) { // SETTINGS_INITIAL_WINDOW_SIZE：增量作用于所有已打开流
+                        int delta = val - peerInitialWindow;
+                        peerInitialWindow = val;
+                        for (OutStream os : outStreams.values()) os.sendWindow += delta;
+                    }
                 }
-                // spec §4.5：判定顺序 deny → max_message_bytes → max_qps_per_principal → handler
-                if (body.length > snap.maxMessageBytes()) {
-                    throw DubboxException.messageTooLarge(snap.maxMessageBytes(), body.length);
-                }
-                if (mp != null && mp.maxQpsPerPrincipal() > 0
-                        && !qpsLimiter.tryAcquire(method, principal, mp.maxQpsPerPrincipal(), System.nanoTime())) {
-                    throw DubboxException.rateLimited(mp.maxQpsPerPrincipal(),
-                            QpsLimiter.retryAfterMs(mp.maxQpsPerPrincipal()));
-                }
+                lock.notifyAll();
             }
-            if (route.stream() != null) {
-                // 流式响应：HEADERS（不带 END_STREAM）→ 若干 DATA（gRPC 帧）→ trailers（grpc-status: 0）
-                writer.responseHeaders(streamId, Hpack.RESPONSE_HEADERS);
-                streamStarted = true;
-                StreamSinkImpl sink = new StreamSinkImpl(writer, streamId);
-                route.stream().handle(ctx, body, sink);
-                sink.end();
+        }
+
+        void applyWindowUpdate(int streamId, int inc) {
+            if (inc <= 0) return;
+            synchronized (lock) {
+                if (streamId == 0) {
+                    connSendWindow += inc;
+                } else {
+                    OutStream os = outStreams.get(streamId);
+                    if (os != null) os.sendWindow += inc;
+                }
+                lock.notifyAll();
+            }
+        }
+
+        void resetStream(int streamId) {
+            synchronized (lock) {
+                OutStream os = outStreams.remove(streamId);
+                if (os != null) {
+                    os.cancelled = true;
+                    os.data.clear();
+                    os.queuedBytes = 0;
+                    ready.remove(os);
+                    os.queued = false;
+                }
+                lock.notifyAll();
+            }
+        }
+
+        void sendWindowUpdate(int streamId, int inc) throws IOException {
+            synchronized (lock) {
+                if (!closed) writer.windowUpdate(streamId, inc);
+            }
+        }
+
+        void flushLocked() throws IOException {
+            synchronized (lock) {
+                if (!closed) out.flush();
+            }
+        }
+
+        /** unary 响应：窗口足够走读线程内联单次写（热路径）；否则挂入流队列由写调度线程按窗口/轮转发。 */
+        void sendUnary(int streamId, byte[] body) throws IOException {
+            byte[] headers = writer.responseHeaders(body.length);
+            synchronized (lock) {
+                if (closed) return;
+                int bl = body.length;
+                if (bl <= connSendWindow && bl <= peerInitialWindow) {
+                    writer.response(streamId, headers, body);
+                    connSendWindow -= bl;
+                    return;
+                }
+                OutStream os = new OutStream(streamId, peerInitialWindow);
+                outStreams.put(streamId, os);
+                writer.writeHeaders(streamId, headers, false);
+                os.data.addLast(new Chunk(body, 0, bl));
+                os.queuedBytes = bl;
+                os.endOnData = true;
+                enqueueReadyLocked(os);
+                ensureWriterLocked();
+            }
+        }
+
+        void sendError(int streamId, DubboxException e) throws IOException {
+            synchronized (lock) {
+                if (!closed) writer.error(streamId, e);
+            }
+        }
+
+        void sendResponseHeaders(int streamId) throws IOException {
+            synchronized (lock) {
+                if (!closed) writer.writeHeaders(streamId, Hpack.RESPONSE_HEADERS, false);
+            }
+        }
+
+        void sendStreamData(int streamId, byte[] message) throws IOException {
+            synchronized (lock) {
+                if (!closed) writer.streamData(streamId, message);
+            }
+        }
+
+        void sendStreamTrailers(int streamId, DubboxException e) throws IOException {
+            synchronized (lock) {
+                if (!closed) writer.streamTrailers(streamId, e);
+            }
+        }
+
+        private void ensureWriterLocked() {
+            if (writerThread == null) {
+                writerThread = new Thread(this::writerLoop, "dubbox-h2-writer");
+                writerThread.setDaemon(true);
+                writerThread.start();
             } else {
-                byte[] respBody = route.handler().handle(ctx, body);
-                writer.response(streamId, writer.responseHeaders(respBody.length), respBody);
+                lock.notifyAll();
             }
-        } catch (DubboxException e) {
-            status = e.code();
-            grpcCode = e.grpcCode();
-            if (streamStarted) writer.streamTrailers(streamId, e); else writer.error(streamId, e);
-        } catch (Exception e) {
-            DubboxException de = DubboxException.internal(
-                    e.getMessage() == null ? "stream handler failed" : e.getMessage());
-            status = de.code();
-            grpcCode = de.grpcCode();
-            if (streamStarted) writer.streamTrailers(streamId, de); else writer.error(streamId, de);
-        } finally {
-            recordServer(ctx, method, principal, status, grpcCode, 1, body,
-                    System.nanoTime() - started, policyId);
+        }
+
+        private void enqueueReadyLocked(OutStream os) {
+            if (!os.queued && !os.cancelled && !os.responseDone) {
+                ready.addLast(os);
+                os.queued = true;
+            }
+        }
+
+        private boolean canSendLocked(OutStream os) {
+            if (!os.data.isEmpty()) return os.sendWindow > 0 && connSendWindow > 0;
+            return os.trailers != null;
+        }
+
+        private boolean hasWorkLocked() {
+            for (OutStream os : ready) {
+                if (!os.cancelled && canSendLocked(os)) return true;
+            }
+            return false;
+        }
+
+        /** 按流轮转取下一个可发送的流（取出的流重新入队尾）。 */
+        private OutStream nextWritableLocked() {
+            int n = ready.size();
+            for (int i = 0; i < n; i++) {
+                OutStream os = ready.pollFirst();
+                if (os == null) return null;
+                os.queued = false;
+                if (os.cancelled || os.responseDone) continue;
+                if (os.data.isEmpty() && os.trailers == null) continue;
+                boolean writable = canSendLocked(os);
+                enqueueReadyLocked(os); // 仍在队列尾；若本轮发送完成由 removeOutStreamLocked 移除
+                if (writable) return os;
+            }
+            return null;
+        }
+
+        private void sendOneFrameLocked(OutStream os) throws IOException {
+            Chunk c = os.data.peekFirst();
+            if (c != null) {
+                int avail = Math.min(c.len, MAX_FRAME);
+                avail = Math.min(avail, os.sendWindow);
+                avail = Math.min(avail, connSendWindow);
+                if (avail <= 0) return;
+                boolean lastChunk = os.data.size() == 1 && c.len == avail;
+                boolean end = lastChunk && os.endOnData;
+                writer.writeDataFrame(os.id, c.buf, c.off, avail, end);
+                c.off += avail;
+                c.len -= avail;
+                os.queuedBytes -= avail;
+                connSendWindow -= avail;
+                os.sendWindow -= avail;
+                if (c.len == 0) os.data.removeFirst();
+                if (end) {
+                    os.responseDone = true;
+                    removeOutStreamLocked(os);
+                } else if (os.data.isEmpty() && os.trailers != null) {
+                    writer.writeHeaders(os.id, os.trailers, true);
+                    os.responseDone = true;
+                    removeOutStreamLocked(os);
+                }
+                lock.notifyAll(); // 唤醒流级背压等待者
+            } else if (os.trailers != null) {
+                writer.writeHeaders(os.id, os.trailers, true);
+                os.responseDone = true;
+                removeOutStreamLocked(os);
+            }
+        }
+
+        private void removeOutStreamLocked(OutStream os) {
+            os.queued = false;
+            ready.remove(os);
+            outStreams.remove(os.id);
+        }
+
+        private void writerLoop() {
+            try {
+                while (true) {
+                    synchronized (lock) {
+                        while (!closed && !hasWorkLocked()) lock.wait();
+                        if (closed) return;
+                        int budget = 8; // 单次持锁最多 8 帧（约 128 KiB），避免阻塞读线程的小响应内联写
+                        while (budget-- > 0) {
+                            OutStream os = nextWritableLocked();
+                            if (os == null) break;
+                            sendOneFrameLocked(os);
+                        }
+                        out.flush();
+                    }
+                }
+            } catch (Exception e) {
+                synchronized (lock) {
+                    closeLocked();
+                }
+            }
+        }
+
+        private void closeLocked() {
+            if (closed) return;
+            closed = true;
+            ready.clear();
+            outStreams.clear();
+            lock.notifyAll();
+            try { out.flush(); } catch (IOException ignored) {}
+        }
+
+        void close() {
+            synchronized (lock) {
+                closeLocked();
+            }
+        }
+
+        // ---- 请求处理 ----
+
+        private void handleRequest(int streamId, Map<String, String> h, byte[] body) throws IOException {
+            String path = h.getOrDefault(":path", "");
+            String method = path.startsWith("/") ? path.substring(1) : path;
+            Route route = routes.get(path);
+            if (route == null) {
+                long started = System.nanoTime();
+                DubboxException e = DubboxException.unknownMethod(method);
+                sendError(streamId, e);
+                recordServer(null, method, principal, e.code(), e.grpcCode(), 1, body,
+                        System.nanoTime() - started, null);
+                return;
+            }
+            long started = System.nanoTime();
+            CallContext ctx = null;
+            String status = "OK";
+            int grpcCode = 0;
+            String policyId = null;
+            boolean streamStarted = false;
+            try {
+                // 迁移桥端点（route.bridge）跳过信封校验：存量调用方不带信封头可通（spec §7.3）
+                if (!route.bridge()) {
+                    dev.dubbox.core.EnvelopeValidator.validate(h, method, route.write(), expectedSchemaHash, System.currentTimeMillis());
+                }
+                ctx = CallContext.fromWire(h, principal);
+                if (policySource != null && !route.bridge()) {
+                    PolicySnapshot snap = policySource.current();
+                    MethodPolicy mp = snap.method(method);
+                    if (mp != null && mp.deny()) {
+                        policyId = mp.policyId();
+                        throw DubboxException.policyDenied(mp.policyId(), mp.fixHint());
+                    }
+                    // spec §4.5：判定顺序 deny → max_message_bytes → max_qps_per_principal → handler
+                    if (body.length > snap.maxMessageBytes()) {
+                        throw DubboxException.messageTooLarge(snap.maxMessageBytes(), body.length);
+                    }
+                    if (mp != null && mp.maxQpsPerPrincipal() > 0
+                            && !qpsLimiter.tryAcquire(method, principal, mp.maxQpsPerPrincipal(), System.nanoTime())) {
+                        throw DubboxException.rateLimited(mp.maxQpsPerPrincipal(),
+                                QpsLimiter.retryAfterMs(mp.maxQpsPerPrincipal()));
+                    }
+                }
+                if (route.stream() != null) {
+                    // 流式响应：HEADERS（不带 END_STREAM）→ 若干 DATA（gRPC 帧）→ trailers（grpc-status: 0）
+                    sendResponseHeaders(streamId);
+                    streamStarted = true;
+                    StreamSinkImpl sink = new StreamSinkImpl(this, streamId);
+                    route.stream().handle(ctx, body, sink);
+                    sink.end();
+                } else {
+                    byte[] respBody = route.handler().handle(ctx, body);
+                    sendUnary(streamId, respBody);
+                }
+            } catch (DubboxException e) {
+                status = e.code();
+                grpcCode = e.grpcCode();
+                if (streamStarted) sendStreamTrailers(streamId, e); else sendError(streamId, e);
+            } catch (Exception e) {
+                DubboxException de = DubboxException.internal(
+                        e.getMessage() == null ? "stream handler failed" : e.getMessage());
+                status = de.code();
+                grpcCode = de.grpcCode();
+                if (streamStarted) sendStreamTrailers(streamId, de); else sendError(streamId, de);
+            } finally {
+                recordServer(ctx, method, principal, status, grpcCode, 1, body,
+                        System.nanoTime() - started, policyId);
+            }
         }
     }
 
     /** 流式响应写端：send → DATA（gRPC 帧），end → trailers（幂等，handler 提前调用后不再重复写）。 */
-    private static final class StreamSinkImpl implements StreamSink {
-        private final Writer writer;
+    private final class StreamSinkImpl implements StreamSink {
+        private final Conn conn;
         private final int streamId;
         private boolean ended;
 
-        StreamSinkImpl(Writer writer, int streamId) {
-            this.writer = writer;
+        StreamSinkImpl(Conn conn, int streamId) {
+            this.conn = conn;
             this.streamId = streamId;
         }
 
         @Override
         public void send(byte[] message) throws IOException {
             if (ended) throw new IOException("stream already ended");
-            writer.streamData(streamId, message);
+            conn.sendStreamData(streamId, message);
         }
 
         @Override
         public void end() throws IOException {
             if (ended) return;
             ended = true;
-            writer.streamTrailers(streamId, null);
+            conn.sendStreamTrailers(streamId, null);
         }
     }
 
@@ -482,10 +801,15 @@ public final class H2Server implements Server {
         }
     }
 
-    /** 连接级写缓冲：把一帧或 HEADERS+DATA 两帧拼进同一缓冲区后一次 write（减少同步 write 调用与 TLS 记录切分）。 */
+    /**
+     * 连接级写缓冲：小响应把 HEADERS+DATA 拼进同一缓冲区后一次 write（热路径）；
+     * 大响应/受流控帧按 9 字节帧头 + 原始 payload 区间直接写连接 BufferedOutputStream（64 KiB），
+     * 不再为整个响应体分配/拷贝临时数组。所有方法调用方须持有连接 lock。
+     */
     private static final class Writer {
         private final OutputStream out;
         private byte[] buf = new byte[1024];
+        private final byte[] hdr9 = new byte[9];
         private int cachedContentLength = -1;
         private byte[] cachedResponseHeaders;
 
@@ -517,6 +841,18 @@ public final class H2Server implements Server {
             return p + 9;
         }
 
+        private static void writeHeader(byte[] b, int type, int flags, int streamId, int len) {
+            b[0] = (byte) (len >>> 16);
+            b[1] = (byte) (len >>> 8);
+            b[2] = (byte) len;
+            b[3] = (byte) type;
+            b[4] = (byte) flags;
+            b[5] = (byte) ((streamId >>> 24) & 0x7F);
+            b[6] = (byte) (streamId >>> 16);
+            b[7] = (byte) (streamId >>> 8);
+            b[8] = (byte) streamId;
+        }
+
         void frame(int type, int flags, int streamId, byte[] payload, int off, int len) throws IOException {
             ensure(9 + len);
             int p = header(0, type, flags, streamId, len);
@@ -524,14 +860,36 @@ public final class H2Server implements Server {
             out.write(buf, 0, p + len);
         }
 
+        void writeHeaders(int streamId, byte[] block, boolean endStream) throws IOException {
+            int hl = block.length;
+            ensure(9 + hl);
+            int p = header(0, 0x01, endStream ? (0x04 | 0x01) : 0x04, streamId, hl);
+            System.arraycopy(block, 0, buf, p, hl);
+            out.write(buf, 0, p + hl);
+        }
+
+        void writeDataFrame(int streamId, byte[] payload, int off, int len, boolean endStream) throws IOException {
+            writeHeader(hdr9, 0x00, endStream ? 0x01 : 0x00, streamId, len);
+            out.write(hdr9, 0, 9);
+            if (len > 0) out.write(payload, off, len);
+        }
+
         /**
-         * HEADERS(END_HEADERS) + DATA(END_STREAM) 合并为一次 write。
-         * 响应体超过 16 KiB（HTTP/2 默认 max frame size）时按 16384 字节分片为多个 DATA 帧，
-         * 仅最后一帧带 END_STREAM；小响应仍保持 HEADERS+DATA 单帧、单次 write。
+         * 小响应（≤16 KiB）热路径：HEADERS(END_HEADERS) + DATA(END_STREAM) 合并为一次 write；
+         * 大响应（对端窗口足够大时内联）走 HEADERS + 16 KiB 分片直写。
          */
         void response(int streamId, byte[] headers, byte[] body) throws IOException {
             int hl = headers.length, bl = body.length;
-            if (bl > 16384) { responseLarge(streamId, headers, body); return; }
+            if (bl > MAX_FRAME) {
+                writeHeaders(streamId, headers, false);
+                int off = 0;
+                while (off < bl) {
+                    int n = Math.min(MAX_FRAME, bl - off);
+                    writeDataFrame(streamId, body, off, n, off + n >= bl);
+                    off += n;
+                }
+                return;
+            }
             ensure(9 + hl + 9 + bl);
             int p = header(0, 0x01, 0x04, streamId, hl);
             System.arraycopy(headers, 0, buf, p, hl);
@@ -546,51 +904,10 @@ public final class H2Server implements Server {
             out.write(buf, 0, p);
         }
 
-        /**
-         * 大响应直写路径（>16 KiB，P3-1）：HEADERS 单独写，DATA 按 16 KiB 分片，
-         * 每片直接把原始 body 区间写入连接输出流（BufferedOutputStream 64 KiB 缓冲），
-         * 不再把整个响应体拷入 Writer.buf、也不分配与响应体等大的临时数组。
-         */
-        private void responseLarge(int streamId, byte[] headers, byte[] body) throws IOException {
-            int hl = headers.length, bl = body.length;
-            ensure(9 + hl);
-            int p = header(0, 0x01, 0x04, streamId, hl);
-            System.arraycopy(headers, 0, buf, p, hl);
-            out.write(buf, 0, p + hl);
-            int off = 0;
-            byte[] h9 = new byte[9];
-            while (off < bl) {
-                int n = Math.min(16384, bl - off);
-                boolean last = off + n >= bl;
-                writeHeader(h9, 0x00, last ? 0x01 : 0x00, streamId, n);
-                out.write(h9, 0, 9);
-                out.write(body, off, n);
-                off += n;
-            }
-        }
-
-        private static void writeHeader(byte[] b, int type, int flags, int streamId, int len) {
-            b[0] = (byte) (len >>> 16);
-            b[1] = (byte) (len >>> 8);
-            b[2] = (byte) len;
-            b[3] = (byte) type;
-            b[4] = (byte) flags;
-            b[5] = (byte) ((streamId >>> 24) & 0x7F);
-            b[6] = (byte) (streamId >>> 16);
-            b[7] = (byte) (streamId >>> 8);
-            b[8] = (byte) streamId;
-        }
-
         void error(int streamId, DubboxException e) throws IOException {
             byte[] block = buildErrorHeaders(e);
             // trailers-only：HEADERS 携带 grpc-status/grpc-message + dubbox-error-* 摘要，END_STREAM
             frame(0x01, 0x04 | 0x01, streamId, block, 0, block.length);
-        }
-
-        /** 流式响应头：HEADERS(END_HEADERS)，不带 END_STREAM；随即 flush 让客户端进入读流状态。 */
-        void responseHeaders(int streamId, byte[] headers) throws IOException {
-            frame(0x01, 0x04, streamId, headers, 0, headers.length);
-            out.flush();
         }
 
         /** 一条流式消息：gRPC 帧前缀（1B 压缩标志 + 4B 大端长度）+ 消息，超过 16 KiB 分片为多个 DATA 帧。 */
@@ -605,7 +922,7 @@ public final class H2Server implements Server {
             System.arraycopy(message, 0, framed, 5, message.length);
             int off = 0;
             while (off < total) {
-                int n = Math.min(16384, total - off);
+                int n = Math.min(MAX_FRAME, total - off);
                 frame(0x00, 0x00, streamId, framed, off, n);
                 off += n;
             }

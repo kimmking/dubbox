@@ -254,6 +254,22 @@ class StreamingIntegrationTest {
         }
     }
 
+    /**
+     * P3-2 发送流控回归：JDK HttpClient（遵守 WINDOW_UPDATE 的真实对端）在 256 KiB / 1 MiB
+     * 大响应下与分片/窗口记账协同工作；1 MiB 超过默认流/连接窗口（65535）需要多轮窗口更新。
+     */
+    @Test
+    void unaryLargePayloadsRoundTripWithFlowControl() throws Exception {
+        for (int size : new int[]{262144, 1048576}) {
+            byte[] big = new byte[size];
+            for (int i = 0; i < size; i++) big[i] = (byte) (i * 131 + 17);
+            HttpResponse<byte[]> r = post(port, "dubbox.conformance.v1.Echo/Echo", envelope(), big);
+            assertEquals(200, r.statusCode());
+            assertNull(r.headers().firstValue("grpc-status").orElse(null), size + " 字节响应不应出错");
+            assertArrayEquals(big, r.body(), size + " 字节响应应完整回显");
+        }
+    }
+
     private static byte[] concat(byte[]... parts) {
         int n = 0;
         for (byte[] p : parts) n += p.length;
