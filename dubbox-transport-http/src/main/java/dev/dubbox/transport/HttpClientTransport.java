@@ -71,7 +71,7 @@ public final class HttpClientTransport implements Transport, Client {
         }
         HttpResponse<byte[]> resp;
         try {
-            resp = http.send(httpRequest, HttpResponse.BodyHandlers.ofByteArray());
+            resp = http.send(httpRequest, BYTE_ARRAY);
         } catch (java.net.http.HttpTimeoutException e) {
             long deadline = deadlineOf(request);
             if (deadline > 0 && System.currentTimeMillis() >= deadline) {
@@ -105,6 +105,44 @@ public final class HttpClientTransport implements Transport, Client {
                 Long.parseLong(headers.getOrDefault("dubbox-error-retry-after-ms", "0")),
                 headers.getOrDefault("grpc-message", "error"), details);
     }
+
+    /**
+     * 自定义 byte[] 响应订阅器（P3-1）：服务端带 content-length 时按声明长度一次分配精确数组，
+     * 在 onNext 直接把各 ByteBuffer 拷入目标数组；不再走 JDK 内置 ByteArraySubscriber 的
+     * ArrayList<ByteBuffer> 收集 + onComplete join 二次拷贝。无 content-length 时退化为倍增增长。
+     */
+    private static final HttpResponse.BodyHandler<byte[]> BYTE_ARRAY = info -> new HttpResponse.BodySubscriber<byte[]>() {
+        private byte[] dst;
+        private int len;
+        private final java.util.concurrent.CompletableFuture<byte[]> cf = new java.util.concurrent.CompletableFuture<>();
+
+        @Override public void onSubscribe(java.util.concurrent.Flow.Subscription s) { s.request(Long.MAX_VALUE); }
+
+        @Override public void onNext(java.util.List<java.nio.ByteBuffer> items) {
+            if (dst == null) {
+                int declared = -1;
+                var cl = info.headers().firstValue("content-length");
+                if (cl.isPresent()) {
+                    try { declared = Integer.parseInt(cl.get().trim()); } catch (NumberFormatException ignored) { }
+                }
+                dst = new byte[declared > 0 ? declared : 16384];
+            }
+            for (int i = 0, sz = items.size(); i < sz; i++) {
+                java.nio.ByteBuffer bb = items.get(i);
+                int n = bb.remaining();
+                if (len + n > dst.length) dst = java.util.Arrays.copyOf(dst, Math.max(len + n, dst.length * 2));
+                bb.get(dst, len, n);
+                len += n;
+            }
+        }
+
+        @Override public void onError(Throwable t) { cf.completeExceptionally(t); }
+        @Override public void onComplete() {
+            if (dst == null) cf.complete(new byte[0]);
+            else cf.complete(len == dst.length ? dst : java.util.Arrays.copyOf(dst, len));
+        }
+        @Override public java.util.concurrent.CompletionStage<byte[]> getBody() { return cf; }
+    };
 
     /** spec §4.2：同一 gRPC 码 8 下，消息过大 413、限流/预算 429，按 reason 区分。 */
     private static int httpStatusFor(String code, int grpcCode) {

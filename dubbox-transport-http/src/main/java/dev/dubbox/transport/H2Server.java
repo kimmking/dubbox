@@ -197,7 +197,7 @@ public final class H2Server implements Server {
         out.flush();
 
         Hpack hpack = new Hpack(); // 每连接一个：动态表跨 stream 复用（E2 实证：per-stream 新建是 p99 尾延迟主因）
-        Map<Integer, ByteArrayOutputStream> bodies = new HashMap<>(8);
+        Map<Integer, BodyAcc> bodies = new HashMap<>(8);
         Map<Integer, Map<String, String>> pending = new HashMap<>(8);
         Map<Integer, Integer> streamPending = new HashMap<>(8); // 流级窗口攒批计数（大请求体用例：单流可超 1 MiB 初始窗口）
         // 每连接的路由表：路径字符串（HPACK 解码产物）直接查，免去 substring("/") 与 CHM 查找
@@ -219,6 +219,47 @@ public final class H2Server implements Server {
             int flags = fh[4] & 0xFF;
             int streamId = ((fh[5] & 0x7F) << 24) | ((fh[6] & 0xFF) << 16)
                     | ((fh[7] & 0xFF) << 8) | (fh[8] & 0xFF);
+            if (type == 0x00 && (flags & 0x08) == 0) { // DATA（无 PADDED）：直接读入请求体数组，省一次中转拷贝
+                int sp = streamPending.getOrDefault(streamId, 0) + len;
+                if (sp >= (1 << 20)) {
+                    writer.windowUpdate(streamId, sp);
+                    sp = 0;
+                }
+                streamPending.put(streamId, sp);
+                if ((flags & 0x01) != 0) {
+                    streamPending.remove(streamId);
+                    BodyAcc acc = bodies.remove(streamId);
+                    byte[] body;
+                    if (acc == null) {
+                        body = new byte[len];
+                        if (len > 0 && !readFully(in, body, 0, len)) return;
+                    } else {
+                        acc.ensure(len);
+                        if (len > 0 && !readFully(in, acc.buf, acc.len, len)) return;
+                        acc.len += len;
+                        body = acc.finish();
+                    }
+                    Map<String, String> headers = pending.remove(streamId);
+                    handleRequest(writer, routes, streamId, headers == null ? Map.of() : headers, body, principal);
+                } else {
+                    BodyAcc acc = bodies.get(streamId);
+                    if (acc == null) {
+                        int expect = contentLength(pending.get(streamId));
+                        acc = new BodyAcc(expect > 0 ? expect : Math.max(len, 128));
+                        bodies.put(streamId, acc);
+                    }
+                    acc.ensure(len);
+                    if (len > 0 && !readFully(in, acc.buf, acc.len, len)) return;
+                    acc.len += len;
+                }
+                connPending += len + 9;
+                if (connPending >= 65535) {
+                    writer.windowUpdate(0, connPending);
+                    connPending = 0;
+                }
+                if (in.available() == 0) out.flush();
+                continue;
+            }
             if (len > payload.length) payload = new byte[Math.max(len, payload.length * 2)];
             if (len > 0 && !readFully(in, payload, len)) return;
 
@@ -248,20 +289,27 @@ public final class H2Server implements Server {
                         sp = 0;
                     }
                     streamPending.put(streamId, sp);
-                    if ((flags & 0x01) != 0) { // END_STREAM：单帧 body 直接拷贝一次，不建 ByteArrayOutputStream
+                    if ((flags & 0x01) != 0) { // END_STREAM：单帧 body 直接拷贝一次，多帧走 BodyAcc（无二次拷贝）
                         streamPending.remove(streamId);
-                        ByteArrayOutputStream acc = bodies.remove(streamId);
+                        BodyAcc acc = bodies.remove(streamId);
                         byte[] body;
                         if (acc == null) {
                             body = java.util.Arrays.copyOf(payload, len);
                         } else {
-                            acc.write(payload, 0, len);
-                            body = acc.toByteArray();
+                            acc.append(payload, 0, len);
+                            body = acc.finish();
                         }
                         Map<String, String> headers = pending.remove(streamId);
                         handleRequest(writer, routes, streamId, headers == null ? Map.of() : headers, body, principal);
                     } else {
-                        bodies.computeIfAbsent(streamId, k -> new ByteArrayOutputStream(128)).write(payload, 0, len);
+                        BodyAcc acc = bodies.get(streamId);
+                        if (acc == null) {
+                            Map<String, String> hdrs = pending.get(streamId);
+                            int expect = contentLength(hdrs);
+                            acc = new BodyAcc(expect > 0 ? expect : Math.max(len, 128));
+                            bodies.put(streamId, acc);
+                        }
+                        acc.append(payload, 0, len);
                     }
                 }
                 case 0x04 -> { // SETTINGS：非 ACK 时回 ACK
@@ -344,7 +392,7 @@ public final class H2Server implements Server {
                 sink.end();
             } else {
                 byte[] respBody = route.handler().handle(ctx, body);
-                writer.response(streamId, Hpack.RESPONSE_HEADERS, respBody);
+                writer.response(streamId, writer.responseHeaders(respBody.length), respBody);
             }
         } catch (DubboxException e) {
             status = e.code();
@@ -438,8 +486,19 @@ public final class H2Server implements Server {
     private static final class Writer {
         private final OutputStream out;
         private byte[] buf = new byte[1024];
+        private int cachedContentLength = -1;
+        private byte[] cachedResponseHeaders;
 
         Writer(OutputStream out) { this.out = out; }
+
+        /** 每连接缓存上一次的 unary 响应头块（基准/服务场景响应体长度稳定时零分配）。 */
+        byte[] responseHeaders(int contentLength) {
+            if (contentLength == cachedContentLength) return cachedResponseHeaders;
+            byte[] h = Hpack.responseHeaders(contentLength);
+            cachedContentLength = contentLength;
+            cachedResponseHeaders = h;
+            return h;
+        }
 
         private void ensure(int n) {
             if (buf.length < n) buf = new byte[Math.max(n, buf.length * 2)];
@@ -472,25 +531,54 @@ public final class H2Server implements Server {
          */
         void response(int streamId, byte[] headers, byte[] body) throws IOException {
             int hl = headers.length, bl = body.length;
-            int chunks = bl <= 16384 ? 1 : (bl + 16383) / 16384;
-            ensure(9 + hl + 9 * chunks + bl);
+            if (bl > 16384) { responseLarge(streamId, headers, body); return; }
+            ensure(9 + hl + 9 + bl);
             int p = header(0, 0x01, 0x04, streamId, hl);
             System.arraycopy(headers, 0, buf, p, hl);
             p += hl;
-            int off = 0;
             if (bl == 0) {
                 p = header(p, 0x00, 0x01, streamId, 0);
             } else {
-                while (off < bl) {
-                    int n = Math.min(16384, bl - off);
-                    boolean last = off + n >= bl;
-                    p = header(p, 0x00, last ? 0x01 : 0x00, streamId, n);
-                    System.arraycopy(body, off, buf, p, n);
-                    p += n;
-                    off += n;
-                }
+                p = header(p, 0x00, 0x01, streamId, bl);
+                System.arraycopy(body, 0, buf, p, bl);
+                p += bl;
             }
             out.write(buf, 0, p);
+        }
+
+        /**
+         * 大响应直写路径（>16 KiB，P3-1）：HEADERS 单独写，DATA 按 16 KiB 分片，
+         * 每片直接把原始 body 区间写入连接输出流（BufferedOutputStream 64 KiB 缓冲），
+         * 不再把整个响应体拷入 Writer.buf、也不分配与响应体等大的临时数组。
+         */
+        private void responseLarge(int streamId, byte[] headers, byte[] body) throws IOException {
+            int hl = headers.length, bl = body.length;
+            ensure(9 + hl);
+            int p = header(0, 0x01, 0x04, streamId, hl);
+            System.arraycopy(headers, 0, buf, p, hl);
+            out.write(buf, 0, p + hl);
+            int off = 0;
+            byte[] h9 = new byte[9];
+            while (off < bl) {
+                int n = Math.min(16384, bl - off);
+                boolean last = off + n >= bl;
+                writeHeader(h9, 0x00, last ? 0x01 : 0x00, streamId, n);
+                out.write(h9, 0, 9);
+                out.write(body, off, n);
+                off += n;
+            }
+        }
+
+        private static void writeHeader(byte[] b, int type, int flags, int streamId, int len) {
+            b[0] = (byte) (len >>> 16);
+            b[1] = (byte) (len >>> 8);
+            b[2] = (byte) len;
+            b[3] = (byte) type;
+            b[4] = (byte) flags;
+            b[5] = (byte) ((streamId >>> 24) & 0x7F);
+            b[6] = (byte) (streamId >>> 16);
+            b[7] = (byte) (streamId >>> 8);
+            b[8] = (byte) streamId;
         }
 
         void error(int streamId, DubboxException e) throws IOException {
@@ -548,6 +636,46 @@ public final class H2Server implements Server {
         }
     }
 
+    /** 请求体累加器：按 content-length 预分配，避免 ByteArrayOutputStream 多次扩容与 toByteArray 二次拷贝。 */
+    private static final class BodyAcc {
+        private byte[] buf;
+        private int len;
+
+        BodyAcc(int initial) {
+            this.buf = new byte[Math.max(initial, 1)];
+        }
+
+        void ensure(int n) {
+            int need = len + n;
+            if (need > buf.length) {
+                int cap = Math.max(need, buf.length * 2);
+                buf = java.util.Arrays.copyOf(buf, cap);
+            }
+        }
+
+        void append(byte[] src, int off, int n) {
+            ensure(n);
+            System.arraycopy(src, off, buf, len, n);
+            len += n;
+        }
+
+        byte[] finish() {
+            return len == buf.length ? buf : java.util.Arrays.copyOf(buf, len);
+        }
+    }
+
+    private static int contentLength(Map<String, String> hdrs) {
+        if (hdrs == null) return 0;
+        String v = hdrs.get("content-length");
+        if (v == null) return 0;
+        try {
+            int n = Integer.parseInt(v);
+            return n > 0 && n <= (8 << 20) ? n : 0;
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
     private static byte[] buildErrorHeaders(DubboxException e) {
         // 静态索引：:status 200（0x88）+ 字面量头（无索引）：grpc-status、grpc-message、dubbox-error-* 摘要
         ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -592,11 +720,15 @@ public final class H2Server implements Server {
     }
 
     private static boolean readFully(InputStream in, byte[] b, int len) throws IOException {
-        int off = 0;
-        while (off < len) {
-            int n = in.read(b, off, len - off);
+        return readFully(in, b, 0, len);
+    }
+
+    private static boolean readFully(InputStream in, byte[] b, int off, int len) throws IOException {
+        int p = off, end = off + len;
+        while (p < end) {
+            int n = in.read(b, p, end - p);
             if (n < 0) return false;
-            off += n;
+            p += n;
         }
         return true;
     }
