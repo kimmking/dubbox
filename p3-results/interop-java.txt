@@ -1,0 +1,14 @@
+PASS grpc-java unary 262144 bytes (140 ms)
+PASS grpc-java client-stream 262144 bytes (4 messages)
+PASS grpc-java server-stream 262144 bytes x3
+PASS grpc-java full-duplex 262144 + 65536 bytes
+PASS grpc-java unary 1048576 bytes (26 ms)
+PASS grpc-java client-stream 1048576 bytes (4 messages)
+PASS grpc-java server-stream 1048576 bytes x3
+PASS grpc-java full-duplex 1048576 + 262144 bytes
+PASS grpc-java unary 4194304 bytes (32 ms)
+PASS grpc-java client-stream 4194304 bytes (4 messages)
+PASS grpc-java server-stream 4194304 bytes x3
+PASS grpc-java full-duplex 4194304 + 1048576 bytes
+PASS grpc-java deadline -> DEADLINE_EXCEEDED (252 ms)
+ALL PASS grpc-java

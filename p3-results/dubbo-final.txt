@@ -1,0 +1,9 @@
+=== round 1 dubbo 256KiB
+{"scenario":"sequential","payload_bytes":262144,"n":20000,"errors":0,"mean_us":418.1,"p50_us":373.2,"p99_us":849.0,"rps":2391}
+{"scenario":"concurrent8","payload_bytes":262144,"n":24000,"errors":0,"mean_us":1356.4,"p50_us":1183.6,"p99_us":4256.5,"rps":737}
+=== round 2 dubbo 256KiB
+{"scenario":"sequential","payload_bytes":262144,"n":20000,"errors":0,"mean_us":424.6,"p50_us":378.3,"p99_us":894.7,"rps":2354}
+{"scenario":"concurrent8","payload_bytes":262144,"n":24000,"errors":0,"mean_us":1362.2,"p50_us":1206.8,"p99_us":4083.8,"rps":734}
+=== round 3 dubbo 256KiB
+{"scenario":"sequential","payload_bytes":262144,"n":20000,"errors":0,"mean_us":412.7,"p50_us":373.6,"p99_us":850.6,"rps":2423}
+{"scenario":"concurrent8","payload_bytes":262144,"n":24000,"errors":0,"mean_us":1434.3,"p50_us":1211.2,"p99_us":4142.7,"rps":697}

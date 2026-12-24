@@ -96,3 +96,20 @@ concurrent8 中位 mean 112.8 vs 158.1 µs（低 29%）、p99 269.7 vs 403.3 µs
 
 - 256 KiB 段 Dubbox sequential mean/p50 落后：响应整包拷入 `Writer` 写缓冲 + JDK HttpClient 读路径，未做优化，仅记录事实。
 - 未覆盖：流式、带治理/策略/遥测、跨机 RTT > 0、Dubbo 侧开启 TLS 的对照。
+
+### 5.6 P3 复测（2026-12-24，同机同轮，3 轮中位数）
+
+基线 = P3-1/P3-2/P3-3 内核（分片直写 + 客户端按 content-length 精确分配 + 发送流控）。原始输出：`p3-results/kb-final.txt`、`p3-results/dubbo-final.txt`。
+
+| payload | 场景 | 指标 | Dubbox（mTLS） | Dubbo 3.3（明文） | 差距 | 对比 §5.2 |
+|---|---|---|---|---|---|---|
+| 64 B | sequential | mean / p50 / p99 | **49.2 / 38.9 / 131.2** | —（§5.2 基线 87.5 / — / 336.1） | 无回归 | mean +0.8%，p99 −9.8% |
+| 64 B | concurrent8 | mean / p50 / p99 | **115.0 / 94.0 / 289.1** | —（基线 173.0 / — / 432.0） | 无回归 | mean +5.4%，p99 +1.8%（<3%） |
+| 256 KiB | sequential | mean / p50 / p99 | 451.7 / 421.0 / **719.5** | **418.1 / 373.6** / 850.6 | +8.0% / +12.7% / **−15.4%** | mean −7.3%，p50 −9.0%，p99 −10.1% |
+| 256 KiB | concurrent8 | mean / p50 / p99 | **1157.5 / 1027.6 / 2510.9** | 1362.2 / 1206.8 / 4142.7 | **−15.0%** / −14.9% / **−39.4%** | mean −8.9%，p99 −9.8% |
+
+结论：
+
+- 256 KiB sequential mean 仍高于 Dubbo 同轮（451.7 vs 418.1 µs，+8.0%），未达到 ROADMAP「≤417 µs」验收；JFR 归因客户端 JDK TLS 1.3 解密约占 33% 样本（Dubbo 侧为明文），服务端拷贝路径已非瓶颈。
+- 64 B 热路径无回归（seq mean +0.8%、conc8 p99 +1.8%）；concurrent8 大包 mean/p99 均优于 Dubbo。
+- 公平对比需 Dubbo 侧同开 TLS 或跨机 RTT（ROADMAP 主题 4）。

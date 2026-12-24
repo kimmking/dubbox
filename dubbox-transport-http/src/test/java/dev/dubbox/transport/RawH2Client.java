@@ -116,9 +116,11 @@ final class RawH2Client implements AutoCloseable {
         literal(block, ":scheme", "http");
         literal(block, ":authority", "127.0.0.1");
         literal(block, ":path", headers.getOrDefault(":path", "/"));
-        literal(block, "content-type", "application/dubbox+proto");
+        literal(block, "content-type", headers.getOrDefault("content-type", "application/dubbox+proto"));
         for (Map.Entry<String, String> e : headers.entrySet()) {
-            if (!e.getKey().startsWith(":")) literal(block, e.getKey(), e.getValue());
+            if (!e.getKey().startsWith(":") && !e.getKey().equals("content-type")) {
+                literal(block, e.getKey(), e.getValue());
+            }
         }
         byte[] b = block.toByteArray();
         synchronized (out) {

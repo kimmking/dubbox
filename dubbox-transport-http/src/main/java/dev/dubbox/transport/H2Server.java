@@ -343,11 +343,7 @@ public final class H2Server implements Server {
                         if (!streams.isEmpty()) {
                             StreamState dst = streams.get(streamId);
                             if (dst != null && dst.route.duplex() != null) {
-                                if (len > 0) {
-                                    if (len > payload.length) payload = new byte[Math.max(len, payload.length * 2)];
-                                    if (!readFully(in, payload, 0, len)) return;
-                                    feedDuplex(dst, payload, 0, len);
-                                }
+                                if (len > 0 && !readDuplexData(dst, in, len)) return;
                                 if ((flags & 0x01) != 0) {
                                     dst.requestHalfClosed = true;
                                     dst.inbound.offer(Event.HALF_CLOSE);
@@ -595,13 +591,13 @@ public final class H2Server implements Server {
         }
 
         /** unary 响应：窗口足够走读线程内联单次写（热路径）；否则挂入流队列由写调度线程按窗口/轮转发。 */
-        void sendUnary(int streamId, byte[] body) throws IOException {
-            byte[] headers = writer.responseHeaders(body.length);
+        void sendUnary(int streamId, byte[] body, boolean grpc) throws IOException {
+            byte[] headers = writer.responseHeaders(body.length, grpc);
             synchronized (lock) {
                 if (closed) return;
                 int bl = body.length;
                 if (bl <= connSendWindow && bl <= peerInitialWindow) {
-                    writer.response(streamId, headers, body);
+                    writer.response(streamId, headers, body, grpc);
                     connSendWindow -= bl;
                     return;
                 }
@@ -610,21 +606,28 @@ public final class H2Server implements Server {
                 writer.writeHeaders(streamId, headers, false);
                 os.data.addLast(new Chunk(body, 0, bl));
                 os.queuedBytes = bl;
-                os.endOnData = true;
+                if (grpc) {
+                    os.endOnData = false;
+                    os.trailers = OK_TRAILERS; // gRPC 客户端要求 DATA 后跟 trailers(grpc-status: 0)
+                } else {
+                    os.endOnData = true;
+                }
                 enqueueReadyLocked(os);
                 ensureWriterLocked();
             }
         }
 
-        void sendError(int streamId, DubboxException e) throws IOException {
+        void sendError(int streamId, DubboxException e, boolean grpc) throws IOException {
             synchronized (lock) {
-                if (!closed) writer.error(streamId, e);
+                if (!closed) writer.error(streamId, e, grpc);
             }
         }
 
-        void sendResponseHeaders(int streamId) throws IOException {
+        void sendResponseHeaders(int streamId, boolean grpc) throws IOException {
             synchronized (lock) {
-                if (!closed) writer.writeHeaders(streamId, Hpack.RESPONSE_HEADERS, false);
+                if (!closed) {
+                    writer.writeHeaders(streamId, grpc ? Hpack.GRPC_RESPONSE_HEADERS : Hpack.RESPONSE_HEADERS, false);
+                }
             }
         }
 
@@ -636,13 +639,26 @@ public final class H2Server implements Server {
 
         /** 流式消息入队：gRPC 帧前缀 + 消息，受流级/连接级发送窗口与 1 MiB 流级背压水位约束。 */
         void enqueueStreamMessage(StreamState st, byte[] message) throws IOException {
-            byte[] framed = new byte[5 + message.length];
-            framed[1] = (byte) (message.length >>> 24);
-            framed[2] = (byte) (message.length >>> 16);
-            framed[3] = (byte) (message.length >>> 8);
-            framed[4] = (byte) message.length;
-            System.arraycopy(message, 0, framed, 5, message.length);
+            int total = 5 + message.length;
             synchronized (lock) {
+                if (closed) throw new IOException("connection closed");
+                if (st.cancelled) throw new IOException("stream cancelled");
+                OutStream cur = outStreams.get(st.id);
+                // 热路径（全双工逐条回显）：该流无排队数据且连接/流窗口足够时，handler 线程内联直写并 flush，
+                // 免去入队/唤醒写线程与整包 framed 拷贝（流式吞吐关键路径）。
+                if ((cur == null || (cur.data.isEmpty() && cur.trailers == null && !cur.queued))
+                        && total <= connSendWindow
+                        && total <= (cur == null ? peerInitialWindow : cur.sendWindow)) {
+                    if (cur == null) {
+                        cur = new OutStream(st.id, peerInitialWindow);
+                        outStreams.put(st.id, cur);
+                    }
+                    writer.streamMessage(st.id, message);
+                    cur.sendWindow -= total;
+                    connSendWindow -= total;
+                    out.flush();
+                    return;
+                }
                 while (!st.cancelled && !closed && outQueuedLocked(st.id) > STREAM_HIGH_WATER) {
                     try {
                         lock.wait(50);
@@ -653,6 +669,12 @@ public final class H2Server implements Server {
                 }
                 if (closed) throw new IOException("connection closed");
                 if (st.cancelled) throw new IOException("stream cancelled");
+                byte[] framed = new byte[total];
+                framed[1] = (byte) (message.length >>> 24);
+                framed[2] = (byte) (message.length >>> 16);
+                framed[3] = (byte) (message.length >>> 8);
+                framed[4] = (byte) message.length;
+                System.arraycopy(message, 0, framed, 5, message.length);
                 OutStream os = outStreams.get(st.id);
                 if (os == null) {
                     os = new OutStream(st.id, peerInitialWindow);
@@ -814,11 +836,12 @@ public final class H2Server implements Server {
         private void handleRequest(int streamId, Map<String, String> h, byte[] body) throws IOException {
             String path = h.getOrDefault(":path", "");
             String method = path.startsWith("/") ? path.substring(1) : path;
+            boolean grpc = isGrpc(h);
             Route route = routes.get(path);
             if (route == null) {
                 long started = System.nanoTime();
                 DubboxException e = DubboxException.unknownMethod(method);
-                sendError(streamId, e);
+                sendError(streamId, e, grpc);
                 recordServer(null, method, principal, e.code(), e.grpcCode(), 1, body,
                         System.nanoTime() - started, null);
                 return;
@@ -855,24 +878,24 @@ public final class H2Server implements Server {
                 }
                 if (route.stream() != null) {
                     // 流式响应：HEADERS（不带 END_STREAM）→ 若干 DATA（gRPC 帧）→ trailers（grpc-status: 0）
-                    sendResponseHeaders(streamId);
+                    sendResponseHeaders(streamId, grpc);
                     streamStarted = true;
                     async = true;
                     startLegacyStream(streamId, route, ctx, body, method, principal, started, policyId);
                 } else {
                     byte[] respBody = route.handler().handle(ctx, body);
-                    sendUnary(streamId, respBody);
+                    sendUnary(streamId, respBody, grpc);
                 }
             } catch (DubboxException e) {
                 status = e.code();
                 grpcCode = e.grpcCode();
-                if (streamStarted) sendStreamTrailers(streamId, e); else sendError(streamId, e);
+                if (streamStarted) sendStreamTrailers(streamId, e); else sendError(streamId, e, grpc);
             } catch (Exception e) {
                 DubboxException de = DubboxException.internal(
                         e.getMessage() == null ? "stream handler failed" : e.getMessage());
                 status = de.code();
                 grpcCode = de.grpcCode();
-                if (streamStarted) sendStreamTrailers(streamId, de); else sendError(streamId, de);
+                if (streamStarted) sendStreamTrailers(streamId, de); else sendError(streamId, de, grpc);
             } finally {
                 if (!async) {
                     recordServer(ctx, method, principal, status, grpcCode, 1, body,
@@ -887,6 +910,7 @@ public final class H2Server implements Server {
                 throws IOException {
             String path = h.getOrDefault(":path", "");
             String method = path.startsWith("/") ? path.substring(1) : path;
+            boolean grpc = isGrpc(h);
             long started = System.nanoTime();
             CallContext ctx = null;
             boolean headersSent = false;
@@ -909,7 +933,7 @@ public final class H2Server implements Server {
                                 QpsLimiter.retryAfterMs(mp.maxQpsPerPrincipal()));
                     }
                 }
-                sendResponseHeaders(streamId); // 立即发响应头，客户端可据此进入全双工读写
+                sendResponseHeaders(streamId, grpc); // 立即发响应头，客户端可据此进入全双工读写
                 headersSent = true;
                 StreamState st = new StreamState(streamId, route, ctx, method, principal, 0, started, policyId);
                 st.sink = new StreamSinkImpl(this, st);
@@ -924,13 +948,13 @@ public final class H2Server implements Server {
                 st.handlerThread = startThread("dubbox-stream", () -> runDuplexHandler(st, handler));
                 if (st.cancelled) st.handlerThread.interrupt();
             } catch (DubboxException e) {
-                if (headersSent) sendStreamTrailers(streamId, e); else sendError(streamId, e);
+                if (headersSent) sendStreamTrailers(streamId, e); else sendError(streamId, e, grpc);
                 recordServer(ctx, method, principal, e.code(), e.grpcCode(), 1, EMPTY,
                         System.nanoTime() - started, null);
             } catch (Exception e) {
                 DubboxException de = DubboxException.internal(
                         e.getMessage() == null ? "stream handler failed" : e.getMessage());
-                if (headersSent) sendStreamTrailers(streamId, de); else sendError(streamId, de);
+                if (headersSent) sendStreamTrailers(streamId, de); else sendError(streamId, de, grpc);
                 recordServer(ctx, method, principal, de.code(), de.grpcCode(), 1, EMPTY,
                         System.nanoTime() - started, null);
             }
@@ -1065,32 +1089,96 @@ public final class H2Server implements Server {
             if (st.handlerDone && st.requestHalfClosed) streams.remove(st.id, st);
         }
 
-        /** 全双工入站 gRPC 帧解析：跨 DATA 帧拼帧，完整消息入队交给 handler 线程（不阻塞读线程）。 */
+        /**
+         * 全双工入站 gRPC 帧解析（内存版，PADDED 回退路径）：按「5 字节帧头 → 精确长度消息体」状态机
+         * 直接写入目标消息数组，完整消息入队交给 handler 线程（不再经过整包 parseBuf + 二次拷贝）。
+         */
         private void feedDuplex(StreamState st, byte[] src, int off, int n) {
             if (st.cancelled || n <= 0) return;
-            int need = st.parseLen + n;
-            if (need > st.parseBuf.length) {
-                st.parseBuf = Arrays.copyOf(st.parseBuf, Math.max(need, st.parseBuf.length * 2));
-            }
-            System.arraycopy(src, off, st.parseBuf, st.parseLen, n);
-            st.parseLen = need;
-            int p = 0;
-            while (st.parseLen - p >= 5) {
-                int mlen = ((st.parseBuf[p + 1] & 0xFF) << 24) | ((st.parseBuf[p + 2] & 0xFF) << 16)
-                        | ((st.parseBuf[p + 3] & 0xFF) << 8) | (st.parseBuf[p + 4] & 0xFF);
-                if (mlen < 0 || mlen > (4 << 20)) {
-                    st.parseLen = 0; // 非法帧长度：丢弃缓冲
-                    return;
+            int p = off, end = off + n;
+            while (p < end) {
+                if (st.curMsg == null) {
+                    int need = 5 - st.parseLen;
+                    int take = Math.min(need, end - p);
+                    System.arraycopy(src, p, st.parseBuf, st.parseLen, take);
+                    st.parseLen += take;
+                    p += take;
+                    if (st.parseLen == 5) {
+                        int mlen = ((st.parseBuf[1] & 0xFF) << 24) | ((st.parseBuf[2] & 0xFF) << 16)
+                                | ((st.parseBuf[3] & 0xFF) << 8) | (st.parseBuf[4] & 0xFF);
+                        st.parseLen = 0;
+                        if (mlen < 0 || mlen > (4 << 20)) return; // 非法帧长度：丢弃后续
+                        if (mlen == 0) {
+                            st.inbound.offer(Event.message(new byte[0]));
+                            continue;
+                        }
+                        st.curMsg = new byte[mlen];
+                        st.curLen = 0;
+                    }
+                } else {
+                    int take = Math.min(st.curMsg.length - st.curLen, end - p);
+                    System.arraycopy(src, p, st.curMsg, st.curLen, take);
+                    st.curLen += take;
+                    p += take;
+                    if (st.curLen == st.curMsg.length) {
+                        st.inbound.offer(Event.message(st.curMsg));
+                        st.curMsg = null;
+                    }
                 }
-                if (st.parseLen - p < 5 + mlen) break;
-                byte[] msg = Arrays.copyOfRange(st.parseBuf, p + 5, p + 5 + mlen);
-                p += 5 + mlen;
-                st.inbound.offer(Event.message(msg));
             }
-            if (p > 0) {
-                System.arraycopy(st.parseBuf, p, st.parseBuf, 0, st.parseLen - p);
-                st.parseLen -= p;
+        }
+
+        /**
+         * 全双工入站 gRPC 帧解析（DATA 无 PADDED 热路径）：直接从连接读入目标消息数组
+         * （帧头 5 字节 + 消息体按 DATA 分片），零中间拷贝；读满返回 true。
+         */
+        private boolean readDuplexData(StreamState st, InputStream in, int len) throws IOException {
+            if (st.cancelled) {
+                return len == 0 || skipFully(in, len);
             }
+            int remaining = len;
+            while (remaining > 0) {
+                if (st.curMsg == null) {
+                    int need = Math.min(5 - st.parseLen, remaining);
+                    if (!readFully(in, st.parseBuf, st.parseLen, need)) return false;
+                    st.parseLen += need;
+                    remaining -= need;
+                    if (st.parseLen == 5) {
+                        int mlen = ((st.parseBuf[1] & 0xFF) << 24) | ((st.parseBuf[2] & 0xFF) << 16)
+                                | ((st.parseBuf[3] & 0xFF) << 8) | (st.parseBuf[4] & 0xFF);
+                        st.parseLen = 0;
+                        if (mlen < 0 || mlen > (4 << 20)) return skipFully(in, remaining); // 非法帧长度
+                        if (mlen == 0) {
+                            st.inbound.offer(Event.message(new byte[0]));
+                            continue;
+                        }
+                        st.curMsg = new byte[mlen];
+                        st.curLen = 0;
+                    }
+                } else {
+                    int take = Math.min(st.curMsg.length - st.curLen, remaining);
+                    if (!readFully(in, st.curMsg, st.curLen, take)) return false;
+                    st.curLen += take;
+                    remaining -= take;
+                    if (st.curLen == st.curMsg.length) {
+                        st.inbound.offer(Event.message(st.curMsg));
+                        st.curMsg = null;
+                    }
+                }
+            }
+            return true;
+        }
+
+        private boolean skipFully(InputStream in, int n) throws IOException {
+            if (n <= 0) return true;
+            byte[] sink = new byte[Math.min(n, 1 << 16)];
+            int left = n;
+            while (left > 0) {
+                int take = Math.min(sink.length, left);
+                if (!readFully(in, sink, 0, take)) return false;
+                left -= take;
+            }
+            return true;
         }
     }
 
@@ -1151,8 +1239,10 @@ public final class H2Server implements Server {
         final long startedNanos;
         final String policyId;
         final LinkedBlockingQueue<Event> inbound = new LinkedBlockingQueue<>();
-        byte[] parseBuf = new byte[256];
+        final byte[] parseBuf = new byte[5];
         int parseLen;
+        byte[] curMsg;
+        int curLen;
         byte[] legacyBody;
         volatile StreamSinkImpl sink;
         volatile boolean cancelled;
@@ -1248,13 +1338,23 @@ public final class H2Server implements Server {
         private final OutputStream out;
         private byte[] buf = new byte[1024];
         private final byte[] hdr9 = new byte[9];
+        private final byte[] prefix5 = new byte[5];
         private int cachedContentLength = -1;
         private byte[] cachedResponseHeaders;
+        private int cachedGrpcLength = -1;
+        private byte[] cachedGrpcHeaders;
 
         Writer(OutputStream out) { this.out = out; }
 
         /** 每连接缓存上一次的 unary 响应头块（基准/服务场景响应体长度稳定时零分配）。 */
-        byte[] responseHeaders(int contentLength) {
+        byte[] responseHeaders(int contentLength, boolean grpc) {
+            if (grpc) {
+                if (contentLength == cachedGrpcLength) return cachedGrpcHeaders;
+                byte[] h = Hpack.grpcResponseHeaders(contentLength);
+                cachedGrpcLength = contentLength;
+                cachedGrpcHeaders = h;
+                return h;
+            }
             if (contentLength == cachedContentLength) return cachedResponseHeaders;
             byte[] h = Hpack.responseHeaders(contentLength);
             cachedContentLength = contentLength;
@@ -1315,37 +1415,74 @@ public final class H2Server implements Server {
         /**
          * 小响应（≤16 KiB）热路径：HEADERS(END_HEADERS) + DATA(END_STREAM) 合并为一次 write；
          * 大响应（对端窗口足够大时内联）走 HEADERS + 16 KiB 分片直写。
+         * grpcTrailers=true（gRPC 兼容形态）：DATA 不带 END_STREAM，末尾追加 trailers(grpc-status: 0)。
          */
-        void response(int streamId, byte[] headers, byte[] body) throws IOException {
+        void response(int streamId, byte[] headers, byte[] body, boolean grpcTrailers) throws IOException {
             int hl = headers.length, bl = body.length;
             if (bl > MAX_FRAME) {
                 writeHeaders(streamId, headers, false);
                 int off = 0;
                 while (off < bl) {
                     int n = Math.min(MAX_FRAME, bl - off);
-                    writeDataFrame(streamId, body, off, n, off + n >= bl);
+                    writeDataFrame(streamId, body, off, n, !grpcTrailers && off + n >= bl);
                     off += n;
                 }
+                if (grpcTrailers) writeHeaders(streamId, OK_TRAILERS, true);
                 return;
             }
-            ensure(9 + hl + 9 + bl);
+            int tl = grpcTrailers ? OK_TRAILERS.length : 0;
+            ensure(9 + hl + 9 + bl + (grpcTrailers ? 9 + tl : 0));
             int p = header(0, 0x01, 0x04, streamId, hl);
             System.arraycopy(headers, 0, buf, p, hl);
             p += hl;
             if (bl == 0) {
-                p = header(p, 0x00, 0x01, streamId, 0);
+                p = header(p, 0x00, grpcTrailers ? 0x00 : 0x01, streamId, 0);
             } else {
-                p = header(p, 0x00, 0x01, streamId, bl);
+                p = header(p, 0x00, grpcTrailers ? 0x00 : 0x01, streamId, bl);
                 System.arraycopy(body, 0, buf, p, bl);
                 p += bl;
+            }
+            if (grpcTrailers) {
+                p = header(p, 0x01, 0x04 | 0x01, streamId, tl);
+                System.arraycopy(OK_TRAILERS, 0, buf, p, tl);
+                p += tl;
             }
             out.write(buf, 0, p);
         }
 
-        void error(int streamId, DubboxException e) throws IOException {
-            byte[] block = buildErrorHeaders(e);
+        void error(int streamId, DubboxException e, boolean grpc) throws IOException {
+            byte[] block = buildErrorHeaders(e, grpc);
             // trailers-only：HEADERS 携带 grpc-status/grpc-message + dubbox-error-* 摘要，END_STREAM
             frame(0x01, 0x04 | 0x01, streamId, block, 0, block.length);
+        }
+
+        /**
+         * 流式消息直写（调用方持锁且窗口足够）：5 字节 gRPC 前缀 + 消息体按 16 KiB 分片写 DATA 帧，
+         * 不分配整包 framed 缓冲、不二次拷贝（前缀与消息体分段写入连接写缓冲）。
+         */
+        void streamMessage(int streamId, byte[] message) throws IOException {
+            int total = 5 + message.length;
+            prefix5[0] = 0;
+            prefix5[1] = (byte) (message.length >>> 24);
+            prefix5[2] = (byte) (message.length >>> 16);
+            prefix5[3] = (byte) (message.length >>> 8);
+            prefix5[4] = (byte) message.length;
+            int off = 0;
+            while (off < total) {
+                int n = Math.min(MAX_FRAME, total - off);
+                writeHeader(hdr9, 0x00, 0x00, streamId, n);
+                out.write(hdr9, 0, 9);
+                int p = 0;
+                if (off < 5) {
+                    int pn = Math.min(n, 5 - off);
+                    out.write(prefix5, off, pn);
+                    p += pn;
+                }
+                if (p < n) {
+                    out.write(message, off + p - 5, n - p);
+                }
+                off += n;
+            }
         }
 
         /** 一条流式消息：gRPC 帧前缀（1B 压缩标志 + 4B 大端长度）+ 消息，超过 16 KiB 分片为多个 DATA 帧。 */
@@ -1517,12 +1654,23 @@ public final class H2Server implements Server {
         return t;
     }
 
-    private static byte[] buildErrorHeaders(DubboxException e) {
-        // 静态索引：:status 200（0x88）+ 字面量头（无索引）：grpc-status、grpc-message、dubbox-error-* 摘要
+    private static byte[] buildErrorHeaders(DubboxException e, boolean grpc) {
+        // 静态索引：:status 200（0x88）+ 字面量头（无索引）：grpc-status、grpc-message、dubbox-error-* 摘要；
+        // gRPC 兼容形态额外带 content-type: application/grpc（gRPC 客户端校验响应内容类型）
         ByteArrayOutputStream out = new ByteArrayOutputStream();
-        out.write(0x88);
+        if (grpc) {
+            out.write(Hpack.GRPC_RESPONSE_HEADERS, 0, Hpack.GRPC_RESPONSE_HEADERS.length);
+        } else {
+            out.write(0x88);
+        }
         appendErrorFields(out, e);
         return out.toByteArray();
+    }
+
+    /** 请求 content-type 以 application/grpc 开头即按 gRPC 兼容形态响应（spec §2）。 */
+    private static boolean isGrpc(Map<String, String> h) {
+        String ct = h.get("content-type");
+        return ct != null && ct.startsWith("application/grpc");
     }
 
     /** 错误摘要字段（grpc-status / grpc-message / dubbox-error-*）：trailers-only 头块与流 trailers 共用。 */

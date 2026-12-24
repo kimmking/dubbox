@@ -4,11 +4,11 @@
 
 ## 总览
 
-| # | 主题 | 优先级 | 现状锚点 | 预计产出 |
-|---|---|---|---|---|
-| 1 | 大包响应拷贝路径优化 | P0 | 256 KiB seq mean 487.2 vs Dubbo 417.3 µs（+16.8%）、p50 +24.8% | 内核改动 + 基准刷新 |
-| 2 | HTTP/2 发送流控与多路复用公平性 | P0 | 服务端忽略 `WINDOW_UPDATE`；实测到 1 MiB 可通，但无窗口管理 | 流控实现 + 对照实验 |
-| 3 | 全双工流式与取消/超时语义 | P0 | 现为 half-duplex bidi，无 client-stream、无 RST_STREAM 取消语义 | 内核 + 三语言 SDK + conformance 用例 |
+| # | 主题 | 优先级 | 现状锚点 | 预计产出 | 状态 |
+|---|---|---|---|---|---|
+| 1 | 大包响应拷贝路径优化 | P0 | 256 KiB seq mean 487.2 vs Dubbo 417.3 µs（+16.8%）、p50 +24.8% | 内核改动 + 基准刷新 | **已处理（2026-12-24）**：mean 451.7 vs 418.1（+8.0%，未达 ≤417）、p99 −15.4%、64 B 无回归；见 `p3-results/P3-RESULTS.md` |
+| 2 | HTTP/2 发送流控与多路复用公平性 | P0 | 服务端忽略 `WINDOW_UPDATE`；实测到 1 MiB 可通，但无窗口管理 | 流控实现 + 对照实验 | **已处理**：连接/流级窗口 + 轮转调度；gRPC-Java/Go 1.66.0 对端全 PASS；`FlowControlTest` 4 用例 |
+| 3 | 全双工流式与取消/超时语义 | P0 | 现为 half-duplex bidi，无 client-stream、无 RST_STREAM 取消语义 | 内核 + 三语言 SDK + conformance 用例 | **已处理**：`DuplexStreamHandler` + RST_STREAM(CANCEL)/grpc-timeout；cases.json 21；吞吐 92–103% grpc-java；取消释放 1.9–3 ms |
 | 4 | 跨机 RTT 与 TLS 公平基准 | P1 | 现有对照同机 loopback、Dubbo 明文（对 Dubbox 不利但只测了一种网络） | netem 曲线 + 归因报告 |
 | 5 | 治理热路径开销与策略评估点 | P1 | 治理/遥测/ledger 开启后的 p99 增量未量化 | 开销基线 + 优化 + OPA/Cedar 评估点 |
 | 6 | 真实控制面联调（Envoy/Istio）与影子流量自动化 | P1 | 仅离线等效演练与本地控制面；真实 Envoy/Istio 未联调 | 联调脚本 + 演练报告 |
@@ -19,7 +19,9 @@
 
 ---
 
-## 1. 大包响应拷贝路径优化（P0）
+## 1. 大包响应拷贝路径优化（P0）— 已处理（结果见 `p3-results/P3-RESULTS.md` §1）
+
+- **结果**：服务端 >16 KiB 分片直写、客户端按 `content-length` 精确分配、`BodyAcc` 预分配；256 KiB seq mean 487.2 → **451.7 µs**（p50 421.0 / p99 719.5），Dubbo 同轮 418.1 / 850.6；**mean ≤417 µs 未达成（+8.0%）**，JFR 归因客户端 JDK TLS 1.3 解密 ~33%（Dubbo 侧明文）；64 B 热路径无回归（seq p99 131.2、conc8 p99 289.1）。后续归入主题 4。
 
 - **现状依据**：E6 v2 四档 payload 中，256 KiB sequential mean 487.2 µs（Dubbo 417.3，+16.8%）、p50 462.9 vs 371.0 µs（+24.8%）；但 p99 800.0 vs 841.4 µs 仍优，concurrent8 p99 2783.6 vs 3990.2 µs（−30.2%）。32 KiB 段 seq p50 也已出现 +12.1% 的交叉点。根因候选：`Writer.response` 把整个响应体拷入写缓冲（一次 `ensure` + `arraycopy`），随后经 TLS 整块写出；客户端 JDK HttpClient 读路径同样整包落地。
 - **要回答的问题**：拷贝占 256 KiB 响应的多少时间？分片直写（HEADERS 后逐片 `arraycopy` + write，跳过整包缓冲）能回收多少？缓冲池化（ThreadLocal / 有界池）是否值得复杂度？
@@ -27,7 +29,9 @@
 - **验收**：256 KiB sequential mean ≤ Dubbo 3.3 同轮（≤417 µs），p99 仍 ≤ −20%；64 B 热路径零回归（p99 波动 <3%）；新增 >16 KiB 分片与直写路径测试。
 - **成本与风险**：改动集中在 `H2Server.Writer`，风险是破坏现有「小响应单次 write」优化；需用 KernelBench + E6 v2 脚本回归。
 
-## 2. HTTP/2 发送流控与多路复用公平性（P0）
+## 2. HTTP/2 发送流控与多路复用公平性（P0）— 已处理（结果见 `p3-results/P3-RESULTS.md` §2）
+
+- **结果**：连接级 + 流级发送窗口（初始 65535，`WINDOW_UPDATE` 增量，`SETTINGS_INITIAL_WINDOW_SIZE` 作用于已开流）；`OutStream` 队列 + `ready` 轮转 + 惰性写线程；gRPC-Java 1.66.0 与 gRPC-Go 1.66.0 对 256 KiB / 1 MiB / 4 MiB × unary/client-stream/server-stream/full-duplex + deadline 全部 PASS（`experiments/p3-grpc-interop/`、`p3-results/interop-*.txt`）；`FlowControlTest` 4 用例。
 
 - **现状依据**：`H2Server` 对 `WINDOW_UPDATE` 直接忽略（P0 不做发送流控），实测 32 KiB–1 MiB 均能通（JDK HttpClient 消费快），但这是对端宽容而非协议正确；多路并发下大响应流可能挤占同连接小请求（无 per-stream 配额）。
 - **要回答的问题**：在慢消费者 / 小窗口对端（如 gRPC-Go 默认 64 KiB 连接窗口）下会不会断流？如何在不牺牲小包热路径的前提下做发送窗口记账与分片调度？
@@ -35,7 +39,9 @@
 - **验收**：与 gRPC-Go、gRPC-Java 客户端各跑 256 KiB / 1 MiB / 4 MiB 流式与大包 unary 全部通过；小包 64 B 的 sequential/concurrent8 无回归；新增窗口耗尽-恢复单测。
 - **成本与风险**：需要改连接读写循环（当前同步阻塞模型），是内核最大的一处结构性改动；建议先做「大响应直写 + 窗口记账」最小闭环，再考虑异步写。
 
-## 3. 全双工流式与取消/超时语义（P0）
+## 3. 全双工流式与取消/超时语义（P0）— 已处理（结果见 `p3-results/P3-RESULTS.md` §3）
+
+- **结果**：`DuplexStreamHandler` 生命周期 + `StreamState` 状态机；`RST_STREAM(CANCEL)` 取消传播、`grpc-timeout` 与 `dubbox-deadline` 统一、`DEADLINE_EXCEEDED(4)` trailers、服务端提前结束 `RST_STREAM(NO_ERROR)`；Go/TS `ClientStream`；`cases.json` 21 用例（+4）；Java 160/160、Go 23/23、TS 28/28；流式吞吐 4 KiB 93.8% / 64 KiB 92.0% / 1 MiB 102.8% grpc-java；取消释放 1.9–3 ms。
 
 - **现状依据**：P2.7 的 bidi 是 half-duplex（客户端多帧 → 服务端逐条回显），无 client-stream、无 full-duplex、无 `RST_STREAM`/`grpc-timeout` 取消传播、无流级背压；conformance 只覆盖 server-stream 3 帧与 bidi 回显。
 - **要回答的问题**：在同步阻塞读写模型下能否支持 full-duplex（独立读/写线程或 NIO）？取消如何传播到 handler（`StreamSink` 中断、资源释放、trailers `grpc-status: 1`）？超时如何与 `dubbox-deadline` 统一？
@@ -102,6 +108,8 @@
 ---
 
 ## 建议执行顺序
+
+> 进度：1 / 2 / 3 已于 2026-12-24 处理完毕（`p3-results/P3-RESULTS.md`），下一步按顺序进入 4 / 5 / 9。
 
 1. **先做 1 + 2（一起设计）**：大包直写与发送流控共用 `Writer` 改造，一次回归 KernelBench + E6 v2。
 2. **再做 3**：流式语义是内核协议面最后一块短板，做完 conformance 可扩到 21+ 用例。

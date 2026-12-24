@@ -33,15 +33,26 @@ final class Hpack {
         {"www-authenticate", ""}
     };
 
-    // 响应头：:status 200（静态索引 8）+ content-type: application/dubbox+proto（字面量，不索引）
-    static final byte[] RESPONSE_HEADERS = buildResponseHeaders();
+    // 响应头：:status 200（静态索引 8）+ content-type（字面量，不索引）
+    // 原生形态 application/dubbox+proto；gRPC 兼容形态 application/grpc（spec §2：请求 content-type 以 application/grpc 开头）
+    static final byte[] RESPONSE_HEADERS = buildResponseHeaders("application/dubbox+proto");
+    static final byte[] GRPC_RESPONSE_HEADERS = buildResponseHeaders("application/grpc");
 
     /** unary 响应头 + content-length（静态索引 28，字面量不索引）：客户端据此精确分配读缓冲，避免 ArrayList+join 二次拷贝。 */
     static byte[] responseHeaders(int contentLength) {
+        return responseHeaders(RESPONSE_HEADERS, contentLength);
+    }
+
+    /** gRPC 兼容 unary 响应头（content-type: application/grpc）+ content-length。 */
+    static byte[] grpcResponseHeaders(int contentLength) {
+        return responseHeaders(GRPC_RESPONSE_HEADERS, contentLength);
+    }
+
+    private static byte[] responseHeaders(byte[] base, int contentLength) {
         byte[] cl = Integer.toString(contentLength).getBytes(java.nio.charset.StandardCharsets.US_ASCII);
-        byte[] out = new byte[RESPONSE_HEADERS.length + 3 + cl.length];
-        System.arraycopy(RESPONSE_HEADERS, 0, out, 0, RESPONSE_HEADERS.length);
-        int p = RESPONSE_HEADERS.length;
+        byte[] out = new byte[base.length + 3 + cl.length];
+        System.arraycopy(base, 0, out, 0, base.length);
+        int p = base.length;
         out[p++] = 0x0F; // literal without indexing, indexed name (4-bit prefix)
         out[p++] = 28 - 15; // continuation for name index 28 (content-length)
         out[p++] = (byte) cl.length;
@@ -49,8 +60,8 @@ final class Hpack {
         return out;
     }
 
-    private static byte[] buildResponseHeaders() {
-        byte[] ct = "application/dubbox+proto".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+    private static byte[] buildResponseHeaders(String contentType) {
+        byte[] ct = contentType.getBytes(java.nio.charset.StandardCharsets.US_ASCII);
         byte[] out = new byte[1 + 2 + 1 + ct.length];
         int p = 0;
         out[p++] = (byte) 0x88; // indexed :status 200

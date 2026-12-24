@@ -57,6 +57,18 @@ func main() {
 	if sr.GrpcCode != 0 {
 		fmt.Println(dubbox.ErrorFrom(&dubbox.UnaryResult{Headers: sr.Headers, GrpcCode: sr.GrpcCode}).Code)
 	}
+
+	// 全双工 / 客户端流（P3）：逐条 Send，CloseSend 半关闭，Recv 逐条读回，Cancel 发 RST_STREAM(CANCEL)
+	cs, _ := c.NewStream("dubbox.conformance.v1.Echo/ChatDuplex", map[string]string{
+		"dubbox-version": "1", "dubbox-deadline": "1799999999000", "dubbox-schema-hash": hash,
+	})
+	_ = cs.Send(payload)
+	msg, err := cs.Recv() // 无需 CloseSend 即可收到服务端回显（full-duplex）
+	_ = cs.CloseSend()
+	_ = cs.Close()
+	_ = cs.Cancel() // 取消：发送 RST_STREAM(CANCEL)，服务端释放流资源
+	_ = msg
+	_ = err
 }
 ```
 
@@ -71,7 +83,7 @@ go test ./...          # TestMain 自行拉起仓库根的 Java ConformanceServe
 go vet ./...
 ```
 
-读取共享夹具 `spec/conformance/cases.json`（Dubbox/1 0.3，17 用例 + 2 黄金帧）对 Java 内核
+读取共享夹具 `spec/conformance/cases.json`（Dubbox/1 0.3，21 用例 + 2 黄金帧）对 Java 内核
 `ConformanceServer`（mTLS + 静态策略）逐字段断言，口径与 TypeScript SDK 一致：
 
 - **15 个用例可执行**：黄金帧逐字节比对（68 字节消息的 unary gRPC 帧）、unary 回显
@@ -80,10 +92,13 @@ go vet ./...
   （5 MiB > 策略 4 MiB）、`rate_limited_per_principal`（真实令牌桶突发打满）、
   `error_policy_denied` / `error_budget_exhausted` / `error_grpc_code_passthrough`、
   `unknown_method` 附加用例（与 Java 侧对齐）。
-- **19 个用例全执行，0 Skip**（P2.7 流式支持后原 4 个 Skip 转绿）：`server_stream_ok`
+- **23 个用例全执行，0 Skip**（P2.7 流式支持后原 4 个 Skip 转绿；P3 新增 4 个）：`server_stream_ok`
   （`Stream` 读回 ≥3 帧）、`bidi_chat_ok`（3 帧逐条回显）、`budget_calls_exhausted`
   （`Echo/BudgetCalls` calls=3 前 3 次成功第 4 次起稳定拒绝）、`legacy_no_envelope`
-  （bridge 端点无信封可通，原生端点仍拒绝）。
+  （bridge 端点无信封可通，原生端点仍拒绝）、`client_stream_ok`（`ClientStream` 多条发送 + `CloseSend`
+  后聚合回 `count=N;bytes=M`）、`full_duplex_ok`（逐条回显，未半关闭即收）、`cancel_stream_ok`
+  （`Cancel` 后经 `Echo/StreamStats` 观测 `active` 归零 ≤ `release_ms` 100）、`deadline_stream_ok`
+  （`grpc-timeout: 200m` 到期回 gRPC 4 / `DUBBOX_DEADLINE_EXPIRED`）。
 
 断言口径（与 TS 侧相同）：
 
@@ -104,12 +119,12 @@ go test -count=1 ./...
 | 层 | 文件 | 说明 |
 |---|---|---|
 | 纯单元 | `client_test.go` / `stub_test.go` | 错误映射（含 §4.2 语义码 413 覆盖）、信封头组装（`httptest` echo stub 捕获发出的头，不测 TLS/HTTP2）、映射表 0–16 完整性、黄金帧字节等价 |
-| 网络层 conformance | `conformance_test.go` | 打真实 Java `ConformanceServer`（mTLS + 独立 bridge 端口），19 用例 0 Skip |
+| 网络层 conformance | `conformance_test.go` | 打真实 Java `ConformanceServer`（mTLS + 独立 bridge 端口），23 用例 0 Skip |
 
 ## 三语言 conformance 进度（P2 退出条件）
 
 | 语言 | 状态 | 落点 |
 |---|---|---|
-| Java | ✅（`ConformanceTest` 10 用例 + P1.3 限额 3 用例） | `dubbox-transport-http/src/test/.../ConformanceTest.java` |
-| TypeScript | ✅（19 用例，读共享夹具） | `sdks/typescript/test/conformance.test.ts` |
-| Go | ✅（19 用例，读共享夹具；147 `go vet` 无告警 + `go test` 全绿；跨主机模式实测） | 本目录 `conformance_test.go` |
+| Java | ✅（全仓库 160/160；`ConformanceTest` 10 用例 + P1.3 限额 3 用例） | `dubbox-transport-http/src/test/.../ConformanceTest.java` |
+| TypeScript | ✅（23 用例，读共享夹具；共 28 测试） | `sdks/typescript/test/conformance.test.ts` |
+| Go | ✅（23 用例，读共享夹具；147 `go vet` 无告警 + `go test` 全绿；跨主机模式实测） | 本目录 `conformance_test.go` |

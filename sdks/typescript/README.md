@@ -31,6 +31,15 @@ sr.grpcCode     // 0
 sr.messages     // Buffer[]（>= 3 条）
 if (sr.grpcCode !== 0) errorFrom({ wireStatus: sr.wireStatus, headers: sr.headers, body: Buffer.alloc(0), grpcCode: sr.grpcCode })
 
+// 全双工 / 客户端流（P3）：newStream 逐条 send，end 半关闭，recv 逐条读回，cancel 发 RST_STREAM(CANCEL)
+const cs = client.newStream('dubbox.conformance.v1.Echo/ChatDuplex', {
+  'dubbox-version': '1', 'dubbox-deadline': '1799999999000', 'dubbox-schema-hash': schemaHash,
+})
+cs.send(payload)
+const echo = await cs.recv() // 未 end 即可收到回显
+await cs.end()
+cs.cancel()                  // 取消：发送 RST_STREAM(CANCEL)，服务端释放流资源
+
 try {
   await client.call('dubbox.conformance.v1.Echo/Create', payload, { schemaHash, deadlineMs: 0 })
 } catch (e) {
@@ -51,14 +60,17 @@ client.close()
 
 `npm run conformance`（即 `run.sh`）：先构建 Java 内核（`mvn -pl dubbox-transport-http -am package`），
 再由 node:test 自行拉起 `ConformanceServer`（mTLS + 静态策略）并读取共享夹具
-`spec/conformance/cases.json`（Dubbox/1 0.3，17 用例 + 2 黄金帧）逐字段断言：
+`spec/conformance/cases.json`（Dubbox/1 0.3，21 用例 + 2 黄金帧）逐字段断言：
 
-- **19 个用例全执行，0 N/A**（P2.7 流式支持后原 4 个 N/A 转绿）：黄金帧逐字节比对、unary 回显（读/写+幂等键重放）、
+- **23 个用例全执行，0 N/A**（P2.7 流式支持后原 4 个 N/A 转绿；P3 新增 4 个）：黄金帧逐字节比对、unary 回显（读/写+幂等键重放）、
   6 个信封拒绝、`message_too_large`（5 MiB > 策略 4 MiB，覆盖服务端流级流控）、`rate_limited_per_principal`
   （真实令牌桶突发打满）、`error_policy_denied` / `error_budget_exhausted` / `error_grpc_code_passthrough`、
   `unknown_method` 附加用例（与 Java 侧对齐），以及 `server_stream_ok`（`stream()` 读回 ≥3 帧）、
   `bidi_chat_ok`（3 帧逐条回显）、`budget_calls_exhausted`（`Echo/BudgetCalls` calls=3 前 3 次成功第 4 次起拒绝）、
-  `legacy_no_envelope`（bridge 端点无信封可通，原生端点仍拒绝）。
+  `legacy_no_envelope`（bridge 端点无信封可通，原生端点仍拒绝）、`client_stream_ok`（`newStream` 多条发送 + `end`
+  后聚合回 `count=N;bytes=M`）、`full_duplex_ok`（逐条回显）、`cancel_stream_ok`（`cancel` 后经
+  `Echo/StreamStats` 观测 `active` 归零 ≤ `release_ms` 100）、`deadline_stream_ok`（`grpc-timeout: 200m` 到期回
+  gRPC 4 / `DUBBOX_DEADLINE_EXPIRED`）。
 
 断言口径（服务端与夹具的两处表示差异，均为「夹具字段存在且相等，允许服务端多带」）：
 
@@ -70,6 +82,6 @@ client.close()
 
 | 语言 | 状态 | 落点 |
 |---|---|---|
-| Java | ✅（`ConformanceTest` 10 用例 + P1.3 限额 3 用例） | `dubbox-transport-http/src/test/.../ConformanceTest.java` |
-| TypeScript | ✅（本目录，19 用例，读共享夹具） | `sdks/typescript/test/conformance.test.ts` |
-| Go | ✅（19 用例，读同一夹具；147 `go vet` 无告警 + `go test` 全绿，跨主机模式实测） | `sdks/go/conformance_test.go` |
+| Java | ✅（全仓库 160/160；`ConformanceTest` 10 用例 + P1.3 限额 3 用例） | `dubbox-transport-http/src/test/.../ConformanceTest.java` |
+| TypeScript | ✅（本目录，23 用例，读共享夹具；共 28 测试） | `sdks/typescript/test/conformance.test.ts` |
+| Go | ✅（23 用例，读同一夹具；147 `go vet` 无告警 + `go test` 全绿，跨主机模式实测） | `sdks/go/conformance_test.go` |

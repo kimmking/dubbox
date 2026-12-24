@@ -1,0 +1,14 @@
+PASS grpc-go unary 262144 bytes (19 ms)
+PASS grpc-go client-stream 262144 bytes (4 messages)
+PASS grpc-go server-stream 262144 bytes x3
+PASS grpc-go full-duplex 262144 + 65536 bytes
+PASS grpc-go unary 1048576 bytes (5 ms)
+PASS grpc-go client-stream 1048576 bytes (4 messages)
+PASS grpc-go server-stream 1048576 bytes x3
+PASS grpc-go full-duplex 1048576 + 262144 bytes
+PASS grpc-go unary 4194304 bytes (13 ms)
+PASS grpc-go client-stream 4194304 bytes (4 messages)
+PASS grpc-go server-stream 4194304 bytes x3
+PASS grpc-go full-duplex 4194304 + 1048576 bytes
+PASS grpc-go deadline -> DeadlineExceeded (250 ms)
+ALL PASS grpc-go
