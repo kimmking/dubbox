@@ -465,16 +465,32 @@ public final class H2Server implements Server {
             out.write(buf, 0, p + len);
         }
 
-        /** HEADERS(END_HEADERS) + DATA(END_STREAM) 合并为一次 write。 */
+        /**
+         * HEADERS(END_HEADERS) + DATA(END_STREAM) 合并为一次 write。
+         * 响应体超过 16 KiB（HTTP/2 默认 max frame size）时按 16384 字节分片为多个 DATA 帧，
+         * 仅最后一帧带 END_STREAM；小响应仍保持 HEADERS+DATA 单帧、单次 write。
+         */
         void response(int streamId, byte[] headers, byte[] body) throws IOException {
             int hl = headers.length, bl = body.length;
-            ensure(18 + hl + bl);
+            int chunks = bl <= 16384 ? 1 : (bl + 16383) / 16384;
+            ensure(9 + hl + 9 * chunks + bl);
             int p = header(0, 0x01, 0x04, streamId, hl);
             System.arraycopy(headers, 0, buf, p, hl);
             p += hl;
-            p = header(p, 0x00, 0x01, streamId, bl);
-            System.arraycopy(body, 0, buf, p, bl);
-            out.write(buf, 0, p + bl);
+            int off = 0;
+            if (bl == 0) {
+                p = header(p, 0x00, 0x01, streamId, 0);
+            } else {
+                while (off < bl) {
+                    int n = Math.min(16384, bl - off);
+                    boolean last = off + n >= bl;
+                    p = header(p, 0x00, last ? 0x01 : 0x00, streamId, n);
+                    System.arraycopy(body, off, buf, p, n);
+                    p += n;
+                    off += n;
+                }
+            }
+            out.write(buf, 0, p);
         }
 
         void error(int streamId, DubboxException e) throws IOException {

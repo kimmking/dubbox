@@ -1,0 +1,87 @@
+## round 1
+### payload 64
+READY dubbo-triple port=50072 in_ms=453
+{"scenario":"sequential","payload_bytes":64,"n":20000,"errors":0,"mean_us":85.2,"p50_us":53.0,"p99_us":336.1,"rps":11730}
+{"scenario":"concurrent8","payload_bytes":64,"n":24000,"errors":0,"mean_us":173.3,"p50_us":171.3,"p99_us":409.2,"rps":5771}
+{"startup_ms":2}
+{"scenario":"sequential","payload_bytes":64,"n":20000,"mean_us":48.8,"p50_us":31.8,"p99_us":145.5,"rps":20474}
+{"scenario":"concurrent8","payload_bytes":64,"n":24000,"mean_us":101.8,"p50_us":83.5,"p99_us":257.8,"rps":9826}
+### payload 4096
+READY dubbo-triple port=50072 in_ms=444
+{"scenario":"sequential","payload_bytes":4096,"n":20000,"errors":0,"mean_us":91.7,"p50_us":59.4,"p99_us":346.5,"rps":10907}
+{"scenario":"concurrent8","payload_bytes":4096,"n":24000,"errors":0,"mean_us":126.6,"p50_us":111.7,"p99_us":357.5,"rps":7900}
+{"startup_ms":3}
+{"scenario":"sequential","payload_bytes":4096,"n":20000,"mean_us":54.0,"p50_us":39.8,"p99_us":147.7,"rps":18524}
+{"scenario":"concurrent8","payload_bytes":4096,"n":24000,"mean_us":123.9,"p50_us":103.7,"p99_us":329.0,"rps":8074}
+### payload 32768
+READY dubbo-triple port=50072 in_ms=441
+{"scenario":"sequential","payload_bytes":32768,"n":20000,"errors":0,"mean_us":116.9,"p50_us":80.4,"p99_us":387.8,"rps":8553}
+{"scenario":"concurrent8","payload_bytes":32768,"n":24000,"errors":0,"mean_us":338.3,"p50_us":272.0,"p99_us":1114.9,"rps":2956}
+{"startup_ms":2}
+{"scenario":"sequential","payload_bytes":32768,"n":20000,"mean_us":101.4,"p50_us":90.3,"p99_us":201.4,"rps":9858}
+{"scenario":"concurrent8","payload_bytes":32768,"n":24000,"mean_us":246.5,"p50_us":208.7,"p99_us":671.9,"rps":4058}
+### payload 262144
+READY dubbo-triple port=50072 in_ms=449
+{"scenario":"sequential","payload_bytes":262144,"n":20000,"errors":0,"mean_us":417.3,"p50_us":371.0,"p99_us":836.1,"rps":2396}
+{"scenario":"concurrent8","payload_bytes":262144,"n":24000,"errors":0,"mean_us":1412.0,"p50_us":1231.8,"p99_us":4172.8,"rps":708}
+{"startup_ms":3}
+{"scenario":"sequential","payload_bytes":262144,"n":20000,"mean_us":486.4,"p50_us":465.4,"p99_us":814.9,"rps":2056}
+{"scenario":"concurrent8","payload_bytes":262144,"n":24000,"mean_us":1274.4,"p50_us":1303.6,"p99_us":2783.6,"rps":785}
+## round 2
+### payload 64
+READY dubbo-triple port=50072 in_ms=441
+{"scenario":"sequential","payload_bytes":64,"n":20000,"errors":0,"mean_us":88.5,"p50_us":55.9,"p99_us":340.6,"rps":11297}
+{"scenario":"concurrent8","payload_bytes":64,"n":24000,"errors":0,"mean_us":173.0,"p50_us":169.2,"p99_us":433.1,"rps":5779}
+{"startup_ms":2}
+{"scenario":"sequential","payload_bytes":64,"n":20000,"mean_us":48.8,"p50_us":30.8,"p99_us":146.7,"rps":20478}
+{"scenario":"concurrent8","payload_bytes":64,"n":24000,"mean_us":109.1,"p50_us":89.8,"p99_us":284.1,"rps":9165}
+### payload 4096
+READY dubbo-triple port=50072 in_ms=441
+{"scenario":"sequential","payload_bytes":4096,"n":20000,"errors":0,"mean_us":82.6,"p50_us":49.2,"p99_us":349.7,"rps":12105}
+{"scenario":"concurrent8","payload_bytes":4096,"n":24000,"errors":0,"mean_us":152.5,"p50_us":116.7,"p99_us":430.9,"rps":6559}
+{"startup_ms":2}
+{"scenario":"sequential","payload_bytes":4096,"n":20000,"mean_us":53.6,"p50_us":39.1,"p99_us":147.2,"rps":18672}
+{"scenario":"concurrent8","payload_bytes":4096,"n":24000,"mean_us":118.2,"p50_us":99.3,"p99_us":323.3,"rps":8461}
+### payload 32768
+READY dubbo-triple port=50072 in_ms=437
+{"scenario":"sequential","payload_bytes":32768,"n":20000,"errors":0,"mean_us":119.3,"p50_us":81.6,"p99_us":387.3,"rps":8383}
+{"scenario":"concurrent8","payload_bytes":32768,"n":24000,"errors":0,"mean_us":334.0,"p50_us":270.0,"p99_us":1039.8,"rps":2994}
+{"startup_ms":2}
+{"scenario":"sequential","payload_bytes":32768,"n":20000,"mean_us":100.4,"p50_us":89.6,"p99_us":190.4,"rps":9959}
+{"scenario":"concurrent8","payload_bytes":32768,"n":24000,"mean_us":247.6,"p50_us":207.8,"p99_us":675.3,"rps":4040}
+### payload 262144
+READY dubbo-triple port=50072 in_ms=441
+{"scenario":"sequential","payload_bytes":262144,"n":20000,"errors":0,"mean_us":410.8,"p50_us":370.9,"p99_us":841.4,"rps":2434}
+{"scenario":"concurrent8","payload_bytes":262144,"n":24000,"errors":0,"mean_us":1348.4,"p50_us":1164.7,"p99_us":3980.9,"rps":741}
+{"startup_ms":2}
+{"scenario":"sequential","payload_bytes":262144,"n":20000,"mean_us":491.2,"p50_us":462.9,"p99_us":772.9,"rps":2036}
+{"scenario":"concurrent8","payload_bytes":262144,"n":24000,"mean_us":1270.9,"p50_us":1276.8,"p99_us":2822.5,"rps":787}
+## round 3
+### payload 64
+READY dubbo-triple port=50072 in_ms=445
+{"scenario":"sequential","payload_bytes":64,"n":20000,"errors":0,"mean_us":87.5,"p50_us":55.6,"p99_us":332.0,"rps":11427}
+{"scenario":"concurrent8","payload_bytes":64,"n":24000,"errors":0,"mean_us":153.1,"p50_us":110.6,"p99_us":432.0,"rps":6532}
+{"startup_ms":3}
+{"scenario":"sequential","payload_bytes":64,"n":20000,"mean_us":47.2,"p50_us":32.0,"p99_us":137.6,"rps":21206}
+{"scenario":"concurrent8","payload_bytes":64,"n":24000,"mean_us":120.3,"p50_us":96.9,"p99_us":370.7,"rps":8310}
+### payload 4096
+READY dubbo-triple port=50072 in_ms=442
+{"scenario":"sequential","payload_bytes":4096,"n":20000,"errors":0,"mean_us":86.8,"p50_us":50.1,"p99_us":354.6,"rps":11524}
+{"scenario":"concurrent8","payload_bytes":4096,"n":24000,"errors":0,"mean_us":158.7,"p50_us":125.9,"p99_us":407.6,"rps":6302}
+{"startup_ms":3}
+{"scenario":"sequential","payload_bytes":4096,"n":20000,"mean_us":53.8,"p50_us":35.4,"p99_us":144.7,"rps":18596}
+{"scenario":"concurrent8","payload_bytes":4096,"n":24000,"mean_us":125.2,"p50_us":108.3,"p99_us":315.6,"rps":7987}
+### payload 32768
+READY dubbo-triple port=50072 in_ms=443
+{"scenario":"sequential","payload_bytes":32768,"n":20000,"errors":0,"mean_us":116.1,"p50_us":79.8,"p99_us":382.2,"rps":8616}
+{"scenario":"concurrent8","payload_bytes":32768,"n":24000,"errors":0,"mean_us":305.4,"p50_us":232.5,"p99_us":948.3,"rps":3273}
+{"startup_ms":2}
+{"scenario":"sequential","payload_bytes":32768,"n":20000,"mean_us":100.1,"p50_us":90.1,"p99_us":187.2,"rps":9993}
+{"scenario":"concurrent8","payload_bytes":32768,"n":24000,"mean_us":263.3,"p50_us":222.9,"p99_us":723.2,"rps":3798}
+### payload 262144
+READY dubbo-triple port=50072 in_ms=444
+{"scenario":"sequential","payload_bytes":262144,"n":20000,"errors":0,"mean_us":418.9,"p50_us":375.3,"p99_us":913.2,"rps":2387}
+{"scenario":"concurrent8","payload_bytes":262144,"n":24000,"errors":0,"mean_us":1278.7,"p50_us":1127.9,"p99_us":3990.2,"rps":782}
+{"startup_ms":3}
+{"scenario":"sequential","payload_bytes":262144,"n":20000,"mean_us":487.2,"p50_us":458.7,"p99_us":800.0,"rps":2053}
+{"scenario":"concurrent8","payload_bytes":262144,"n":24000,"mean_us":1261.4,"p50_us":1306.3,"p99_us":2778.2,"rps":793}

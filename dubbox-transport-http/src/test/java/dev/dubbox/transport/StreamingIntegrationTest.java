@@ -238,6 +238,22 @@ class StreamingIntegrationTest {
                 "原生端点必须拒绝缺必填头的调用（spec §7.3）");
     }
 
+    /**
+     * E6 大包对照发现的缺陷回归：unary 响应体超过 HTTP/2 默认 max frame size（16384）时，
+     * 服务端必须把响应拆成多个 DATA 帧（仅最后一帧 END_STREAM），否则 JDK HttpClient 以 FRAME_SIZE_ERROR 断流。
+     */
+    @Test
+    void unaryResponseLargerThan16KiBIsFramed() throws Exception {
+        for (int size : new int[]{16384, 16385, 20000, 40960}) {
+            byte[] big = new byte[size];
+            for (int i = 0; i < size; i++) big[i] = (byte) (i * 31 + 7);
+            HttpResponse<byte[]> r = post(port, "dubbox.conformance.v1.Echo/Echo", envelope(), big);
+            assertEquals(200, r.statusCode());
+            assertNull(r.headers().firstValue("grpc-status").orElse(null), size + " 字节响应不应出错");
+            assertArrayEquals(big, r.body(), size + " 字节响应应完整回显");
+        }
+    }
+
     private static byte[] concat(byte[]... parts) {
         int n = 0;
         for (byte[] p : parts) n += p.length;

@@ -159,8 +159,8 @@ class XdsEndpointClientTest {
                     lb("10.0.0.1", 8443, HealthStatus.HEALTHY, 0))), "1", "n-3-stale"));
             await(() -> client.nacks() == 1, "stale NACK");
             assertEquals(2, client.resolve(SERVICE).version());
-            assertTrue(fake.received.stream().anyMatch(r -> r.contains("err=stale endpoint version 1")),
-                    fake.received.toString());
+            await(() -> fake.received.stream().anyMatch(r -> r.contains("err=stale endpoint version 1")),
+                    "stale NACK request recorded");
 
             // removed_resources：EDS 里移除即下线 → 端点集清空（不回退 LKG）
             fake.send(DeltaDiscoveryResponse.newBuilder()
@@ -173,8 +173,9 @@ class XdsEndpointClientTest {
             assertTrue(client.resolve(SERVICE).endpoints().isEmpty());
             assertTrue(client.acks() >= 3, "v1/v2/removed 都应 ACK");
 
-            // 全流程 ACK 计数与请求日志
-            assertTrue(fake.received.stream().anyMatch(r -> r.contains("nonce=n-1") && r.contains("err=")));
+            // 全流程 ACK 计数与请求日志（ACK 计数在客户端本地先增，请求到达 fake 有网络时延，需等待）
+            await(() -> fake.received.stream().anyMatch(r -> r.contains("nonce=n-1") && r.contains("err=")),
+                    "ACK for n-1 recorded by control plane");
         } finally {
             server.shutdownNow();
         }

@@ -18,10 +18,18 @@ import java.util.concurrent.Executors;
  */
 public final class KernelBench {
     private static final String HASH = "f68924144f6a6112383e0e3287dfb9452a591fde4f20353684e325eebef359cc";
-    private static final byte[] BODY = new Proto.Writer().varint(1, 1).bytes(2, new byte[64]).toBytes();
+    private static final int DEFAULT_PAYLOAD_BYTES = 64;
+    private static byte[] BODY = body(DEFAULT_PAYLOAD_BYTES);
+
+    private static byte[] body(int payloadBytes) {
+        return new Proto.Writer().varint(1, 1).bytes(2, new byte[payloadBytes]).toBytes();
+    }
 
     public static void main(String[] args) throws Exception {
         int port = Integer.parseInt(args[0]);
+        // 可选第 5 参数：payload 字节数（默认 64；E6 大包对照用）
+        int payloadBytes = args.length > 4 ? Integer.parseInt(args[4]) : DEFAULT_PAYLOAD_BYTES;
+        BODY = body(payloadBytes);
         javax.net.ssl.SSLContext serverCtx = Pem.context(args[1], args[2], args[3]);
         // P1：H2Server 强制 mTLS 后，客户端使用同目录的 client.pem / client.key（存在时）
         java.nio.file.Path certDir = java.nio.file.Path.of(args[1]).toAbsolutePath().getParent();
@@ -33,6 +41,7 @@ public final class KernelBench {
 
         H2Server server = new H2Server(port, HASH, serverCtx);
         server.register("dubbox.bench.v1.Bench/Echo", (ctx, body) -> body);
+
         Thread serverThread = new Thread(() -> {
             try { server.start(); } catch (Exception ignored) {}
         });
@@ -58,7 +67,7 @@ public final class KernelBench {
             call(client);
             seq.add(System.nanoTime() - s);
         }
-        printStats("sequential", seq);
+        printStats("sequential", seq, payloadBytes);
 
         // concurrent8：8 路同连接多路复用，24000 次
         List<Long> conc = java.util.Collections.synchronizedList(new ArrayList<>());
@@ -80,7 +89,7 @@ public final class KernelBench {
         }
         done.await();
         pool.shutdown();
-        printStats("concurrent8", conc);
+        printStats("concurrent8", conc, payloadBytes);
         server.stop();
     }
 
@@ -106,13 +115,13 @@ public final class KernelBench {
         return new dev.dubbox.core.Request("/dubbox.bench.v1.Bench/Echo", h, BODY);
     }
 
-    private static void printStats(String scenario, List<Long> ns) {
+    private static void printStats(String scenario, List<Long> ns, int payloadBytes) {
         ns.sort(Long::compare);
         int n = ns.size();
         double p50 = ns.get(n / 2) / 1000.0;
         double p99 = ns.get((int) (n * 0.99)) / 1000.0;
         double mean = ns.stream().mapToLong(Long::longValue).average().orElse(0) / 1000.0;
-        System.out.printf("{\"scenario\":\"%s\",\"n\":%d,\"mean_us\":%.1f,\"p50_us\":%.1f,\"p99_us\":%.1f,\"rps\":%.0f}%n",
-                scenario, n, mean, p50, p99, n / (ns.stream().mapToLong(Long::longValue).sum() / 1e9));
+        System.out.printf("{\"scenario\":\"%s\",\"payload_bytes\":%d,\"n\":%d,\"mean_us\":%.1f,\"p50_us\":%.1f,\"p99_us\":%.1f,\"rps\":%.0f}%n",
+                scenario, payloadBytes, n, mean, p50, p99, n / (ns.stream().mapToLong(Long::longValue).sum() / 1e9));
     }
 }

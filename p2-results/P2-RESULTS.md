@@ -284,3 +284,31 @@ inputSchema 的 `description` 全部来自 proto 注释。Java 版新增 `x-dubb
 - 口径：Dubbox 是 TLS1.3+mTLS，Dubbo 3.3 为默认明文；两端均含各自原生客户端栈（JDK HttpClient vs Netty 4.2）。因此对比对 Dubbox 不利，仍全面领先。
 - 实验与复现：`experiments/e6-dubbo-perf/`（`RESULTS.md`、`src/`、`results/147-3rounds.txt`）；原始输出另存 `p2-results/p2.11-dubbo33-bench-147.txt`。
 - 边界：本地 3.3 分支落后 `origin/3.3` 24 提交（以错误处理/连接清理为主）；仅测 64 B unary 小包，大包/流式/带治理未覆盖。
+- 后续（2026-12-24）：本地 3.3 已快进到 `origin/3.3` `0d6665ec23`（+52 提交），补测四档 payload 并修复大响应分帧缺陷，见 §18。
+
+## 18. P2.12 E6 v2：Dubbo 3.3 origin/3.3 最新 + 四档 payload（2026-12-24，147）
+
+**结论：基线刷新后 64 B 结论不变（Dubbox 含 mTLS 仍领先 34%–57%）；≤32 KiB Dubbox 领先；256 KiB sequential mean/p50 Dubbo 反超。扩展大包时修复 H2Server unary 响应 >16 KiB 未分帧缺陷。**
+
+- 基线：Dubbo 3.3 `origin/3.3` 最新 `0d6665ec23`（3.3.8-SNAPSHOT，较 §17 的 `4a3c652f29` +52 提交；构建需 JDK 21，JVM 11 下 spotless 报 `No enum constant Modifier.SEALED`）；Dubbox `main` + 分帧修复。
+- 方法：3 轮 × 4 档 payload（64 B / 4 KiB / 32 KiB / 256 KiB），同轮连续测四档；每档预热 3000 → sequential 20000 → concurrent8 24000（8×3000）；各端独立 JVM，Java 21.0.13、`-Xms1g -Xmx1g -XX:+UseG1GC`、147 32 核；Dubbox mTLS vs Dubbo 明文。
+- 结果（3 轮中位数，µs）：
+
+| payload | 场景 | Dubbox mean / p99 | Dubbo mean / p99 | mean 差距 | p99 差距 |
+|---|---|---|---|---|---|
+| 64 B | sequential | **48.8 / 145.5** | 87.5 / 336.1 | −44.2% | −56.7% |
+| 64 B | concurrent8 | **109.1 / 284.1** | 173.0 / 432.0 | −36.9% | −34.2% |
+| 4 KiB | sequential | **53.8 / 147.2** | 86.8 / 349.7 | −38.0% | −57.9% |
+| 4 KiB | concurrent8 | **123.9 / 323.3** | 152.5 / 407.6 | −18.8% | −20.7% |
+| 32 KiB | sequential | **100.4 / 190.4** | 116.9 / 387.3 | −14.1% | −50.8% |
+| 32 KiB | concurrent8 | **247.6 / 675.3** | 334.0 / 1039.8 | −25.9% | −35.1% |
+| 256 KiB | sequential | 487.2 / **800.0** | **417.3** / 841.4 | +16.8%（Dubbox 慢） | −4.9% |
+| 256 KiB | concurrent8 | **1270.9 / 2783.6** | 1348.4 / 3990.2 | −5.7% | −30.2% |
+
+- 分位细节：32 KiB sequential p50 90.1 vs 80.4 µs（Dubbox 慢 12.1%）；256 KiB sequential p50 462.9 vs 371.0 µs（+24.8%）、concurrent8 p50 1303.6 vs 1164.7 µs（+11.9%）。
+- 启动到 READY：Dubbox 2–3 ms vs Dubbo 437–453 ms。
+- 与 §17 对照：64 B 两端同向 +5%~7%（同机同轮负载差异），相对差距不变 → 52 个提交不含本基准路径吞吐改动。
+- **缺陷修复（代码）**：`H2Server.Writer.response` 原先把响应体写为单个 DATA 帧，> 16384 B 违反 HTTP/2 默认 max frame size，JDK HttpClient 以 FRAME_SIZE_ERROR 断流（32 KiB 首调即 `DUBBOX_UNAVAILABLE`）。改为按 16384 B 分片、仅末帧 END_STREAM，`≤16384` 保持单帧单次 write。修复后 32 KiB / 60 KiB / 65 KiB / 70 KiB / 256 KiB / 1 MiB 实测通过。新增 `StreamingIntegrationTest.unaryResponseLargerThan16KiBIsFramed`（16384 / 16385 / 20000 / 40960 B）。另修复 `XdsEndpointClientTest` 两条 ACK/NACK 记录断言竞态（改为 `await`）。
+- 全 reactor：`mvn -B clean test` **140/140**（core 40 + codec 5 + transport 23 + xds 3 + telemetry-otel 4 + telemetry-otel-grpc 5 + agent 37 + schema-registry 8 + bridge 8 + wasm 7）；内核主代码 5,060 行（transport 1,439 → 1,464）。
+- 产物：`p2-results/p2.12-e6-v2-147.txt`、`experiments/e6-dubbo-perf/results/147-4payloads-3rounds.txt`、`experiments/e6-dubbo-perf/RESULTS.md` §5。
+- 边界：256 KiB Dubbox 慢在整包拷入写缓冲；未覆盖流式/治理/跨机 RTT/Dubbo 开 TLS。

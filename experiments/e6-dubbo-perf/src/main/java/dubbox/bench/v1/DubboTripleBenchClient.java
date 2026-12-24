@@ -16,7 +16,7 @@ import java.util.concurrent.atomic.AtomicReference;
 /**
  * E6：Dubbo 3.3 branch Triple 消费端基准（与 KernelBench 同口径）：
  * 预热 3000 次 → sequential 20000 次 → concurrent8（8 线程 × 3000 次）。
- * 参数：<port> [seqN=20000] [concThreads=8] [concPerThread=3000]。
+ * 参数：<port> [seqN=20000] [concThreads=8] [concPerThread=3000] [payloadBytes=64]。
  */
 public final class DubboTripleBenchClient {
     public static void main(String[] args) throws Exception {
@@ -24,6 +24,7 @@ public final class DubboTripleBenchClient {
         int seqN = args.length > 1 ? Integer.parseInt(args[1]) : 20000;
         int concThreads = args.length > 2 ? Integer.parseInt(args[2]) : 8;
         int concPerThread = args.length > 3 ? Integer.parseInt(args[3]) : 3000;
+        int payloadBytes = args.length > 4 ? Integer.parseInt(args[4]) : 64;
 
         ReferenceConfig<EchoService> ref = new ReferenceConfig<>();
         ref.setInterface(EchoService.class);
@@ -39,14 +40,14 @@ public final class DubboTripleBenchClient {
             throw new IllegalStateException("no EchoService proxy");
         }
 
-        byte[] raw = new byte[64];
+        byte[] raw = new byte[payloadBytes];
         for (int i = 0; i < raw.length; i++) raw[i] = (byte) i;
         final EchoRequest req = EchoRequest.newBuilder().setPayload(ByteString.copyFrom(raw)).build();
 
         // 预热 3000 次（与 KernelBench 一致）
         for (int i = 0; i < 3000; i++) {
             EchoReply r = svc.echo(req);
-            if (r.getPayload().size() != 64) throw new IllegalStateException("bad reply");
+            if (r.getPayload().size() != payloadBytes) throw new IllegalStateException("bad reply");
         }
 
         List<Long> seq = new ArrayList<>(seqN);
@@ -55,7 +56,7 @@ public final class DubboTripleBenchClient {
             svc.echo(req);
             seq.add(System.nanoTime() - s);
         }
-        printStats("sequential", seq);
+        printStats("sequential", seq, payloadBytes);
 
         List<Long> conc = Collections.synchronizedList(new ArrayList<>(concThreads * concPerThread));
         ExecutorService pool = Executors.newFixedThreadPool(concThreads);
@@ -79,11 +80,11 @@ public final class DubboTripleBenchClient {
         done.await();
         pool.shutdown();
         if (err.get() != null) throw new RuntimeException(err.get());
-        printStats("concurrent8", conc);
+        printStats("concurrent8", conc, payloadBytes);
         bootstrap.destroy();
     }
 
-    private static void printStats(String scenario, List<Long> ns) {
+    private static void printStats(String scenario, List<Long> ns, int payloadBytes) {
         long[] a = new long[ns.size()];
         for (int i = 0; i < a.length; i++) a[i] = ns.get(i);
         java.util.Arrays.sort(a);
@@ -91,8 +92,8 @@ public final class DubboTripleBenchClient {
         for (long v : a) mean += v / 1000.0;
         mean /= a.length;
         System.out.printf(
-                "{\"scenario\":\"%s\",\"n\":%d,\"errors\":0,\"mean_us\":%.1f,\"p50_us\":%.1f,\"p99_us\":%.1f,\"rps\":%d}%n",
-                scenario, a.length, mean, a[a.length / 2] / 1000.0,
+                "{\"scenario\":\"%s\",\"payload_bytes\":%d,\"n\":%d,\"errors\":0,\"mean_us\":%.1f,\"p50_us\":%.1f,\"p99_us\":%.1f,\"rps\":%d}%n",
+                scenario, payloadBytes, a.length, mean, a[a.length / 2] / 1000.0,
                 a[(int) Math.min(a.length - 1, Math.ceil(a.length * 0.99) - 1)] / 1000.0,
                 (long) (a.length / (mean * a.length / 1_000_000.0)));
     }
