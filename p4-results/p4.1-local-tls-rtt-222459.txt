@@ -1,0 +1,36 @@
+== Topic 4 local run 2026-12-24 22:24:59 | JAVA=openjdk version "25.0.3" 2026-04-21 LTS | AES=true
+== configs: OUT=/Users/kimmking/git/apache/dubbox/p4-results/p4.1-local-tls-rtt-222459.txt
+
+### B) RTT 扫描（DelayProxy：configured RTT=0.1/1/10 ms；SEQ=1000 CONC=8x50；1 轮）
+[B rtt=0.1 dbx-mtls payload=64] {"scenario":"sequential","payload_bytes":64,"n":1000,"mean_us":293.8,"p50_us":261.0,"p99_us":727.1,"rps":3404}
+[B rtt=0.1 dbx-mtls payload=64] {"scenario":"concurrent8","payload_bytes":64,"n":400,"mean_us":1330.9,"p50_us":675.5,"p99_us":29257.3,"rps":751}
+[B rtt=0.1 dubbo-plain payload=64] {"scenario":"sequential","payload_bytes":64,"n":1000,"errors":0,"mean_us":336.5,"p50_us":269.3,"p99_us":1128.0,"rps":2972}
+[B rtt=0.1 dubbo-plain payload=64] {"scenario":"concurrent8","payload_bytes":64,"n":400,"errors":0,"mean_us":1311.3,"p50_us":1178.1,"p99_us":3650.0,"rps":762}
+[B rtt=0.1 dubbo-tls payload=64] {"scenario":"sequential","payload_bytes":64,"n":1000,"errors":0,"mean_us":381.5,"p50_us":283.8,"p99_us":1337.3,"rps":2621}
+[B rtt=0.1 dubbo-tls payload=64] {"scenario":"concurrent8","payload_bytes":64,"n":400,"errors":0,"mean_us":1479.0,"p50_us":1340.1,"p99_us":4563.1,"rps":676}
+[B rtt=1 dbx-mtls payload=64] {"scenario":"sequential","payload_bytes":64,"n":1000,"mean_us":1209.1,"p50_us":1195.9,"p99_us":1549.5,"rps":827}
+[B rtt=1 dbx-mtls payload=64] {"scenario":"concurrent8","payload_bytes":64,"n":400,"mean_us":2554.2,"p50_us":1874.8,"p99_us":29192.8,"rps":392}
+[B rtt=1 dubbo-plain payload=64] {"scenario":"sequential","payload_bytes":64,"n":1000,"errors":0,"mean_us":1242.3,"p50_us":1223.4,"p99_us":1629.5,"rps":804}
+[B rtt=1 dubbo-plain payload=64] {"scenario":"concurrent8","payload_bytes":64,"n":400,"errors":0,"mean_us":2236.9,"p50_us":2047.8,"p99_us":5241.2,"rps":447}
+[B rtt=1 dubbo-tls payload=64] {"scenario":"sequential","payload_bytes":64,"n":1000,"errors":0,"mean_us":1264.3,"p50_us":1233.3,"p99_us":1847.3,"rps":790}
+[B rtt=1 dubbo-tls payload=64] {"scenario":"concurrent8","payload_bytes":64,"n":400,"errors":0,"mean_us":2051.7,"p50_us":1926.4,"p99_us":4964.3,"rps":487}
+[B rtt=10 dbx-mtls payload=64] {"scenario":"sequential","payload_bytes":64,"n":1000,"mean_us":10733.1,"p50_us":10605.3,"p99_us":11800.5,"rps":93}
+[B rtt=10 dbx-mtls payload=64] {"scenario":"concurrent8","payload_bytes":64,"n":400,"mean_us":11510.2,"p50_us":10576.1,"p99_us":56738.8,"rps":87}
+[B rtt=10 dubbo-plain payload=64] {"scenario":"sequential","payload_bytes":64,"n":1000,"errors":0,"mean_us":11187.0,"p50_us":10976.6,"p99_us":13002.3,"rps":89}
+[B rtt=10 dubbo-plain payload=64] {"scenario":"concurrent8","payload_bytes":64,"n":400,"errors":0,"mean_us":11240.9,"p50_us":11099.5,"p99_us":14525.2,"rps":88}
+[B rtt=10 dubbo-tls payload=64] {"scenario":"sequential","payload_bytes":64,"n":1000,"errors":0,"mean_us":10975.4,"p50_us":10856.1,"p99_us":12727.7,"rps":91}
+[B rtt=10 dubbo-tls payload=64] {"scenario":"concurrent8","payload_bytes":64,"n":400,"errors":0,"mean_us":11091.5,"p50_us":10872.3,"p99_us":14058.5,"rps":90}
+[B rtt=1 dbx-mtls payload=262144] {"scenario":"sequential","payload_bytes":262144,"n":1000,"mean_us":1616.5,"p50_us":1594.2,"p99_us":2081.4,"rps":619}
+[B rtt=1 dbx-mtls payload=262144] {"scenario":"concurrent8","payload_bytes":262144,"n":400,"mean_us":5721.8,"p50_us":4409.7,"p99_us":52443.7,"rps":175}
+[B rtt=1 dubbo-plain payload=262144] {"scenario":"sequential","payload_bytes":262144,"n":1000,"errors":0,"mean_us":1647.1,"p50_us":1564.9,"p99_us":2715.7,"rps":607}
+[B rtt=1 dubbo-plain payload=262144] {"scenario":"concurrent8","payload_bytes":262144,"n":400,"errors":0,"mean_us":6821.0,"p50_us":6462.0,"p99_us":14167.8,"rps":146}
+[B rtt=1 dubbo-tls payload=262144] {"scenario":"sequential","payload_bytes":262144,"n":1000,"errors":0,"mean_us":2392.6,"p50_us":2052.5,"p99_us":5690.8,"rps":417}
+[B rtt=1 dubbo-tls payload=262144] {"scenario":"concurrent8","payload_bytes":262144,"n":400,"errors":0,"mean_us":12345.5,"p50_us":11772.5,"p99_us":21342.0,"rps":81}
+[B rtt=10 dbx-mtls payload=262144] {"scenario":"sequential","payload_bytes":262144,"n":1000,"mean_us":11025.1,"p50_us":10957.5,"p99_us":12290.3,"rps":91}
+[B rtt=10 dbx-mtls payload=262144] {"scenario":"concurrent8","payload_bytes":262144,"n":400,"mean_us":14747.6,"p50_us":13550.1,"p99_us":67150.5,"rps":68}
+[B rtt=10 dubbo-plain payload=262144] {"scenario":"sequential","payload_bytes":262144,"n":1000,"errors":0,"mean_us":11378.1,"p50_us":11275.0,"p99_us":12899.1,"rps":87}
+[B rtt=10 dubbo-plain payload=262144] {"scenario":"concurrent8","payload_bytes":262144,"n":400,"errors":0,"mean_us":12879.8,"p50_us":11958.1,"p99_us":18774.3,"rps":77}
+[B rtt=10 dubbo-tls payload=262144] {"scenario":"sequential","payload_bytes":262144,"n":1000,"errors":0,"mean_us":11794.3,"p50_us":11423.8,"p99_us":17001.1,"rps":84}
+[B rtt=10 dubbo-tls payload=262144] {"scenario":"concurrent8","payload_bytes":262144,"n":400,"errors":0,"mean_us":14244.6,"p50_us":13673.0,"p99_us":25119.8,"rps":70}
+
+== done: /Users/kimmking/git/apache/dubbox/p4-results/p4.1-local-tls-rtt-222459.txt

@@ -26,6 +26,7 @@ public final class GovernedClient implements Client {
     private final Resolver resolver;
     private final Balancer balancer;
     private final PolicySource policySource;
+    private final PolicyEngine policyEngine; // ROADMAP 主题 5：可插拔策略评估点（本地快照 / OPA / Cedar）
     private final RetryBudget retryBudget;
     private final TransportFactory transportFactory;
     private final CallLedger ledger;
@@ -42,6 +43,7 @@ public final class GovernedClient implements Client {
         this.resolver = b.resolver;
         this.balancer = b.balancer == null ? new RoundRobinBalancer() : b.balancer;
         this.policySource = b.policySource;
+        this.policyEngine = b.policyEngine;
         this.retryBudget = b.retryBudget == null ? new RetryBudget(0.10) : b.retryBudget;
         this.transportFactory = b.transportFactory;
         this.ledger = b.ledger == null ? CallLedger.NOOP : b.ledger;
@@ -90,6 +92,14 @@ public final class GovernedClient implements Client {
             // spec §4.5：客户端同口径预检 max_message_bytes，省一次网络往返
             if (requestBody.length > snap.maxMessageBytes()) {
                 throw DubboxException.messageTooLarge(snap.maxMessageBytes(), requestBody.length);
+            }
+            if (policyEngine != null) {
+                PolicyEngine.Decision d = policyEngine.evaluate(PolicyEngine.Input.of(
+                        full, context.principal(), context.write(), requestBody.length, clockMs.getAsLong()));
+                if (!d.allow()) {
+                    policyId = d.policyId();
+                    throw DubboxException.policyDenied(d.policyId(), d.fixHint());
+                }
             }
             EndpointSet set = resolver.resolve(service);
             List<Endpoint> healthy = set == null ? List.of() : set.healthy();
@@ -215,6 +225,7 @@ public final class GovernedClient implements Client {
         private final TransportFactory transportFactory;
         private Balancer balancer;
         private PolicySource policySource;
+        private PolicyEngine policyEngine;
         private RetryBudget retryBudget;
         private CallLedger ledger;
         private TelemetrySink telemetry;
@@ -230,6 +241,7 @@ public final class GovernedClient implements Client {
 
         public Builder balancer(Balancer v) { this.balancer = v; return this; }
         public Builder policySource(PolicySource v) { this.policySource = v; return this; }
+        public Builder policyEngine(PolicyEngine v) { this.policyEngine = v; return this; }
         public Builder retryBudget(RetryBudget v) { this.retryBudget = v; return this; }
         public Builder ledger(CallLedger v) { this.ledger = v; return this; }
         public Builder telemetry(TelemetrySink v) { this.telemetry = v; return this; }

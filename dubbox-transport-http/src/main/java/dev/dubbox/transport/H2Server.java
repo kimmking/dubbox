@@ -5,6 +5,7 @@ import dev.dubbox.core.DubboxException;
 import dev.dubbox.core.DuplexStreamHandler;
 import dev.dubbox.core.Handler;
 import dev.dubbox.core.Hashes;
+import dev.dubbox.core.Interceptor;
 import dev.dubbox.core.Request;
 import dev.dubbox.core.Response;
 import dev.dubbox.core.Server;
@@ -80,6 +81,8 @@ public final class H2Server implements Server {
     private final QpsLimiter qpsLimiter = new QpsLimiter(); // spec §4.5：max_qps_per_principal 令牌桶
     private final CallLedger ledger;
     private final TelemetrySink telemetry;
+    // ROADMAP 主题 5：拦截器钩子（请求前/响应后）；null = 未装配（零开销）
+    private volatile Interceptor interceptor;
     private final AtomicInteger activeStreams = new AtomicInteger();
     private final AtomicLong cancelledStreams = new AtomicLong();
     private static final java.util.concurrent.ScheduledExecutorService TIMER =
@@ -111,6 +114,12 @@ public final class H2Server implements Server {
         this.policySource = policySource;
         this.ledger = ledger;
         this.telemetry = telemetry;
+    }
+
+    /** 装配拦截器（主题 5 热路径成本基线 / 主题 8 WASM 策略沙箱的接入点）。 */
+    public H2Server interceptor(Interceptor interceptor) {
+        this.interceptor = interceptor;
+        return this;
     }
 
     @Override
@@ -859,6 +868,11 @@ public final class H2Server implements Server {
                     dev.dubbox.core.EnvelopeValidator.validate(h, method, route.write(), expectedSchemaHash, System.currentTimeMillis());
                 }
                 ctx = CallContext.fromWire(h, principal);
+                Interceptor ic = interceptor;
+                if (ic != null) {
+                    // 拦截器在信封校验之后、策略判定之前执行；拒绝以 DubboxException 抛出（fail-closed）
+                    ic.onRequest(new Request(path, h, body));
+                }
                 if (policySource != null && !route.bridge()) {
                     PolicySnapshot snap = policySource.current();
                     MethodPolicy mp = snap.method(method);
@@ -884,6 +898,10 @@ public final class H2Server implements Server {
                     startLegacyStream(streamId, route, ctx, body, method, principal, started, policyId);
                 } else {
                     byte[] respBody = route.handler().handle(ctx, body);
+                    if (ic != null) {
+                        Response r = ic.onResponse(new Response(200, "ok", 0, Map.of(), respBody));
+                        if (r != null && r.body() != null) respBody = r.body();
+                    }
                     sendUnary(streamId, respBody, grpc);
                 }
             } catch (DubboxException e) {

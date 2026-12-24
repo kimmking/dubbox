@@ -1,0 +1,32 @@
+== GovernanceBench local 2026-12-24 22:35:49 | openjdk version "25.0.3" 2026-04-21 LTS | payload=64 seqN=20000 rounds=3
+[round=1] {"config":"base","scenario":"sequential","payload_bytes":64,"n":20000,"mean_us":76.3,"p50_us":66.3,"p99_us":186.8,"rps":13100}
+[round=1] {"config":"cgov","scenario":"sequential","payload_bytes":64,"n":20000,"mean_us":85.1,"p50_us":68.8,"p99_us":297.1,"rps":11750}
+[round=1] {"config":"policy","scenario":"sequential","payload_bytes":64,"n":20000,"mean_us":72.2,"p50_us":62.3,"p99_us":205.0,"rps":13847}
+[round=1] {"config":"telemetry","scenario":"sequential","payload_bytes":64,"n":20000,"mean_us":80.9,"p50_us":68.2,"p99_us":224.2,"rps":12368}
+[round=1] {"config":"ledger","scenario":"sequential","payload_bytes":64,"n":20000,"mean_us":84.6,"p50_us":72.3,"p99_us":193.2,"rps":11819}
+[round=1] {"config":"interceptor","scenario":"sequential","payload_bytes":64,"n":20000,"mean_us":73.1,"p50_us":65.5,"p99_us":145.8,"rps":13683}
+[round=1] {"config":"all","scenario":"sequential","payload_bytes":64,"n":20000,"mean_us":84.7,"p50_us":73.7,"p99_us":176.8,"rps":11807}
+[round=1] {"config":"all-async","scenario":"sequential","payload_bytes":64,"n":20000,"mean_us":84.1,"p50_us":73.6,"p99_us":215.0,"rps":11892}
+[round=1] {"config":"all-async","ledger":"server","written":23000,"dropped":0}
+[round=1] {"config":"all-async","ledger":"client","written":23000,"dropped":0}
+[round=2] {"config":"base","scenario":"sequential","payload_bytes":64,"n":20000,"mean_us":69.6,"p50_us":62.0,"p99_us":144.8,"rps":14373}
+[round=2] {"config":"cgov","scenario":"sequential","payload_bytes":64,"n":20000,"mean_us":73.5,"p50_us":64.8,"p99_us":153.8,"rps":13602}
+[round=2] {"config":"policy","scenario":"sequential","payload_bytes":64,"n":20000,"mean_us":70.5,"p50_us":61.3,"p99_us":146.3,"rps":14191}
+[round=2] {"config":"telemetry","scenario":"sequential","payload_bytes":64,"n":20000,"mean_us":73.6,"p50_us":64.8,"p99_us":167.5,"rps":13583}
+[round=2] {"config":"ledger","scenario":"sequential","payload_bytes":64,"n":20000,"mean_us":83.6,"p50_us":73.0,"p99_us":207.1,"rps":11965}
+[round=2] {"config":"interceptor","scenario":"sequential","payload_bytes":64,"n":20000,"mean_us":73.1,"p50_us":62.8,"p99_us":198.8,"rps":13678}
+[round=2] {"config":"all","scenario":"sequential","payload_bytes":64,"n":20000,"mean_us":87.6,"p50_us":74.4,"p99_us":272.8,"rps":11418}
+[round=2] {"config":"all-async","scenario":"sequential","payload_bytes":64,"n":20000,"mean_us":81.5,"p50_us":72.8,"p99_us":170.4,"rps":12265}
+[round=2] {"config":"all-async","ledger":"server","written":23000,"dropped":0}
+[round=2] {"config":"all-async","ledger":"client","written":23000,"dropped":0}
+[round=3] {"config":"base","scenario":"sequential","payload_bytes":64,"n":20000,"mean_us":71.5,"p50_us":64.8,"p99_us":150.7,"rps":13985}
+[round=3] {"config":"cgov","scenario":"sequential","payload_bytes":64,"n":20000,"mean_us":72.3,"p50_us":63.1,"p99_us":183.8,"rps":13840}
+[round=3] {"config":"policy","scenario":"sequential","payload_bytes":64,"n":20000,"mean_us":72.1,"p50_us":63.2,"p99_us":149.4,"rps":13871}
+[round=3] {"config":"telemetry","scenario":"sequential","payload_bytes":64,"n":20000,"mean_us":70.6,"p50_us":63.1,"p99_us":147.5,"rps":14163}
+[round=3] {"config":"ledger","scenario":"sequential","payload_bytes":64,"n":20000,"mean_us":79.7,"p50_us":71.9,"p99_us":157.2,"rps":12548}
+[round=3] {"config":"interceptor","scenario":"sequential","payload_bytes":64,"n":20000,"mean_us":69.4,"p50_us":60.3,"p99_us":155.0,"rps":14401}
+[round=3] {"config":"all","scenario":"sequential","payload_bytes":64,"n":20000,"mean_us":82.8,"p50_us":74.0,"p99_us":167.9,"rps":12073}
+[round=3] {"config":"all-async","scenario":"sequential","payload_bytes":64,"n":20000,"mean_us":75.7,"p50_us":66.0,"p99_us":161.4,"rps":13218}
+[round=3] {"config":"all-async","ledger":"server","written":23000,"dropped":0}
+[round=3] {"config":"all-async","ledger":"client","written":23000,"dropped":0}
+== done: p4-results/p4.2-governance-local-223549.txt

@@ -9,10 +9,10 @@
 | 1 | 大包响应拷贝路径优化 | P0 | 256 KiB seq mean 487.2 vs Dubbo 417.3 µs（+16.8%）、p50 +24.8% | 内核改动 + 基准刷新 | **已处理（2026-12-24）**：mean 451.7 vs 418.1（+8.0%，未达 ≤417）、p99 −15.4%、64 B 无回归；见 `p3-results/P3-RESULTS.md` |
 | 2 | HTTP/2 发送流控与多路复用公平性 | P0 | 服务端忽略 `WINDOW_UPDATE`；实测到 1 MiB 可通，但无窗口管理 | 流控实现 + 对照实验 | **已处理**：连接/流级窗口 + 轮转调度；gRPC-Java/Go 1.66.0 对端全 PASS；`FlowControlTest` 4 用例 |
 | 3 | 全双工流式与取消/超时语义 | P0 | 现为 half-duplex bidi，无 client-stream、无 RST_STREAM 取消语义 | 内核 + 三语言 SDK + conformance 用例 | **已处理**：`DuplexStreamHandler` + RST_STREAM(CANCEL)/grpc-timeout；cases.json 21；吞吐 92–103% grpc-java；取消释放 1.9–3 ms |
-| 4 | 跨机 RTT 与 TLS 公平基准 | P1 | 现有对照同机 loopback、Dubbo 明文（对 Dubbox 不利但只测了一种网络） | netem 曲线 + 归因报告 |
-| 5 | 治理热路径开销与策略评估点 | P1 | 治理/遥测/ledger 开启后的 p99 增量未量化 | 开销基线 + 优化 + OPA/Cedar 评估点 |
-| 6 | 真实控制面联调（Envoy/Istio）与影子流量自动化 | P1 | 仅离线等效演练与本地控制面；真实 Envoy/Istio 未联调 | 联调脚本 + 演练报告 |
-| 7 | Dubbo 3.3 Triple 直连桥 | P1 | 现桥走 Dubbo 2.7 `GenericService.$invoke`；3.3 错误体无 `ErrorInfo` | 新桥实现 + 错误码矩阵 |
+| 4 | 跨机 RTT 与 TLS 公平基准 | P1 | 现有对照同机 loopback、Dubbo 明文（对 Dubbox 不利但只测了一种网络） | netem 曲线 + 归因报告 | **本机等效闭环（2026-12-24）**：Dubbo 3.3.8 Triple 可选 TLS + `DelayProxy` 用户态 RTT + `run-topic4.sh`；同 TLS 下 Dubbox 64 B −44% mean、256 KiB −21% mean / −46% p99（vs Dubbo TLS）；RTT 1/10 ms 扫描；147 跨机核对待机器恢复；见 `p4-results/P4-RESULTS.md` §1 |
+| 5 | 治理热路径开销与策略评估点 | P1 | 治理/遥测/ledger 开启后的 p99 增量未量化 | 开销基线 + 优化 + OPA/Cedar 评估点 | **已测 + SPI（本地）**：`GovernanceBench` 8 配置成本表（policy +0.8%、telemetry +2.9%、interceptor +2.2%、ledger **+16.9%**）；`PolicyEngine` SPI（快照 / OPA / Cedar fail-closed）+ `AsyncCallLedger`（ledger 增量 +19→+6.6 µs）；全开 p99 ≤5% 本地未达标（+13.1%）；见 `p4-results/P4-RESULTS.md` §2 |
+| 6 | 真实控制面联调（Envoy/Istio）与影子流量自动化 | P1 | 仅离线等效演练与本地控制面；真实 Envoy/Istio 未联调 | 联调脚本 + 演练报告 | **阻塞**：本机无 Docker/k8s，147 不可达（2026-12-24 晚）；离线等效演练脚本已有 |
+| 7 | Dubbo 3.3 Triple 直连桥 | P1 | 现桥走 Dubbo 2.7 `GenericService.$invoke`；3.3 错误体无 `ErrorInfo` | 新桥实现 + 错误码矩阵 | **工具链已就绪**：本机已可跑 Dubbo 3.3.8 Triple（明文 + TLS）；`TripleBridge` 未做 |
 | 8 | WASM 策略沙箱生产化 | P2 | 手写解释器仅 i32 子集（if/else/call），无 loop/memory/gas | 解释器扩展 + 工具链互操作 |
 | 9 | 三语言 SDK 差分测试与 wire fuzz | P2 | 三语言同跑 17 用例；无随机/属性测试 | 差分 fuzz 套件 + CI 门禁 |
 | 10 | 冷启动 / 体积 / 内存与 native-image | P2 | 启动 2–3 ms vs Dubbo ~450 ms；未测 RSS/镜像体积/AOT | 裁剪与 AOT 实验报告 |
@@ -109,7 +109,7 @@
 
 ## 建议执行顺序
 
-> 进度：1 / 2 / 3 已于 2026-12-24 处理完毕（`p3-results/P3-RESULTS.md`），下一步按顺序进入 4 / 5 / 9。
+> 进度：1 / 2 / 3 已于 2026-12-24 处理完毕（`p3-results/P3-RESULTS.md`）；4 / 5 已在本机推进（`p4-results/P4-RESULTS.md`，4 待 147 核对、5 的「全开 ≤5%」仍未达标）；6 因环境阻塞、7 工具链已就绪待做；下一步 7 / 9。
 
 1. **先做 1 + 2（一起设计）**：大包直写与发送流控共用 `Writer` 改造，一次回归 KernelBench + E6 v2。
 2. **再做 3**：流式语义是内核协议面最后一块短板，做完 conformance 可扩到 21+ 用例。

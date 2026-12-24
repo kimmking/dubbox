@@ -12,6 +12,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.HashMap;
 
 /**
  * E6：Dubbo 3.3 branch Triple 消费端基准（与 KernelBench 同口径）：
@@ -28,13 +29,23 @@ public final class DubboTripleBenchClient {
 
         ReferenceConfig<EchoService> ref = new ReferenceConfig<>();
         ref.setInterface(EchoService.class);
-        ref.setUrl("tri://127.0.0.1:" + port);
+        ref.setUrl("tri://" + System.getProperty("e6.host", "127.0.0.1") + ":" + port);
         ref.setTimeout(5000);
         ref.setRetries(0);
+        boolean ssl = Boolean.getBoolean("e6.ssl");
         DubboBootstrap bootstrap = DubboBootstrap.getInstance();
+        if (ssl) {
+            // ROADMAP 主题 4：Triple 客户端 TLS（URL 参数 ssl-enabled → https scheme），与 Dubbox mTLS 同口径
+            java.util.Map<String, String> params = new HashMap<>();
+            params.put("ssl-enabled", "true");
+            ref.setParameters(params);
+            bootstrap.ssl(DubboTripleBenchServer.sslConfig());
+        }
         bootstrap.application(appConfig("e6-dubbo-triple-bench-client"))
                 .reference(ref)
                 .start();
+        System.err.println("client ssl=" + ssl);
+        if (Boolean.getBoolean("e6.debug")) { System.err.println("ref url=" + ref.getUrl() + " params=" + ref.getParameters()); }
         EchoService svc = ref.get();
         if (svc == null) {
             throw new IllegalStateException("no EchoService proxy");
