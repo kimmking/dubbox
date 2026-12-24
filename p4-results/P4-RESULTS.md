@@ -180,3 +180,16 @@ p99 结论在小包上对机器噪声很敏感，见 §2.3 的单轮补充测量
   建错误码矩阵（4xx/5xx/超时/Dubbo biz → `DUBBOX_*`），验收「相对 2.7 泛化延迟下降 ≥30%（同机同轮）」。
 - **主题 1 未达标**的分析与改进方案见 `p3-results/P3-PERF-ANALYSIS.md`（与本文 §1 配套）。
 - 147 复跑前，本文所有数字带「本机 M4 / Java 25 / Dubbo 3.3.8 release / 1 轮（B 段）」限定。
+
+内容由AI生成
+
+---
+AIGC:
+  Label: "1"
+  ContentProducer: 001191340100MA8QP9WJ5400000
+  ProduceID: c4e434eb-df90-4bc4-b206-5df3d5f631b7:f19bcf52-24e6-45d3-af99-93f02eaa4b80
+  ReservedCode1: ""
+  ContentPropagator: 001191340100MA8QP9WJ5400000
+  PropagateID: c4e434eb-df90-4bc4-b206-5df3d5f631b7:f19bcf52-24e6-45d3-af99-93f02eaa4b80
+  ReservedCode2: ""
+---

@@ -101,3 +101,49 @@ test('信封构建：读方法不带幂等键，写方法带', async () => {
   c.close()
   await new Promise<void>((r) => srv.close(() => r()))
 })
+
+// ---- 主题 9：spec §4.4「错误载荷容错读取」（三语言同口径，见 spec/conformance/wire_fuzz.py） ----
+import { parseGrpcStatus, grpcStatusFrom, parseRetryAfterMs } from '../src/index.ts'
+
+test('parseGrpcStatus: 合法 / 非法 / 越界', () => {
+  assert.equal(parseGrpcStatus('8'), 8)
+  assert.equal(parseGrpcStatus('16'), 16)
+  assert.equal(parseGrpcStatus(' 0 '), 0)
+  assert.equal(parseGrpcStatus('08'), 8)
+  assert.equal(parseGrpcStatus('abc'), 2)
+  assert.equal(parseGrpcStatus(''), 2)
+  assert.equal(parseGrpcStatus('17'), 2)
+  assert.equal(parseGrpcStatus('008'), 8, '3 位以内允许前导 0')
+  assert.equal(parseGrpcStatus('0008'), 2, '4 位 → unknown')
+  assert.equal(parseGrpcStatus('1e1'), 2)
+  assert.equal(grpcStatusFrom({}), 0, 'grpc-status 缺失 = 成功')
+  assert.equal(grpcStatusFrom({ 'grpc-status': 'abc' }), 2)
+})
+
+test('parseRetryAfterMs: 非负十进制（允许空白），否则 0', () => {
+  assert.equal(parseRetryAfterMs('1200'), 1200)
+  assert.equal(parseRetryAfterMs(' 100 '), 100)
+  assert.equal(parseRetryAfterMs('007'), 7)
+  assert.equal(parseRetryAfterMs('abc'), 0)
+  assert.equal(parseRetryAfterMs('-5'), 0)
+  assert.equal(parseRetryAfterMs('999999999999999999999999'), 0)
+  assert.equal(parseRetryAfterMs(undefined), 0)
+})
+
+test('errorFrom: 缺省值与严格 retryable / 空串回落', () => {
+  const e = errorFrom({ wireStatus: 200, grpcCode: 13, body: Buffer.alloc(0), headers: {} } as never)
+  assert.equal(e.code, 'DUBBOX_INTERNAL')
+  assert.equal(e.grpc, 'internal')
+  assert.equal(e.httpStatus, 500)
+  assert.equal(e.retryable, false)
+  assert.equal(e.retryAfterMs, 0)
+  assert.equal(e.fixHint, 'error')
+  const e2 = errorFrom({
+    wireStatus: 200, grpcCode: 2, body: Buffer.alloc(0),
+    headers: { 'dubbox-error-code': '', 'dubbox-error-retryable': 'TRUE', 'dubbox-error-retry-after-ms': 'nope', 'grpc-message': '' },
+  } as never)
+  assert.equal(e2.code, 'DUBBOX_INTERNAL')
+  assert.equal(e2.retryable, false)
+  assert.equal(e2.retryAfterMs, 0)
+  assert.equal(e2.fixHint, 'error')
+})

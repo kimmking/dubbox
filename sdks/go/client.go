@@ -155,10 +155,7 @@ func (c *Client) Unary(method string, headers map[string]string, body []byte) (*
 			h[k] = v
 		}
 	}
-	code := 0
-	if raw, ok := h["grpc-status"]; ok {
-		code = atoiOrZero(raw)
-	}
+	code := GrpcStatusFrom(h) // spec §4.4 容错读取（缺失=0，非法=2 unknown）
 	return &UnaryResult{
 		WireStatus: resp.StatusCode,
 		Headers:    h,
@@ -210,10 +207,7 @@ func (c *Client) Stream(method string, headers map[string]string, frames [][]byt
 			h[k] = v
 		}
 	}
-	code := 0
-	if r, ok := h["grpc-status"]; ok {
-		code = atoiOrZero(r)
-	}
+	code := GrpcStatusFrom(h)
 	var msgs [][]byte
 	for off := 0; off+5 <= len(raw); {
 		n := int(raw[off+1])<<24 | int(raw[off+2])<<16 | int(raw[off+3])<<8 | int(raw[off+4])
@@ -372,9 +366,7 @@ func (s *ClientStream) finishStream(resp *http.Response) error {
 		}
 	}
 	s.grpcCode = 0
-	if raw, ok := s.headers["grpc-status"]; ok {
-		s.grpcCode = atoiOrZero(raw)
-	}
+	s.grpcCode = GrpcStatusFrom(s.headers)
 	if s.grpcCode != 0 {
 		return ErrorFrom(&UnaryResult{WireStatus: resp.StatusCode, Headers: s.headers, GrpcCode: s.grpcCode})
 	}
@@ -423,10 +415,7 @@ func ErrorFrom(r *UnaryResult) *DubboxError {
 	if code == "DUBBOX_MESSAGE_TOO_LARGE" {
 		httpStatus = 413
 	}
-	retryAfter := int64(0)
-	if raw := h["dubbox-error-retry-after-ms"]; raw != "" {
-		retryAfter = int64(atoiOrZero(raw))
-	}
+	retryAfter := parseRetryAfterMs(h["dubbox-error-retry-after-ms"])
 	name := GRPCName[r.GrpcCode]
 	if name == "" {
 		name = "unknown"
@@ -456,4 +445,49 @@ func atoiOrZero(s string) int {
 		n = n*10 + int(s[i]-'0')
 	}
 	return n
+}
+
+// ParseGrpcStatus 按 spec §4.4 容错读取解析 grpc-status 取值：去前后空白后必须是 1–3 位十进制数字且 ≤16，
+// 否则返回 2（unknown）。「缺失 = 成功」由调用方（GrpcStatusFrom）判断。
+func ParseGrpcStatus(raw string) int {
+	s := strings.TrimSpace(raw)
+	if s == "" || len(s) > 3 {
+		return 2
+	}
+	v := 0
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return 2
+		}
+		v = v*10 + int(s[i]-'0')
+	}
+	if v > 16 {
+		return 2
+	}
+	return v
+}
+
+// GrpcStatusFrom 从已小写合并的响应头取 gRPC 状态码（缺失 = 0 成功；非法 = 2 unknown）。
+func GrpcStatusFrom(h map[string]string) int {
+	raw, ok := h["grpc-status"]
+	if !ok {
+		return 0
+	}
+	return ParseGrpcStatus(raw)
+}
+
+// parseRetryAfterMs 非负十进制整数（允许前后空白，≤18 位），否则 0（spec §4.4 容错读取）。
+func parseRetryAfterMs(raw string) int64 {
+	s := strings.TrimSpace(raw)
+	if s == "" || len(s) > 18 {
+		return 0
+	}
+	var v int64
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return 0
+		}
+		v = v*10 + int64(s[i]-'0')
+	}
+	return v
 }

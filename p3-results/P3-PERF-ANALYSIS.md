@@ -203,3 +203,16 @@ $HOME/.jenv/versions/25/bin/jfr print --json --events jdk.ExecutionSample /tmp/k
 - `experiments/rtt-proxy/DelayProxy.java`：用户态单程延迟代理（不依赖 root/tc），用于 RTT 扫描；
   与同 TLS 对照一起给出「同 TLS × 同 RTT」的公平矩阵。
 - 实测与本方案的落地记录见 `p4-results/P4-RESULTS.md`（ROADMAP 主题 4 / 5）。
+
+内容由AI生成
+
+---
+AIGC:
+  Label: "1"
+  ContentProducer: 001191340100MA8QP9WJ5400000
+  ProduceID: c4e434eb-df90-4bc4-b206-5df3d5f631b7:3d8ee4c1-72a7-4054-9330-7741377447bc
+  ReservedCode1: ""
+  ContentPropagator: 001191340100MA8QP9WJ5400000
+  PropagateID: c4e434eb-df90-4bc4-b206-5df3d5f631b7:3d8ee4c1-72a7-4054-9330-7741377447bc
+  ReservedCode2: ""
+---

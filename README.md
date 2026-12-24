@@ -3,7 +3,7 @@
 > 基于 `apache/dubbo` 3.3 分支（commit `4a3c652f29`，2026-12-04 快照）、`dubbo-docs` 12 篇架构笔记与 2026 年 RPC 市场调研。
 > 完整图文报告：打开同目录 [`index.html`](index.html)（独立文件、无外部依赖、可直接用浏览器打开）。
 >
-> 后续 10 个研究方向：[`ROADMAP.md`](ROADMAP.md)；已交付结果与实测数据：`P0-RESULTS.md` / `P1-RESULTS.md` / `P1.3-RESULTS.md` / `p2-results/P2-RESULTS.md` / `p3-results/P3-RESULTS.md`（含 `P3-PERF-ANALYSIS.md`：256 KiB 未达标归因与改进方案）/ `p4-results/P4-RESULTS.md`（ROADMAP 主题 4 / 5）。
+> 后续 10 个研究方向：[`ROADMAP.md`](ROADMAP.md)；已交付结果与实测数据：`P0-RESULTS.md` / `P1-RESULTS.md` / `P1.3-RESULTS.md` / `p2-results/P2-RESULTS.md` / `p3-results/P3-RESULTS.md`（含 `P3-PERF-ANALYSIS.md`：256 KiB 未达标归因与改进方案）/ `p4-results/P4-RESULTS.md`（ROADMAP 主题 4 / 5；147 待办 `p4-results/PENDING-147.md`）/ `p5-results/P5-RESULTS.md`（ROADMAP 主题 9）。
 
 ---
 

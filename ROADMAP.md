@@ -14,7 +14,7 @@
 | 6 | 真实控制面联调（Envoy/Istio）与影子流量自动化 | P1 | 仅离线等效演练与本地控制面；真实 Envoy/Istio 未联调 | 联调脚本 + 演练报告 | **阻塞**：本机无 Docker/k8s，147 不可达（2026-12-24 晚）；离线等效演练脚本已有 |
 | 7 | Dubbo 3.3 Triple 直连桥 | P1 | 现桥走 Dubbo 2.7 `GenericService.$invoke`；3.3 错误体无 `ErrorInfo` | 新桥实现 + 错误码矩阵 | **工具链已就绪**：本机已可跑 Dubbo 3.3.8 Triple（明文 + TLS）；`TripleBridge` 未做 |
 | 8 | WASM 策略沙箱生产化 | P2 | 手写解释器仅 i32 子集（if/else/call），无 loop/memory/gas | 解释器扩展 + 工具链互操作 |
-| 9 | 三语言 SDK 差分测试与 wire fuzz | P2 | 三语言同跑 17 用例；无随机/属性测试 | 差分 fuzz 套件 + CI 门禁 |
+| 9 | 三语言 SDK 差分测试与 wire fuzz | P2 | 三语言同跑 17 用例；无随机/属性测试 | 差分 fuzz 套件 + CI 门禁 | **已处理（2026-12-24）**：`spec/conformance/wire_fuzz.py`（固定种子 1000 例，三语言 0 差异）+ 规范 §4.4.1 容错读取（修复 Java 449/1000 未受检异常、Go fail-open 等 6 类缺陷）+ H2Server 200 连接 wire fuzz + CI 步骤 6；见 `p5-results/P5-RESULTS.md` |
 | 10 | 冷启动 / 体积 / 内存与 native-image | P2 | 启动 2–3 ms vs Dubbo ~450 ms；未测 RSS/镜像体积/AOT | 裁剪与 AOT 实验报告 |
 
 ---
@@ -109,7 +109,7 @@
 
 ## 建议执行顺序
 
-> 进度：1 / 2 / 3 已于 2026-12-24 处理完毕（`p3-results/P3-RESULTS.md`）；4 / 5 已在本机推进（`p4-results/P4-RESULTS.md`，4 待 147 核对、5 的「全开 ≤5%」仍未达标）；6 因环境阻塞、7 工具链已就绪待做；下一步 7 / 9。
+> 进度：1 / 2 / 3 已处理（`p3-results/P3-RESULTS.md`）；4 / 5 本机推进（`p4-results/P4-RESULTS.md`，147 核对记 `p4-results/PENDING-147.md`）；**9 已完成（`p5-results/P5-RESULTS.md`）**；6 因环境阻塞；7 工具链已就绪待做；8 / 10 未做。147 恢复前所有 147 相关验证均为 pending（见 `p4-results/PENDING-147.md`）；下一步建议 7 → 8 → 10（均可本机）。
 
 1. **先做 1 + 2（一起设计）**：大包直写与发送流控共用 `Writer` 改造，一次回归 KernelBench + E6 v2。
 2. **再做 3**：流式语义是内核协议面最后一块短板，做完 conformance 可扩到 21+ 用例。
