@@ -195,52 +195,53 @@ Dubbox/1 JSON 请求 → Dubbo 2.7.18 `GenericService.$invoke`；后端异常补
 
 ## 3.10 测试矩阵与当前门禁状态
 
-| 层 | 规模 / 状态（2026-12-26，HEAD `940e99b`） |
+| 层 | 规模 / 状态（2026-12-26，spec 0.7 / B+C 收口） |
 |---|---|
-| 规范夹具 | 28 用例 + 2 黄金帧 + 4 预算向量，ALL PASS；符合性矩阵 48/48 covered PASS；`runner.py` 28/28 PASS |
-| 洁净室 | 隔离代理 Node 标准库 server `runner.py` **22/22 PASS**；Java 参考实现同 runner 22/22 PASS；`SPEC-GAPS.md` 25 条 |
-| Java 单元/集成测试 | **244 / 244**（11 个 Maven 子模块 + 根 POM，`mvn -B test` 全 BUILD SUCCESS；Zulu JDK 25.0.3 实跑） |
+| 规范夹具 | 28 用例 + 2 黄金帧 + 4 预算向量，ALL PASS；符合性矩阵 **52/52 covered** PASS（44 行 MUST 全覆盖）；`runner.py` 28/28 PASS |
+| 洁净室 | 隔离代理 Node 标准库 server `runner.py` **22/22 PASS**（0.5 时点）；Java 参考实现同 runner 22/22 PASS；`SPEC-GAPS.md` 25 条 |
+| Java 单元/集成测试 | **272 / 272**（12 个 Maven 子模块 + 根 POM，`mvn -B test` 全 BUILD SUCCESS；Zulu JDK 25.0.3 实跑） |
 | Go SDK | **32 PASS + 1 SKIP**（fuzz 未设环境变量时 Skip）；conformance 含 0.6 新增 6 用例全绿 |
 | TypeScript SDK | **37 pass + 1 skipped**（conformance 28 + sdk 9 + fuzz skip 1；`node --test test/*.test.ts`） |
-| CI 门禁 | `scripts/ci.sh` **8/8 PASS**（spec validate、compliance 矩阵、Java、registry、Go、TS、wire fuzz、信封 fuzz） |
+| CI 门禁 | `scripts/ci.sh` **8/8 PASS**（含 nightly fuzz=1000）；`scripts/nightly.sh` **3 PASS + 1 SKIP**（CI 8/8 + 30 s soak + shadow dry-run；真实影子流量 SKIP 待业务环境） |
 | 外部互操作 | gRPC-Java 1.66.0 / gRPC-Go 1.66.0 全 PASS；真实 Dubbo 3.3.8 Triple provider、Dubbo 2.7.18 provider 直连；真实 otelcol 0.116.1 端到端 |
 | 基准/实验 | `experiments/` 各目录带 `run.sh` 与原始结果；数字见 04 文档 |
 | 当前 bench-host 状态 | bench-host 不可达；需它的验证项记 `pending`（清单见 05 文档 §5.5 与 `../p4-results/PENDING-147.md`） |
 
 ## 3.11 能力边界与已知未完成
 
-1. **HTTP/3**：规范与白皮书保留 h3 形态，未实现独立 artifact。
-2. **Java 客户端流式 API**：流式吞吐对照使用 gRPC-Java 客户端驱动两侧服务端；Dubbox Java 客户端尚无公开 streaming API（Go/TS 有 `ClientStream`）。
+1. **HTTP/3**：spec 0.7 附录 A 仍为资料性；已交付独立 artifact `dubbox-transport-h3`（`H3Mapping` 固化 ALPN/头校验/0-RTT 幂等键契约，3 测试），**不含 QUIC/QPACK 传输实现**（0 第三方运行时依赖）。
+2. **Java 客户端流式 API**：已补齐公开 `ClientStream` / `StreamClient` 与 `H2ClientStream`（`HttpClientTransport implements StreamClient`），覆盖 client-stream / server-stream / full-duplex / cancel，与 Go/TS `ClientStream` 对等；`JavaClientStreamTest` 5 用例。
 3. **P-1 退出条件**：隔离代理洁净室（仅授予 `spec/`，Node 标准库）已 22/22 通过并产出规范缺口清单；"未参与设计的工程师 1 天内依据规范写出互通 server"尚未做**真实人员**验证（GA-24）。
 4. **真实 Envoy / Istio 控制面联调**：仅用进程内/自写 Go 假控制面验证了 delta xDS 协议语义；真实 Istio 联调环境阻塞（无 Docker/k8s）。
-5. **3 个内部服务 2 周真实影子流量**：只做了离线等效演练（1,501 请求 0 不一致）。
+5. **3 个内部服务 2 周真实影子流量**：已交付可执行脚手架 `shadow/`（配置守卫、脱敏、回放、差分、门槛、报告模板）与 `scripts/nightly.sh`；`--dry-run` 120 条显式合成样本全链路自测 PASS（含负向门槛检测），**真实业务流量仍待业务侧接入，未伪造数据**（见 `../shadow/README.md`）。
 6. **bench-host pending 项**：TripleBridge 对照（P6）、native-image Linux/x86 复核（P7）、Go/TS 跨主机 conformance、E6 v2 刷新、流式吞吐复测等（见 05 文档）。
-7. **规范未定/待实现**：spec 0.6 已关闭 GA-16（预算令牌验签/`kid`/`exp`/30s 与向量）、GA-19（`@dubbox: method-kind=write`）、GA-21（`:status 200`）、GA-22（优先级）、GA-23（幂等重放契约）、GA-03（限流容差）、GA-01/GA-25（§8 覆盖边界与锚点）；仍待：控制面预算令牌签发端点/密钥轮换实现（主题 16 后续）、HTTP/3 传输实现（附录 A 仅资料性）、GA-24 真人洁净室复验排期（见 `../experiments/p12-cleanroom/SPEC-GAPS.md`）。
-8. **桥的方向**：迁移桥只有 Dubbox→Dubbo 方向；Dubbo→Dubbox 反向未做。
-9. **可观测范围**：OTLP HTTP/gRPC 指标与 CallRecord Span/Log 已有；未接真实 Prometheus 等后端，未做长稳压测。
+7. **规范未定/待实现**：spec 0.7 已关闭 A 组全部决策与 B 类限额/头合法性条款；仍待：控制面预算令牌签发端点/密钥轮换实现（主题 16 后续）、HTTP/3 传输实现（附录 A 仅资料性）、GA-24 真人洁净室复验排期（见 `../experiments/p12-cleanroom/SPEC-GAPS.md`）。
+8. **桥的方向**：已补齐反向桥 `TripleInboundBridge`（Dubbo 3.3 Triple / gRPC 兼容消费端 → Dubbox `Handler`），与原有 Dubbox→Dubbo 双向可用；ZK/Nacos 发现集成未做。
+9. **可观测范围**：OTLP HTTP/gRPC 指标与 CallRecord Span/Log 已有；新增 `PrometheusTelemetrySink`（Prometheus 0.0.4 文本 + `/metrics` 端点，有界序列 4096）；已做 30 s 本机长稳压测（1,826,637 调用 0 错误，见 `../soak-results/SOAK-RESULTS.md`），小时级/真实负载长稳未做。
 10. **无治理策略源时**：`KernelBench` 走 `policySource == null` 路径，不解析额外信封字段/不做哈希/不写 JSON——性能数据代表"裸内核"，治理全开成本见 04 文档 §4.9。
-11. **HTTP/2 抗 DoS 残余边界**：全双工入站队列按条数（256）不按字节；丢弃流仍会补窗；HPACK 动态表固定 4096 不随对端 SETTINGS 调整（F6）；连接数/进程级总线程数由部署侧承担、未压测（见 `../p11-results/P11-RESULTS.md` §2.2）。
+11. **HTTP/2 抗 DoS 残余（spec 0.7 已闭环）**：HPACK 动态表随 `SETTINGS_HEADER_TABLE_SIZE` 协商（默认 4096，越权更新 `GOAWAY(COMPRESSION_ERROR)`）；RFC 9113 §8.2 头合法性全量校验；入站队列 256 条 + 8 MiB 双上限；拒绝流不补流级 `WINDOW_UPDATE`；进程级连接/全局流/平台线程限额可配置（默认 1000/4096/512）。仅剩真实跨机/生产负载下的阈值校准（见 `../BC-RESULTS.md`）。
 
-## 3.12 模块与代码规模统计（2026-12-26，spec 0.6 修订后）
+## 3.12 模块与代码规模统计（2026-12-26，spec 0.7 修订后）
 
-> 口径：行数按 `wc -l`（含空行与注释）；Java 主代码 = 各模块 `src/main/java/**/*.java`，测试 = `src/test/java/**/*.java`；测试用例数取 `mvn -B test` 的 Surefire 统计（244，非 `@Test` 文本出现次数）。实验代码统计扩展名 `*.java/*.go/*.py/*.sh/*.mjs/*.rs`，排除 `build/`、`target/`、`node_modules/`。
+> 口径：行数按 `wc -l`（含空行与注释）；Java 主代码 = 各模块 `src/main/java/**/*.java`，测试 = `src/test/java/**/*.java`；测试用例数取 `mvn -B test` 的 Surefire 统计（272，非 `@Test` 文本出现次数）。实验代码统计扩展名 `*.java/*.go/*.py/*.sh/*.mjs/*.rs`，排除 `build/`、`target/`、`node_modules/`。
 
-### 3.12.1 Maven 模块（11 个子模块 + 根聚合 POM，共 12 个 `pom.xml`）
+### 3.12.1 Maven 模块（12 个子模块 + 根聚合 POM，共 13 个 `pom.xml`）
 
 | 模块 | 主代码行 / 文件 | 测试行 / 文件 | 测试用例 | 备注 |
 |---|---:|---:|---:|---|
-| `dubbox-core` | 3,018 / 50 | 1,207 / 13 | 70 | 薄内核 + 治理执行点 + 幂等存储，仅 JDK |
+| `dubbox-core` | 3,057 / 52 | 1,209 / 13 | 70 | 薄内核 + 治理执行点 + 幂等存储 + `ClientStream`/`StreamClient`，仅 JDK |
 | `dubbox-codec-proto` | 124 / 2 | 50 / 2 | 5 | 唯一设计内依赖 protobuf-java |
-| `dubbox-transport-http` | 4,019 / 11 | 2,602 / 14 | 68 | H2 服务端/客户端/流控/抗 DoS/预算验签与幂等响应头 |
-| `dubbox-resolver-xds` | 684 / 4 | 339 / 2 | 3 | delta xDS 策略 + EDS |
-| `dubbox-telemetry-otel` | 279 / 1 | 177 / 1 | 4 | OTLP/HTTP JSON |
+| `dubbox-transport-http` | 4,811 / 13 | 3,073 / 17 | 85 | H2 服务端/客户端/流控/抗 DoS/HPACK 协商/流客户端/长稳压测 |
+| `dubbox-transport-h3` | 98 / 1 | 57 / 1 | 3 | 附录 A 映射契约（资料性，无 QUIC/QPACK） |
+| `dubbox-resolver-xds` | 686 / 4 | 340 / 2 | 3 | delta xDS 策略 + EDS |
+| `dubbox-telemetry-otel` | 454 / 2 | 233 / 2 | 7 | OTLP/HTTP JSON + Prometheus 文本导出 |
 | `dubbox-telemetry-otel-grpc` | 619 / 4 | 271 / 1 | 5 | OTLP/gRPC + Span/Log |
-| `dubbox-agent` | 2,142 / 7 | 1,011 / 6 | 37 | MCP / A2A |
+| `dubbox-agent` | 2,147 / 7 | 1,015 / 6 | 37 | MCP / A2A |
 | `dubbox-schema-registry` | 656 / 3 | 260 / 1 | 9 | registry / breaking / lint / 写方法注解 |
 | `dubbox-bridge-dubbo` | 414 / 4 | 240 / 2 | 8 | Dubbo 2.7 泛化桥 |
-| `dubbox-bridge-dubbo-triple` | 1,067 / 7 | 603 / 5 | 14 | Dubbo 3.3 Triple 直连桥 |
-| `dubbox-wasm-interceptor` | 1,379 / 2 | 697 / 2 | 21 | 零依赖 WASM 解释器 |
-| **合计** | **14,401 / 95** | **7,457 / 49** | **244** | 内核三模块（core + codec-proto + transport-http）= **7,161 行**（预算 ≤ 20,000） |
+| `dubbox-bridge-dubbo-triple` | 1,144 / 8 | 693 / 6 | 19 | Dubbo 3.3 Triple 直连桥 + 反向入站桥 |
+| `dubbox-wasm-interceptor` | 1,381 / 2 | 698 / 2 | 21 | 零依赖 WASM 解释器 |
+| **合计** | **15,591 / 102** | **8,139 / 55** | **272** | 内核三模块（core + codec-proto + transport-http）= **7,992 行**（预算 ≤ 20,000） |
 
 ### 3.12.2 其他资产
 
@@ -248,23 +249,24 @@ Dubbox/1 JSON 请求 → Dubbo 2.7.18 `GenericService.$invoke`；后端异常补
 |---|---|---|
 | `sdks/go` | 7 个 `.go` 文件 / 1,628 行 | 源码 585 行（`client.go` 516 + `cmd/fuzzdiff/main.go` 69）；测试 1,043 行 |
 | `sdks/typescript` | 5 个 `.ts` 文件 / 1,054 行 | 源码 404 行（`src/index.ts` 367 + `tools/wire_diff.ts` 37）；测试 650 行；另 `package.json` 11 行、`run.sh` 7 行 |
-| `spec/` | 15 个文本/代码文件 / 3,579 行 | JSON 1,589、Python 1,631、Markdown 252、proto 73、sh 34（按 `wc -l`）；另有二进制 `echo.pb` 与 2 个 golden hex（目录共 18 文件） |
-| `scripts/` | 2 个文件 / 236 行 | `ci.sh`、`fuzz.sh` |
+| `spec/` | 16 个文本/代码文件 / 4,444 行 | 含 `dubbox-1.md` 0.7、`compliance.json` 52 条、`cases.json` 28 用例、schema/golden 与 conformance 脚本；另有二进制 `echo.pb` 与 golden hex |
+| `scripts/` | 5 个文件 | `ci.sh`、`fuzz.sh`、`soak.sh`、`shadow.sh`、`nightly.sh` |
+| `shadow/` | 4 个文件 | C 类影子流量脚手架（`shadow.py` / `services.example.json` / `README.md` / `REPORT-TEMPLATE.md`） |
 | `experiments/` | 84 个代码文件 / 11,205 行，15 个目录 | 典型：`e1-interop` 2,131、`e2-perf` 1,729、`e4-agent` 1,471、`e5-xds` 1,209、`p3-grpc-interop` 859、`p12-cleanroom` 795、`h2-dos` 611 |
 | 文档 | `docs/*.md` 6 篇 / 1,635 行（≈ 22,200 汉字）；根 `README.md` 119 行 | 另有 `docs/index.html`、根 `index.html` |
 
 ### 3.12.3 复核命令
 
 ```bash
-# 模块主代码 / 测试行数与文件数（合计 95 / 14,401、49 / 7,457）
+# 模块主代码 / 测试行数与文件数（合计 102 / 15,591、55 / 8,139）
 find dubbox-*/src/main/java -name '*.java' | wc -l
 find dubbox-*/src/main/java -name '*.java' | xargs wc -l | tail -1
 find dubbox-*/src/test/java -name '*.java' | wc -l
 find dubbox-*/src/test/java -name '*.java' | xargs wc -l | tail -1
 
-# 模块数（11 个子模块 + 根 POM = 12）与测试用例数（244）
+# 模块数（12 个子模块 + 根 POM = 13）与测试用例数（272）
 find . -maxdepth 2 -name pom.xml | wc -l
-JAVA_HOME="$HOME/.jenv/versions/25.0.3" mvn -B test   # Surefire: Java 244/244
+JAVA_HOME="$HOME/.jenv/versions/25.0.3" mvn -B test   # Surefire: Java 272/272
 
 # SDK / spec / 实验 / 文档
 find sdks/go -name '*.go' | xargs wc -l | tail -1

@@ -3,3 +3,10 @@
 target/
 build/
 experiments/e6-dubbo-perf/certs/
+shadow/services.json
+shadow-results/*/*.jsonl
+nightly-results/*/logs/
+nightly-results/*/bin/
+nightly-results/*/soak.jsonl
+nightly-results/*/shadow-dry-run/
+spec/conformance/__pycache__/

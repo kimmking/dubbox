@@ -85,6 +85,7 @@ class H2HardeningTest {
         try (RawH2Client c = new RawH2Client(port, -1)) {
             assertTrue(c.await(() -> !c.serverSettings().isEmpty(), 2000), "应收到服务端 SETTINGS");
             Map<Integer, Integer> s = c.serverSettings();
+            assertEquals(4096, s.get(0x01), "SETTINGS_HEADER_TABLE_SIZE=4096（F6 动态表上限协商）");
             assertEquals(H2Server.MAX_CONCURRENT_STREAMS, s.get(0x03), "SETTINGS_MAX_CONCURRENT_STREAMS=100");
             assertEquals(H2Server.MAX_HEADER_LIST_SIZE, s.get(0x06), "SETTINGS_MAX_HEADER_LIST_SIZE=16384");
             assertEquals(1 << 20, s.get(0x04), "SETTINGS_INITIAL_WINDOW_SIZE=1 MiB");
@@ -227,6 +228,64 @@ class H2HardeningTest {
             assertTrue(c.await(c::goawaySeen, 3000), "非法头块应收到 GOAWAY");
             assertEquals(GOAWAY_COMPRESSION_ERROR, c.goawayCode(),
                     "解码异常应回 COMPRESSION_ERROR 而不是泄漏未受检异常/静默断连");
+        }
+    }
+
+    @Test
+    void oversizedDynamicTableUpdateYieldsCompressionErrorGoaway() throws Exception {
+        try (RawH2Client c = new RawH2Client(port, -1)) {
+            // 0x3F 0xE1 0x3F = 动态表大小更新 8192 > 宣告的 4096（RFC 7541 §4.2 / RFC 9113 §6.5.2）
+            byte[] base = c.encodeHeaders(headers("/dubbox.test.v1.Hard/Echo"));
+            byte[] bad = java.util.Arrays.copyOf(base, base.length + 3);
+            System.arraycopy(base, 0, bad, 3, base.length);
+            bad[0] = (byte) 0x3F;
+            bad[1] = (byte) 0xE1;
+            bad[2] = 0x3F;
+            c.sendRawFrame(0x01, 0x05, 1, bad, 0, bad.length);
+            assertTrue(c.await(c::goawaySeen, 3000), "超宣告上限的动态表更新应收到 GOAWAY");
+            assertEquals(GOAWAY_COMPRESSION_ERROR, c.goawayCode());
+        }
+    }
+
+    @Test
+    void uppercaseHeaderNameYieldsProtocolErrorGoaway() throws Exception {
+        try (RawH2Client c = new RawH2Client(port, -1)) {
+            byte[] base = c.encodeHeaders(headers("/dubbox.test.v1.Hard/Echo"));
+            byte[] name = "BAD-NAME".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+            byte[] bad = java.util.Arrays.copyOf(base, base.length + 2 + name.length + 2);
+            int p = base.length;
+            bad[p++] = 0x00;
+            bad[p++] = (byte) name.length;
+            System.arraycopy(name, 0, bad, p, name.length);
+            p += name.length;
+            bad[p++] = 1;
+            bad[p] = '1';
+            c.sendRawFrame(0x01, 0x05, 1, bad, 0, bad.length);
+            assertTrue(c.await(c::goawaySeen, 3000), "非法头名应收到 GOAWAY");
+            assertEquals(GOAWAY_PROTOCOL_ERROR, c.goawayCode());
+        }
+    }
+
+    @Test
+    void refusedStreamDoesNotReceiveWindowUpdate() throws Exception {
+        try (RawH2Client c = new RawH2Client(port, -1)) {
+            // 占满单连接 100 条并发流，第 101 条被 RST_STREAM(REFUSED_STREAM)
+            for (int i = 0; i < H2Server.MAX_CONCURRENT_STREAMS; i++) {
+                c.sendHeaders(2 * i + 1, headers("/dubbox.test.v1.Hard/Echo"), false);
+            }
+            int refused = 2 * H2Server.MAX_CONCURRENT_STREAMS + 1;
+            c.sendHeaders(refused, headers("/dubbox.test.v1.Hard/Echo"), false);
+            assertTrue(c.await(() -> Integer.valueOf(RST_REFUSED_STREAM).equals(c.resetCode(refused)), 3000));
+            // 向已拒绝流发 1 MiB DATA（超过流窗口攒批阈值 1 MiB）：只读掉丢弃，不补流级 WINDOW_UPDATE（B4）
+            byte[] chunk = new byte[16384];
+            for (int i = 0; i < 64; i++) c.sendData(refused, chunk, 0, chunk.length, false);
+            Thread.sleep(200); // 等待读线程消费 1 MiB 被拒绝流的 DATA
+            assertEquals(0, c.windowUpdateFor(refused), "拒绝流不得收到流级 WINDOW_UPDATE");
+            try (RawH2Client fresh = new RawH2Client(port, -1)) {
+                fresh.sendHeaders(1, headers("/dubbox.test.v1.Hard/Echo"), true);
+                assertTrue(fresh.await(() -> !fresh.body(1).equals(new byte[0]) || fresh.ended(1), 3000),
+                        "拒绝流 DATA 不应影响其它连接上的正常请求");
+            }
         }
     }
 

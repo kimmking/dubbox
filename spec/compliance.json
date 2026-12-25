@@ -762,6 +762,67 @@
         "dubbox-transport-http/src/test/java/dev/dubbox/transport/PolicyLimitsIntegrationTest.java"
       ],
       "status": "covered"
+    },
+    {
+      "id": "C49",
+      "section": "§2",
+      "level": "MUST NOT",
+      "spec_quote": "动态表大小更新 MUST NOT 超过对端宣告上限",
+      "requirement": "HPACK 动态表上限随 SETTINGS_HEADER_TABLE_SIZE 协商（默认 4096），越权更新 → GOAWAY(COMPRESSION_ERROR)（F6）",
+      "impl": [
+        "dubbox-transport-http/src/main/java/dev/dubbox/transport/Hpack.java",
+        "dubbox-transport-http/src/main/java/dev/dubbox/transport/H2Server.java",
+        "dubbox-transport-http/src/main/java/dev/dubbox/transport/GrpcH2Client.java"
+      ],
+      "tests": [
+        "dubbox-transport-http/src/test/java/dev/dubbox/transport/HpackTest.java",
+        "dubbox-transport-http/src/test/java/dev/dubbox/transport/H2HardeningTest.java"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "C50",
+      "section": "§2",
+      "level": "MUST",
+      "spec_quote": "请求头字段 MUST 符合 RFC 9113 §8.2",
+      "requirement": "请求头全量校验：全小写 token 名、无控制字符、伪头顺序与禁连接头、te 仅 trailers；违例 → GOAWAY(PROTOCOL_ERROR)",
+      "impl": [
+        "dubbox-transport-http/src/main/java/dev/dubbox/transport/Hpack.java",
+        "dubbox-transport-http/src/main/java/dev/dubbox/transport/H2Server.java"
+      ],
+      "tests": [
+        "dubbox-transport-http/src/test/java/dev/dubbox/transport/HpackTest.java",
+        "dubbox-transport-http/src/test/java/dev/dubbox/transport/H2HardeningTest.java"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "C51",
+      "section": "§2",
+      "level": "MUST NOT",
+      "spec_quote": "拒绝的流 MUST NOT 补发流级 `WINDOW_UPDATE`",
+      "requirement": "被 RST_STREAM(REFUSED_STREAM) 拒绝或已关闭的流不再补发流级 WINDOW_UPDATE，只丢弃 DATA 与流状态",
+      "impl": [
+        "dubbox-transport-http/src/main/java/dev/dubbox/transport/H2Server.java"
+      ],
+      "tests": [
+        "dubbox-transport-http/src/test/java/dev/dubbox/transport/H2HardeningTest.java"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "C52",
+      "section": "§2",
+      "level": "MUST",
+      "spec_quote": "全双工/客户端流入站消息队列上限 256 条且 8 MiB 字节（默认）",
+      "requirement": "入站队列按条数与字节双上限，超限 → RST_STREAM(ENHANCE_YOUR_CALM) 并清空该流队列；另配置进程级连接/全局流/平台线程限额",
+      "impl": [
+        "dubbox-transport-http/src/main/java/dev/dubbox/transport/H2Server.java"
+      ],
+      "tests": [
+        "dubbox-transport-http/src/test/java/dev/dubbox/transport/H2ResourceLimitsTest.java"
+      ],
+      "status": "covered"
     }
   ]
 }

@@ -109,3 +109,15 @@ python3 analyze_p7.py results
 - 响应单消息 ≤ 1 GiB（流级窗口）；发送单请求 > 32 KiB 回落 JDK HttpClient。
 - JSON↔protobuf 只覆盖 proto3 常规字段（无 Any/oneof 特判、无 proto2 扩展/group）。
 - 三方框架/真实跨机（bench-host）复核为 pending，见 `p4-results/PENDING-147.md` P6。
+## 反向桥（B8：`TripleInboundBridge`）
+
+Dubbo 3.3 Triple / gRPC 兼容消费端 → Dubbox 服务端：`TripleInboundBridge.install(port, schemaHash, sslContext, methods)`
+把一组 Dubbox `Handler` 经 `H2Server.registerBridge` 注册为无信封 gRPC 端点，跳过信封校验但保留
+4 MiB 上限、并发流/帧率抗 DoS 限额、mTLS 与服务端错误 trailers 映射；请求剥离 5 字节 gRPC 帧后交给
+delegate，响应重新加帧；`grpc-timeout` 由 H2Server 合并为 `CallContext.deadlineMs()`。
+
+测试：`TripleInboundBridgeTest`（5 用例：echo、多帧 30 KiB、策略拒绝 → grpc 7、grpc-timeout → deadline、非法帧拒绝）。
+
+边界：仅 unary；`GrpcTripleClient` 在明文 h2c 且请求 >32 KiB 时回落 JDK HttpClient（需要 `Upgrade: h2c`，
+本 H2Server 不支持，故 reverse 桥的 h2c 大包走真实 Dubbo Triple 客户端验证）；真实 Dubbo 3.3 consumer
+进程全矩阵互操作属 ROADMAP 主题 18。

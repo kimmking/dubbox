@@ -13,6 +13,7 @@
         <module>dubbox-core</module>
         <module>dubbox-codec-proto</module>
         <module>dubbox-transport-http</module>
+        <module>dubbox-transport-h3</module>
         <module>dubbox-resolver-xds</module>
         <module>dubbox-telemetry-otel</module>
         <module>dubbox-telemetry-otel-grpc</module>

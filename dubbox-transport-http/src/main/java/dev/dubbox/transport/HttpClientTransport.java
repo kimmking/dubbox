@@ -5,6 +5,7 @@ import dev.dubbox.core.Client;
 import dev.dubbox.core.DubboxException;
 import dev.dubbox.core.Request;
 import dev.dubbox.core.Response;
+import dev.dubbox.core.StreamClient;
 import dev.dubbox.core.Transport;
 import java.io.IOException;
 import java.net.URI;
@@ -23,9 +24,10 @@ import java.util.Map;
  * 1 = 纯单连接多路复用）+ 预构建 HttpRequest 快路径。实测 JDK HttpClient 单连接 8 路并发
  * p99 300–370µs（JDK 内部单连接多路复用瓶颈），4 条连接降到 264–277µs（≤ grpc-java 同轮 +10%）。
  */
-public final class HttpClientTransport implements Transport, Client {
+public final class HttpClientTransport implements Transport, Client, StreamClient {
     private final HttpClient[] pool;
     private final String baseUri;
+    private final javax.net.ssl.SSLContext sslContext;
     private static final java.util.concurrent.atomic.AtomicInteger NEXT = new java.util.concurrent.atomic.AtomicInteger();
     // 每线程绑定池中一条连接（线程内多次调用复用同一连接，保持 HTTP/2 多路复用语义）
     private final ThreadLocal<HttpClient> bound;
@@ -37,6 +39,7 @@ public final class HttpClientTransport implements Transport, Client {
     /** TLS 模式：HttpClient 经 ALPN 协商 h2（E2 证明的链路）。 */
     public HttpClientTransport(String baseUri, javax.net.ssl.SSLContext sslContext) {
         this.baseUri = baseUri.endsWith("/") ? baseUri.substring(0, baseUri.length() - 1) : baseUri;
+        this.sslContext = sslContext;
         int poolSize = Math.max(1, Integer.getInteger("dubbox.http.pool", 4));
         this.pool = new HttpClient[poolSize];
         for (int i = 0; i < poolSize; i++) {
@@ -53,6 +56,12 @@ public final class HttpClientTransport implements Transport, Client {
     // 语义约定：Request 视为不可变；若就地修改 headers/body，必须新建 Request 实例（否则命中旧模板）。
     private final ThreadLocal<Request> cachedRequest = new ThreadLocal<>();
     private final ThreadLocal<HttpRequest> cachedHttpRequest = new ThreadLocal<>();
+
+    /** 建立客户端流式调用（client-stream / server-stream / full-duplex），与 Go/TS ClientStream 对等。 */
+    @Override
+    public dev.dubbox.core.ClientStream newStream(String method, Map<String, String> headers) throws DubboxException {
+        return new H2ClientStream(baseUri, sslContext, method, headers);
+    }
 
     @Override
     public Response send(Request request) {

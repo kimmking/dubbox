@@ -62,7 +62,7 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 public final class H2Server implements Server {
     private static final byte[] PREFACE = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".getBytes(StandardCharsets.US_ASCII);
-    private static final byte[] SETTINGS = buildSettings();
+    private static final int DEFAULT_HEADER_TABLE_SIZE = 4096; // RFC 9113 §6.5.2 默认值
     private static final byte[] EMPTY = new byte[0];
     private static final int MAX_FRAME = 16384;
     private static final int INITIAL_WINDOW = 65535;
@@ -75,6 +75,10 @@ public final class H2Server implements Server {
     static final int DEFAULT_MAX_MESSAGE_BYTES = 4 << 20;
     private static final int MAX_CONN_BODY_BYTES = 8 << 20;
     private static final int MAX_DUPLEX_INBOUND_QUEUE = 256;
+    private static final int MAX_DUPLEX_INBOUND_BYTES = 8 << 20; // 256 条 × 4 MiB 最坏 1 GiB → 8 MiB 双上限（B3）
+    private static final int DEFAULT_MAX_CONNECTIONS = 1000;     // 进程级并发连接上限（B5）
+    private static final int DEFAULT_MAX_GLOBAL_STREAMS = 4096;  // 进程级活跃流上限（B5）
+    private static final int DEFAULT_MAX_WORKER_THREADS = 512;   // Java 17 平台线程上限（B5）
     private static final int RST_RATE_LIMIT = 100; // 每连接每秒最多 RST_STREAM 帧数（Rapid Reset 类）
     private static final int PING_RATE_LIMIT = 100; // 每连接每秒最多非 ACK PING 帧数
 
@@ -89,6 +93,8 @@ public final class H2Server implements Server {
     }
 
     private final int port;
+    private volatile byte[] settingsPayload = buildSettings(DEFAULT_HEADER_TABLE_SIZE);
+    private volatile int headerTableSize = DEFAULT_HEADER_TABLE_SIZE;
     private final String expectedSchemaHash;
     private final javax.net.ssl.SSLContext sslContext; // null = 明文 prior-knowledge
     private final Map<String, Handler> handlers = new ConcurrentHashMap<>();
@@ -106,6 +112,14 @@ public final class H2Server implements Server {
     private volatile Interceptor interceptor;
     private final AtomicInteger activeStreams = new AtomicInteger();
     private final AtomicLong cancelledStreams = new AtomicLong();
+    private final AtomicInteger activeConnections = new AtomicInteger();
+    private final AtomicLong rejectedConnections = new AtomicLong();
+    private final AtomicInteger globalStreams = new AtomicInteger();
+    private final AtomicInteger platformThreads = new AtomicInteger();
+    private volatile int maxDuplexInboundBytes = MAX_DUPLEX_INBOUND_BYTES;
+    private volatile int maxConnections = DEFAULT_MAX_CONNECTIONS;
+    private volatile int maxGlobalStreams = DEFAULT_MAX_GLOBAL_STREAMS;
+    private volatile int maxWorkerThreads = DEFAULT_MAX_WORKER_THREADS;
     private static final java.util.concurrent.ScheduledExecutorService TIMER =
             java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
                 Thread t = new Thread(r, "dubbox-h2-timer");
@@ -235,6 +249,12 @@ public final class H2Server implements Server {
         while (running) {
             try {
                 Socket s = listener.accept();
+                if (activeConnections.get() >= maxConnections) {
+                    rejectedConnections.incrementAndGet();
+                    s.close(); // 进程级连接上限：直接拒绝，避免无界连接/线程
+                    continue;
+                }
+                activeConnections.incrementAndGet();
                 s.setTcpNoDelay(true);
                 dispatch(s);
             } catch (IOException e) {
@@ -242,6 +262,41 @@ public final class H2Server implements Server {
             }
         }
     }
+
+    /** 全双工入站队列字节上限（默认 8 MiB）；与 256 条上限构成双上限（B3）。 */
+    public H2Server duplexInboundBytes(int maxBytes) {
+        if (maxBytes < 1) throw new IllegalArgumentException("duplexInboundBytes must be >= 1");
+        this.maxDuplexInboundBytes = maxBytes;
+        return this;
+    }
+
+    /** 进程级并发连接上限（默认 1,000）；超出后新连接立即关闭并计入 rejectedConnections。 */
+    public H2Server maxConnections(int max) {
+        if (max < 1) throw new IllegalArgumentException("maxConnections must be >= 1");
+        this.maxConnections = max;
+        return this;
+    }
+
+    /** 进程级活跃流上限（默认 4,096）；超出后新流 RST_STREAM(REFUSED_STREAM)。 */
+    public H2Server maxGlobalStreams(int max) {
+        if (max < 1) throw new IllegalArgumentException("maxGlobalStreams must be >= 1");
+        this.maxGlobalStreams = max;
+        return this;
+    }
+
+    /** Java 17 平台线程上限（默认 512；Java 21+ 虚拟线程不受此限）。 */
+    public H2Server maxWorkerThreads(int max) {
+        if (max < 1) throw new IllegalArgumentException("maxWorkerThreads must be >= 1");
+        this.maxWorkerThreads = max;
+        return this;
+    }
+
+    public int activeConnections() { return activeConnections.get(); }
+    public long rejectedConnections() { return rejectedConnections.get(); }
+    public int activeGlobalStreams() { return globalStreams.get(); }
+    public int maxConnections() { return maxConnections; }
+    public int maxGlobalStreams() { return maxGlobalStreams; }
+    public int maxWorkerThreads() { return maxWorkerThreads; }
 
     public void stop() {
         running = false;
@@ -254,6 +309,8 @@ public final class H2Server implements Server {
                 serve(s);
             } catch (Exception ignored) {
                 // 连接关闭即结束
+            } finally {
+                activeConnections.decrementAndGet();
             }
         };
         if (isVirtualThreadSupported()) {
@@ -265,11 +322,12 @@ public final class H2Server implements Server {
                 // Java 17：回退平台线程
             }
         }
-        java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
-            Thread t = new Thread(r, "dubbox-h2-conn");
-            t.setDaemon(true);
-            return t;
-        }).submit(task);
+        try {
+            startThread("dubbox-h2-conn", task);
+        } catch (RuntimeException e) {
+            activeConnections.decrementAndGet();
+            try { s.close(); } catch (IOException ignored) {}
+        }
     }
 
     private static boolean isVirtualThreadSupported() {
@@ -351,7 +409,7 @@ public final class H2Server implements Server {
         final Map<String, Route> routes;
         final Map<Integer, BodyAcc> bodies = new HashMap<>(8); // 已收 HEADERS 但 body 未结束的流
         final Map<Integer, Map<String, String>> pending = new HashMap<>(8); // 已收 HEADERS、等 DATA 的流
-        final Hpack hpack = new Hpack();
+        final Hpack hpack = new Hpack(headerTableSize);
         final Writer writer;
         final Object lock = new Object();
         // 发送流控（受 lock 保护）
@@ -381,7 +439,7 @@ public final class H2Server implements Server {
             long connBodyBytes = 0;
             try {
                 synchronized (lock) {
-                    writer.frame(0x04, 0x00, 0, SETTINGS, 0, SETTINGS.length); // 服务端 SETTINGS（流接收窗口 1 MiB）
+                    writer.frame(0x04, 0x00, 0, settingsPayload, 0, settingsPayload.length); // 服务端 SETTINGS（含头表/流窗口/并发/头列表上限）
                     writer.windowUpdate(0, CONN_RECV_WINDOW - INITIAL_WINDOW); // 连接级接收窗口同时扩到 1 MiB
                     out.flush();
                 }
@@ -414,34 +472,34 @@ public final class H2Server implements Server {
                     }
 
                     if (type == 0x00 && (flags & 0x08) == 0) { // DATA（无 PADDED）：直接读入请求体数组，省一次中转拷贝
+                        StreamState dst = streams.isEmpty() ? null : streams.get(streamId);
+                        boolean liveDuplex = dst != null && dst.route.duplex() != null && !dst.cancelled;
+                        boolean liveBody = bodies.get(streamId) != null || pending.get(streamId) != null;
+                        if (!liveDuplex && !liveBody) {
+                            // 已关闭/拒绝流上的迟到 DATA（B4）：只读掉丢弃，不补流级 WINDOW_UPDATE
+                            if (len > 0) {
+                                if (len > payload.length) payload = new byte[Math.max(len, payload.length * 2)];
+                                if (!readFully(in, payload, 0, len)) return;
+                            }
+                            streamPending.remove(streamId);
+                            connPending += len;
+                            if (connPending >= 65535) { sendWindowUpdate(0, connPending); connPending = 0; }
+                            if (in.available() == 0) flushLocked();
+                            continue;
+                        }
                         int sp = streamPending.getOrDefault(streamId, 0) + len;
                         if (sp >= (1 << 20)) { // 流接收窗口 1 MiB，消费满即整批补回
                             sendWindowUpdate(streamId, sp);
                             sp = 0;
                         }
                         streamPending.put(streamId, sp);
-                        if (!streams.isEmpty()) {
-                            StreamState dst = streams.get(streamId);
-                            if (dst != null && dst.route.duplex() != null) {
-                                if (len > 0 && !readDuplexData(dst, in, len)) return;
-                                if ((flags & 0x01) != 0) {
-                                    dst.requestHalfClosed = true;
-                                    dst.inbound.offer(Event.HALF_CLOSE);
-                                    maybeRemoveStream(dst);
-                                }
-                                connPending += len;
-                                if (connPending >= 65535) { sendWindowUpdate(0, connPending); connPending = 0; }
-                                if (in.available() == 0) flushLocked();
-                                continue;
+                        if (liveDuplex) {
+                            if (len > 0 && !readDuplexData(dst, in, len)) return;
+                            if ((flags & 0x01) != 0) {
+                                dst.requestHalfClosed = true;
+                                dst.inbound.offer(Event.HALF_CLOSE);
+                                maybeRemoveStream(dst);
                             }
-                        }
-                        if (bodies.get(streamId) == null && pending.get(streamId) == null) {
-                            // 已关闭/未知流上的迟到 DATA（如服务端提前结束响应后的上传）：读掉并丢弃
-                            if (len > 0) {
-                                if (len > payload.length) payload = new byte[Math.max(len, payload.length * 2)];
-                                if (!readFully(in, payload, 0, len)) return;
-                            }
-                            if ((flags & 0x01) != 0) streamPending.remove(streamId);
                             connPending += len;
                             if (connPending >= 65535) { sendWindowUpdate(0, connPending); connPending = 0; }
                             if (in.available() == 0) flushLocked();
@@ -566,14 +624,19 @@ public final class H2Server implements Server {
                             }
                         }
                         case 0x00 -> { // DATA（带 PADDED 的回退路径：拷贝进 BodyAcc）
+                            StreamState dst = streams.isEmpty() ? null : streams.get(streamId);
+                            boolean liveDuplex = dst != null && dst.route.duplex() != null && !dst.cancelled;
+                            if (!liveDuplex && bodies.get(streamId) == null && pending.get(streamId) == null) {
+                                streamPending.remove(streamId); // 拒绝/关闭流不补流级 WINDOW_UPDATE（B4）
+                                break;
+                            }
                             int sp = streamPending.getOrDefault(streamId, 0) + len;
                             if (sp >= (1 << 20)) {
                                 sendWindowUpdate(streamId, sp);
                                 sp = 0;
                             }
                             streamPending.put(streamId, sp);
-                            StreamState dst = streams.isEmpty() ? null : streams.get(streamId);
-                            if (dst != null && dst.route.duplex() != null) {
+                            if (liveDuplex) {
                                 feedDuplex(dst, payload, 0, len);
                                 if ((flags & 0x01) != 0) {
                                     dst.requestHalfClosed = true;
@@ -582,7 +645,6 @@ public final class H2Server implements Server {
                                 }
                                 break;
                             }
-                            if (bodies.get(streamId) == null && pending.get(streamId) == null) break; // 丢弃迟到 DATA
                             if ((flags & 0x01) != 0) {
                                 streamPending.remove(streamId);
                                 BodyAcc acc = bodies.remove(streamId);
@@ -1030,6 +1092,11 @@ public final class H2Server implements Server {
             } catch (RuntimeException e) {
                 throw new H2Violation(0x09, "header decode error: " + e.getMessage());
             }
+            try {
+                Hpack.validateRequestHeaders(headers);
+            } catch (IllegalArgumentException e) {
+                throw new H2Violation(0x01, "invalid request headers: " + e.getMessage());
+            }
             int headerBytes = 0;
             for (Map.Entry<String, String> e : headers.entrySet()) {
                 headerBytes += e.getKey().length() + e.getValue().length() + 32;
@@ -1041,7 +1108,7 @@ public final class H2Server implements Server {
                 throw new H2Violation(0x01, "duplicate stream id");
             }
             int active = pending.size() + bodies.size() + streams.size();
-            if (active >= MAX_CONCURRENT_STREAMS) {
+            if (active >= MAX_CONCURRENT_STREAMS || globalStreams.get() >= maxGlobalStreams) {
                 synchronized (lock) {
                     if (!closed) writer.rstStream(streamId, 0x07); // REFUSED_STREAM
                 }
@@ -1186,13 +1253,22 @@ public final class H2Server implements Server {
                 st.sink = new StreamSinkImpl(this, st);
                 streams.put(streamId, st);
                 activeStreams.incrementAndGet();
+                globalStreams.incrementAndGet();
                 scheduleDeadline(st);
                 if (endStream) {
                     st.requestHalfClosed = true;
                     st.inbound.offer(Event.HALF_CLOSE);
                 }
                 DuplexStreamHandler handler = route.duplex();
-                st.handlerThread = startThread("dubbox-stream", () -> runDuplexHandler(st, handler));
+                try {
+                    st.handlerThread = startThread("dubbox-stream", () -> runDuplexHandler(st, handler));
+                } catch (RuntimeException ex) {
+                    globalStreams.decrementAndGet();
+                    activeStreams.decrementAndGet();
+                    streams.remove(streamId, st);
+                    synchronized (lock) { if (!closed) writer.rstStream(streamId, 0x07); }
+                    return;
+                }
                 if (st.cancelled) st.handlerThread.interrupt();
             } catch (DubboxException e) {
                 if (headersSent) sendStreamTrailers(streamId, e); else sendError(streamId, e, grpc);
@@ -1215,9 +1291,19 @@ public final class H2Server implements Server {
             st.sink = new StreamSinkImpl(this, st);
             streams.put(streamId, st);
             activeStreams.incrementAndGet();
+            globalStreams.incrementAndGet();
             scheduleDeadline(st);
             StreamHandler handler = route.stream();
-            st.handlerThread = startThread("dubbox-stream", () -> runLegacyHandler(st, handler, body));
+            try {
+                st.handlerThread = startThread("dubbox-stream", () -> runLegacyHandler(st, handler, body));
+            } catch (RuntimeException ex) {
+                globalStreams.decrementAndGet();
+                activeStreams.decrementAndGet();
+                streams.remove(streamId, st);
+                try { synchronized (lock) { if (!closed) writer.rstStream(streamId, 0x07); } }
+                catch (IOException ignored) { }
+                return;
+            }
             if (st.cancelled) st.handlerThread.interrupt();
         }
 
@@ -1269,7 +1355,11 @@ public final class H2Server implements Server {
                         if (!st.sink.ended() && !st.cancelled) st.sink.end();
                         break;
                     }
-                    handler.onMessage(ev.message, st.sink);
+                    try {
+                        handler.onMessage(ev.message, st.sink);
+                    } finally {
+                        if (ev.message != null) st.inboundBytes.addAndGet(-ev.message.length);
+                    }
                 }
             } catch (Throwable t) {
                 if (!st.cancelled && !st.sink.ended()) {
@@ -1328,6 +1418,7 @@ public final class H2Server implements Server {
             }
             maybeRemoveStream(st);
             activeStreams.decrementAndGet();
+            globalStreams.decrementAndGet();
             recordServer(st.ctx, st.method, st.principal, st.status, st.grpcCode, 1,
                     st.legacyBody, System.nanoTime() - st.startedNanos, st.policyId);
         }
@@ -1356,8 +1447,7 @@ public final class H2Server implements Server {
                         st.parseLen = 0;
                         if (mlen < 0 || mlen > (4 << 20)) return; // 非法帧长度：丢弃后续
                         if (mlen == 0) {
-                            if (duplexQueueOverflow(st)) return;
-                            st.inbound.offer(Event.message(new byte[0]));
+                            if (!offerDuplexMessage(st, new byte[0])) return;
                             continue;
                         }
                         st.curMsg = new byte[mlen];
@@ -1369,9 +1459,9 @@ public final class H2Server implements Server {
                     st.curLen += take;
                     p += take;
                     if (st.curLen == st.curMsg.length) {
-                        if (duplexQueueOverflow(st)) return;
-                        st.inbound.offer(Event.message(st.curMsg));
+                        byte[] done = st.curMsg;
                         st.curMsg = null;
+                        if (!offerDuplexMessage(st, done)) return;
                     }
                 }
             }
@@ -1398,8 +1488,7 @@ public final class H2Server implements Server {
                         st.parseLen = 0;
                         if (mlen < 0 || mlen > (4 << 20)) return skipFully(in, remaining); // 非法帧长度
                         if (mlen == 0) {
-                            if (duplexQueueOverflow(st)) return skipFully(in, remaining);
-                            st.inbound.offer(Event.message(new byte[0]));
+                            if (!offerDuplexMessage(st, new byte[0])) return skipFully(in, remaining);
                             continue;
                         }
                         st.curMsg = new byte[mlen];
@@ -1411,18 +1500,30 @@ public final class H2Server implements Server {
                     st.curLen += take;
                     remaining -= take;
                     if (st.curLen == st.curMsg.length) {
-                        if (duplexQueueOverflow(st)) return skipFully(in, remaining);
-                        st.inbound.offer(Event.message(st.curMsg));
+                        byte[] done = st.curMsg;
                         st.curMsg = null;
+                        if (!offerDuplexMessage(st, done)) return skipFully(in, remaining);
                     }
                 }
             }
             return true;
         }
 
-        /** 全双工入站队列上限（主题 11）：超限 → RST_STREAM(ENHANCE_YOUR_CALM) + 取消流，避免慢消费者内存放大。 */
-        private boolean duplexQueueOverflow(StreamState st) {
-            if (st.cancelled || st.inbound.size() < MAX_DUPLEX_INBOUND_QUEUE) return st.cancelled;
+        /** 全双工入站消息入队：条数 + 字节双上限（B3），超限 → RST_STREAM(ENHANCE_YOUR_CALM) + 取消流。 */
+        private boolean offerDuplexMessage(StreamState st, byte[] msg) {
+            if (st.cancelled) return false;
+            long next = st.inboundBytes.addAndGet(msg.length);
+            if (st.inbound.size() >= MAX_DUPLEX_INBOUND_QUEUE || next > maxDuplexInboundBytes) {
+                duplexQueueOverflow(st);
+                return false;
+            }
+            st.inbound.offer(Event.message(msg));
+            return true;
+        }
+
+        /** 全双工入站队列上限（主题 11 + B3）：超限 → RST_STREAM(ENHANCE_YOUR_CALM) + 取消流，避免慢消费者内存放大。 */
+        private void duplexQueueOverflow(StreamState st) {
+            if (st.cancelled) return;
             try {
                 synchronized (lock) {
                     if (!closed) writer.rstStream(st.id, 0x0b);
@@ -1430,7 +1531,8 @@ public final class H2Server implements Server {
             } catch (IOException ignored) {
             }
             resetStream(st.id);
-            return true;
+            st.inbound.clear();
+            st.inboundBytes.set(0);
         }
 
         private boolean skipFully(InputStream in, int n) throws IOException {
@@ -1503,6 +1605,7 @@ public final class H2Server implements Server {
         final long startedNanos;
         final String policyId;
         final LinkedBlockingQueue<Event> inbound = new LinkedBlockingQueue<>();
+        final AtomicLong inboundBytes = new AtomicLong(); // 全双工入站队列字节记账（B3）
         final byte[] parseBuf = new byte[5];
         int parseLen;
         byte[] curMsg;
@@ -1937,7 +2040,7 @@ public final class H2Server implements Server {
         return Math.max(1, (nanos + 999_999L) / 1_000_000L);
     }
 
-    private static Thread startThread(String name, Runnable task) {
+    private Thread startThread(String name, Runnable task) {
         if (isVirtualThreadSupported()) {
             try {
                 Method m = Thread.class.getMethod("startVirtualThread", Runnable.class);
@@ -1946,9 +2049,20 @@ public final class H2Server implements Server {
                 // Java 17：回退平台线程
             }
         }
-        Thread t = new Thread(task, name);
+        if (platformThreads.get() >= maxWorkerThreads) {
+            throw new IllegalStateException("platform worker thread limit reached: " + maxWorkerThreads);
+        }
+        platformThreads.incrementAndGet();
+        Thread t = new Thread(() -> {
+            try { task.run(); } finally { platformThreads.decrementAndGet(); }
+        }, name);
         t.setDaemon(true);
-        t.start();
+        try {
+            t.start();
+        } catch (RuntimeException e) {
+            platformThreads.decrementAndGet();
+            throw e;
+        }
         return t;
     }
 
@@ -1993,10 +2107,25 @@ public final class H2Server implements Server {
 
     // ---- 帧工具 ----
 
-    private static byte[] buildSettings() {
+    /** 宣告 HPACK 动态表上限（RFC 9113 §6.5.2）；0 = 禁用动态表，默认 4,096。 */
+    public H2Server headerTableSize(int maxBytes) {
+        if (maxBytes < 0 || maxBytes > (1 << 24)) {
+            throw new IllegalArgumentException("invalid SETTINGS_HEADER_TABLE_SIZE: " + maxBytes);
+        }
+        this.headerTableSize = maxBytes;
+        this.settingsPayload = buildSettings(maxBytes);
+        return this;
+    }
+
+    int headerTableSize() {
+        return headerTableSize;
+    }
+
+    private static byte[] buildSettings(int headerTableSize) {
         // INITIAL_WINDOW_SIZE = 1 MiB（窗口足够大，避免每请求 WINDOW_UPDATE 帧）；
         // SETTINGS 条目 = 2 字节 ID + 4 字节值 = 6 字节
         ByteArrayOutputStream out = new ByteArrayOutputStream();
+        writeSetting(out, 0x01, headerTableSize); // SETTINGS_HEADER_TABLE_SIZE（F6：HPACK 动态表上限协商）
         writeSetting(out, 0x04, 1 << 20); // SETTINGS_INITIAL_WINDOW_SIZE
         writeSetting(out, 0x03, MAX_CONCURRENT_STREAMS); // SETTINGS_MAX_CONCURRENT_STREAMS（抗 DoS 默认 100）
         writeSetting(out, 0x06, MAX_HEADER_LIST_SIZE); // SETTINGS_MAX_HEADER_LIST_SIZE

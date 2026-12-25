@@ -1,6 +1,7 @@
-# Dubbox/1 线上协议规范 0.6（草案）
+# Dubbox/1 线上协议规范 0.7（草案）
 
-> 状态：**0.6 修订（2026-12-26）**：关闭 A 组设计决策——预算令牌 HMAC-SHA256 / `kid` / `exp` / 30s 偏差与 `DUBBOX_BUDGET_INVALID`（GA-16）；写方法 descriptor 注释注解 `@dubbox: method-kind=write`（GA-19）；gRPC 形态响应 `:status` 恒 200（GA-21）；信封多违规判定固定优先级（GA-22）；幂等重放契约与 `DUBBOX_IDEMPOTENCY_CONFLICT`（GA-23）；限流重试容差统一为 `1..ceil(1000/limit_qps)`（GA-03）；§8 覆盖边界声明与验证锚点表（GA-01/GA-25）；资料性附录 A HTTP/3 映射。`cases.json` 22 → 28 个规范性用例；真人洁净室复验（GA-24）记为排期项，不阻塞 0.6。
+> 状态：**0.7 修订（2026-12-26 夜，B 类工程残余收口）**：§2 规则 5 补齐 HPACK 动态表上限随 `SETTINGS_HEADER_TABLE_SIZE` 协商（默认 4096，越权更新 → `GOAWAY(COMPRESSION_ERROR)`）、RFC 9113 §8.2 请求头合法性全量校验（违例 → `GOAWAY(PROTOCOL_ERROR)`）、入站队列字节上限（默认 8 MiB）、拒绝流不补发流级 `WINDOW_UPDATE`、进程级连接/全局流/线程限额（部署配置项）。
+> **0.6 修订（2026-12-26）**：关闭 A 组设计决策——预算令牌 HMAC-SHA256 / `kid` / `exp` / 30s 偏差与 `DUBBOX_BUDGET_INVALID`（GA-16）；写方法 descriptor 注释注解 `@dubbox: method-kind=write`（GA-19）；gRPC 形态响应 `:status` 恒 200（GA-21）；信封多违规判定固定优先级（GA-22）；幂等重放契约与 `DUBBOX_IDEMPOTENCY_CONFLICT`（GA-23）；限流重试容差统一为 `1..ceil(1000/limit_qps)`（GA-03）；§8 覆盖边界声明与验证锚点表（GA-01/GA-25）；资料性附录 A HTTP/3 映射。`cases.json` 22 → 28 个规范性用例；真人洁净室复验（GA-24）记为排期项，不阻塞 0.6。
 > 历史：**0.5（主题 12，2026-12-26）**：规范洁净室复现（隔离实现者仅读 `spec/`，用 Node 标准库实现 server，中立 `runner.py` 22/22 全过）。固定 `dubbox-schema-hash` 口径与 Echo 契约 `echo.proto`/`echo.pb`；澄清错误 trailer 头名（`dubbox-error-fix-hint`）与 `retry_after_ms` 双位置写出、成功流末尾 trailers、`grpc-timeout` 与 `dubbox-deadline` 取更严、`DUBBOX_SIMULATED` 注册、`message_too_large` 的 `actual_bytes` 原始请求体口径、§8 Echo 演示端点与 runner 契约；缺口与处置见 `experiments/p12-cleanroom/SPEC-GAPS.md`。**主题 11（2026-12-25）0.4 修订**：§2 规则 4 补全「默认 4 MiB 单消息上限不受策略源装配约束」与「并发流上限服务端强制（`RST_STREAM(REFUSED_STREAM)`）」，新增 §2 规则 5「抗 DoS 默认限额」；**P1.3 阶段 0.3 修订**（2026-12-23）：新增 `DUBBOX_MESSAGE_TOO_LARGE` 与 `DUBBOX_RATE_LIMITED`，并定义 §4.5 策略限额的数据面执行语义。对应白皮书 6.3/6.11 节与 ADR-02/ADR-07。
 > 本文中的 **MUST / MUST NOT / SHOULD / MAY** 依 RFC 2119 解释。
 > 规范性配套：`schema/`（信封头与错误体 JSON Schema）、`conformance/`（与语言无关的一致性夹具）。
@@ -35,11 +36,15 @@ Dubbox/1 **不定义帧格式**，只定义「在 HTTP 上怎么用」：路径�
 4. 单消息上限默认 **4 MiB**（`DubboxPolicy.max_message_bytes`，超限语义见 §4.5；**未装配策略源时同样生效**）、单连接并发流上限默认 **100**（抗 DoS 默认值，不受策略放宽；服务端 MUST 在 `SETTINGS_MAX_CONCURRENT_STREAMS` 宣告并在超限时以 `RST_STREAM(REFUSED_STREAM)` 拒绝新流，不得为其分配状态或启动 handler 线程）。
 5. **抗 DoS 默认限额**（服务端 MUST 强制执行，行为可观察）：
    - `SETTINGS_MAX_HEADER_LIST_SIZE = 16384`（按每字段 `len(name)+len(value)+32` 累加）与头数量上限 128；超限 → `GOAWAY(ENHANCE_YOUR_CALM)`；
+   - `SETTINGS_HEADER_TABLE_SIZE = 4096`（HPACK 动态表上限）；动态表大小更新 MUST NOT 超过对端宣告上限，超限 → `GOAWAY(COMPRESSION_ERROR)`；
+   - 请求头字段 MUST 符合 RFC 9113 §8.2（全小写 token 名、无控制字符、伪头顺序与禁连接头、`te` 仅允许 `trailers`），违例 → `GOAWAY(PROTOCOL_ERROR)`；
    - 头块（HPACK 压缩后）累计超过 16384 字节 → `GOAWAY(ENHANCE_YOUR_CALM)`；头块解码失败/截断 → `GOAWAY(COMPRESSION_ERROR)`；
    - `HEADERS` 未带 `END_HEADERS` 时 MUST 按 RFC 9113 §6.10 用同一流上的 `CONTINUATION` 重组头块（其他帧/其他流插入为协议错误）；
    - 每连接每秒 `RST_STREAM` 与非 ACK `PING` 均不得超过 100 帧，超限 → `GOAWAY(ENHANCE_YOUR_CALM)`；
    - 未完成请求体在同一连接上的累积上限 8 MiB（超限对超限流 `RST_STREAM(ENHANCE_YOUR_CALM)` 并丢弃状态）；超出单消息 4 MiB 上限的请求体不累积进内存（仍以 `DUBBOX_MESSAGE_TOO_LARGE` 的 `actual_bytes` 报告实收长度）；
-   - 全双工/客户端流入站消息队列上限 256 条，超限 → `RST_STREAM(ENHANCE_YOUR_CALM)` 并取消该流。
+   - 全双工/客户端流入站消息队列上限 256 条且 8 MiB 字节（默认），超限 → `RST_STREAM(ENHANCE_YOUR_CALM)` 并取消该流；
+   - 被 `RST_STREAM(REFUSED_STREAM)` 拒绝的流 MUST NOT 补发流级 `WINDOW_UPDATE`。
+   - 进程级连接数 / 全局活跃流 / 平台线程数为部署配置项（参考实现默认 1000 / 4096 / 512），超限连接直接关闭并计入拒绝计数。
 6. 传输默认值：mTLS 开启（明文仅限 loopback + 显式 `plaintext-dev`）；TLS 1.3 起；`TCP_NODELAY=true` 固定开启、不可配置。
 
 ## 3. 调用信封
@@ -260,6 +265,7 @@ sig      = 小写 hex(HMAC-SHA256(密钥[kid], "sig=" 之前的整个 ASCII 序�
 | 0.3 | 2026-12-23 | P1.3：新增 `DUBBOX_MESSAGE_TOO_LARGE`（8/413，`limit_bytes`/`actual_bytes`）与 `DUBBOX_RATE_LIMITED`（8/429，retryable=true，`limit_qps`/`retry_after_ms`）；§4.5 定义 `max_message_bytes` / `max_qps_per_principal` 的数据面执行语义与判定顺序；夹具补 2 用例（共 17）。P2.8 增补：§4.2 注册 `DUBBOX_BRIDGE_BAD_REQUEST`（3/400，桥端点请求体非法），§7.2 第 4 条明确桥端点错误口径 |
 | 0.4 | 2026-12-25 | 主题 11（HTTP/2 攻击面与资源耗尽）：§2 规则 4 明确 4 MiB 默认上限不依赖策略源、并发流上限服务端强制（`RST_STREAM(REFUSED_STREAM)`）；新增 §2 规则 5 抗 DoS 默认限额（`SETTINGS_MAX_HEADER_LIST_SIZE` / 头数量 / 头块字节 / CONTINUATION 重组 / RST 与 PING 每秒 100 帧 / 连接级请求体累积 8 MiB / 全双工入站队列 256）；§8 用例数 14 → 22 与夹具对齐 |
 | 0.5 | 2026-12-26 | 主题 12（洁净室复现）：固定 `dubbox-schema-hash` 为整份 FileDescriptorSet 字节 SHA-256，补 Echo `echo.proto`/`echo.pb` 与 `build_echo.sh`；`cases.json` 补全执行字段与 reject 用例 `endpoint`（GA-02 关闭）；新增中立 `runner.py` 并修复其 SETTINGS 帧长度（GA-06）；§3 `grpc-timeout` 取更严（GA-13）；§4.2 注册 `DUBBOX_SIMULATED`（GA-09）；§4.4 明确 `dubbox-error-fix-hint`、`retry_after_ms` 双写、成功流 trailers（GA-07/08/14）；§4.5 明确 `actual_bytes` 原始请求体口径与限流重试容差（GA-04/03）；§5 明确夹具预算 `policy_id`/计数作用域（GA-15/17）；§7.4 明确桥错误 metadata 取值（GA-18）；§8 规范化 Echo 演示端点语义、`StreamStats`/`Collect` 口径与 runner CLI 契约（GA-10/11/12/18/19/20）；缺口与设计决策清单见 `experiments/p12-cleanroom/SPEC-GAPS.md` |
+| 0.7 | 2026-12-26 夜 | B 类工程残余收口（F6 与抗 DoS 残余）：§2 规则 5 新增 `SETTINGS_HEADER_TABLE_SIZE = 4096` 与动态表更新越权 `GOAWAY(COMPRESSION_ERROR)`、RFC 9113 §8.2 头合法性 `GOAWAY(PROTOCOL_ERROR)`、入站队列 256 条且 8 MiB 双上限、拒绝流不补 `WINDOW_UPDATE`、进程级连接/全局流/线程可配置限额；附录 A HTTP/3 映射固化为独立 artifact `dubbox-transport-h3`（资料性，不含 QUIC/QPACK 实现） |
 | 0.6 | 2026-12-26 晚 | A 组设计决策收口：§2/§4.4 gRPC 形态 `:status` 恒 200（GA-21 关闭）；§3 规则 5 多违规判定固定优先级（GA-22）；§4.2 注册 `DUBBOX_BUDGET_INVALID`（3/400，`cause`/`token_id`）与 `DUBBOX_IDEMPOTENCY_CONFLICT`（6/409，`method`/`key`）；§4.5 限流重试容差统一为 `1..ceil(1000/limit_qps)` 且头与 details 同值（GA-03 关闭）、判定顺序补预算验签；§5 预算令牌改为 `v1;…;exp=…;kid=…;sig=HMAC-SHA256`，30s 时钟偏差、fail-closed 与 `golden/budget-vectors.json`（GA-16 关闭）；§6.1 幂等重放契约（作用域键、SHA-256 指纹、`dubbox-idempotent-replay: true`、冲突 6/409、失败不缓存、single-flight、TTL 24h，GA-23 关闭）；§8 写方法 descriptor 注释注解 `@dubbox: method-kind=write` 与 `x-dubbox-method-kind` 忽略（GA-19 关闭）、覆盖边界声明与验证锚点（GA-01/GA-25）、`cases.json` 22 → 28、Echo 新增 `IdempotentWrite`（hash 变为 `8a43d88a…`）；新增资料性附录 A HTTP/3 映射；GA-24 真人复验记排期项 |
 
 ## 附录 A（资料性）HTTP/3 映射

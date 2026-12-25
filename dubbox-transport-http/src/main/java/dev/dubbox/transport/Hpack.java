@@ -191,12 +191,34 @@ final class Hpack {
         return new String(out, 0, n, java.nio.charset.StandardCharsets.ISO_8859_1);
     }
 
-    // ---- dynamic table ----
+    // ---- dynamic table（F6 / RFC 9113 §6.5.2：动态表上限受本端 SETTINGS_HEADER_TABLE_SIZE 约束） ----
+    private static final int DEFAULT_MAX_TABLE_SIZE = 4096;
     private final ArrayDeque<String[]> table = new ArrayDeque<>();
     private int size = 0;
-    private int maxSize = 4096;
+    private int maxSize;
+    private final int declaredMax;
 
+    Hpack() {
+        this(DEFAULT_MAX_TABLE_SIZE);
+    }
+
+    /** @param advertisedMax 本端在 SETTINGS_HEADER_TABLE_SIZE 中宣告的上限（0 = 禁用动态表） */
+    Hpack(int advertisedMax) {
+        if (advertisedMax < 0 || advertisedMax > (1 << 24)) {
+            throw new IllegalArgumentException("invalid SETTINGS_HEADER_TABLE_SIZE: " + advertisedMax);
+        }
+        this.declaredMax = advertisedMax;
+        this.maxSize = advertisedMax;
+    }
+
+    /**
+     * 处理对端发来的动态表大小更新（RFC 7541 §4.2）。更新值超过本端宣告的
+     * {@code SETTINGS_HEADER_TABLE_SIZE} 时必须报 COMPRESSION_ERROR，不得静默接受。
+     */
     void setMaxSize(int max) {
+        if (max < 0 || max > declaredMax) {
+            throw new IllegalArgumentException("dynamic table size update exceeds SETTINGS_HEADER_TABLE_SIZE: " + max);
+        }
         this.maxSize = max;
         evict();
     }
@@ -237,9 +259,9 @@ final class Hpack {
     private int pos;
     private int end;
 
-    /** 解码一个完整的 header block，返回 name → value（重复头以 ", " 连接）。 */
+    /** 解码一个完整的 header block，返回 name → value（保持原始顺序，重复头以 ", " 连接）。 */
     Map<String, String> decode(byte[] block, int off, int len) {
-        Map<String, String> out = new HashMap<>(16);
+        Map<String, String> out = new java.util.LinkedHashMap<>(16);
         this.block = block;
         this.pos = off;
         this.end = off + len;
@@ -266,6 +288,61 @@ final class Hpack {
             }
         }
         return out;
+    }
+
+    /**
+     * RFC 9113 §8.2 / §8.2.1 请求头全量合法性校验（F6 残余收口）：
+     * 伪头白名单/唯一性/顺序、字段名 token 小写、字段值无 CR/LF/NUL、禁连接专用头、te 仅 trailers。
+     * 违例抛 {@link IllegalArgumentException}，由 H2Server 映射为 GOAWAY(PROTOCOL_ERROR)。
+     */
+    static void validateRequestHeaders(Map<String, String> headers) {
+        boolean regularSeen = false;
+        int pseudoCount = 0;
+        for (Map.Entry<String, String> e : headers.entrySet()) {
+            String name = e.getKey();
+            String value = e.getValue();
+            if (name.isEmpty()) throw new IllegalArgumentException("empty header name");
+            for (int i = 0; i < value.length(); i++) {
+                char c = value.charAt(i);
+                if (c == '\r' || c == '\n' || c == '\0') {
+                    throw new IllegalArgumentException("invalid control char in header value: " + name);
+                }
+            }
+            if (name.charAt(0) == ':') {
+                if (regularSeen) throw new IllegalArgumentException("pseudo-header after regular header: " + name);
+                if (!name.equals(":method") && !name.equals(":scheme")
+                        && !name.equals(":authority") && !name.equals(":path")) {
+                    throw new IllegalArgumentException("unknown or forbidden pseudo-header: " + name);
+                }
+                pseudoCount++;
+                continue;
+            }
+            regularSeen = true;
+            for (int i = 0; i < name.length(); i++) {
+                char c = name.charAt(i);
+                if (!isTokenChar(c) || (c >= 'A' && c <= 'Z')) {
+                    throw new IllegalArgumentException("invalid lowercase HTTP token header name: " + name);
+                }
+            }
+            switch (name) {
+                case "connection", "keep-alive", "proxy-connection", "transfer-encoding", "upgrade" ->
+                        throw new IllegalArgumentException("connection-specific header forbidden: " + name);
+                case "te" -> {
+                    if (!"trailers".equals(value)) {
+                        throw new IllegalArgumentException("te header only permits trailers");
+                    }
+                }
+                default -> { }
+            }
+        }
+        if (pseudoCount != 4) {
+            throw new IllegalArgumentException("missing required pseudo-headers (method/scheme/authority/path)");
+        }
+    }
+
+    private static boolean isTokenChar(char c) {
+        return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+                || "!#$%&'*+-.^_`|~".indexOf(c) >= 0;
     }
 
     private static void put(Map<String, String> m, String k, String v) {
@@ -306,6 +383,14 @@ final class Hpack {
     /** 测试/调试用：列出静态表大小。 */
     static int staticTableSize() {
         return STATIC.length;
+    }
+
+    int maxSizeForTest() {
+        return maxSize;
+    }
+
+    int dynamicSizeForTest() {
+        return size;
     }
 
     static List<String> debugKeys(Map<String, String> m) {

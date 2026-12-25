@@ -153,6 +153,13 @@ final class RawH2Client implements AutoCloseable {
         }
     }
 
+    /** 某条流累计收到的流级 WINDOW_UPDATE 增量（未收到返回 0）。 */
+    Integer windowUpdateFor(int streamId) {
+        synchronized (this) {
+            return windowUpdates.getOrDefault(streamId, 0);
+        }
+    }
+
     void sendWindowUpdate(int streamId, int inc) throws IOException {
         byte[] p = new byte[4];
         p[0] = (byte) ((inc >>> 24) & 0x7F);

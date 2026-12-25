@@ -107,7 +107,8 @@ public final class GrpcH2Client implements AutoCloseable {
             s.setSoTimeout(0);
             Conn nc = new Conn(s);
             nc.out.write(PREFACE); // preface 必须在所有帧之前
-            writeFrameLocked(nc, 0x04, 0, 0, settingsInitialWindow(INITIAL_WINDOW), 0, 6);
+            byte[] settings = settingsInitialWindow(INITIAL_WINDOW);
+            writeFrameLocked(nc, 0x04, 0, 0, settings, 0, settings.length);
             byte[] inc = new byte[4];
             int delta = INITIAL_WINDOW - 65535;
             inc[0] = (byte) ((delta >>> 24) & 0x7F);
@@ -125,7 +126,9 @@ public final class GrpcH2Client implements AutoCloseable {
     }
 
     private static byte[] settingsInitialWindow(int window) {
-        return new byte[]{0x00, 0x04,
+        return new byte[]{
+                0x00, 0x01, 0x00, 0x00, 0x10, 0x00, // SETTINGS_HEADER_TABLE_SIZE = 4096
+                0x00, 0x04,
                 (byte) (window >>> 24), (byte) (window >>> 16), (byte) (window >>> 8), (byte) window};
     }
 

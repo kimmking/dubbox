@@ -1,0 +1,63 @@
+{
+  "_comment": "C 类影子流量配置模板。3 个内部服务的真实端点/方法/采样率必须由业务侧填写；存在 REPLACE_ME 时 record/replay 拒绝执行，防止把合成样本当真实流量。",
+  "window_days": 14,
+  "min_samples_per_day": 1000,
+  "gates": {
+    "min_coverage": 0.95,
+    "min_status_match": 0.995,
+    "min_body_match": 0.99,
+    "max_p99_regression_ms": 5.0,
+    "max_error_rate_delta": 0.005,
+    "redaction_required": true
+  },
+  "redaction": {
+    "headers": [
+      "authorization", "cookie", "set-cookie", "x-api-key", "dubbox-budget", "proxy-authorization"
+    ],
+    "json_keys": [
+      "password", "token", "secret", "id_card", "idcard", "mobile", "phone", "email",
+      "bank_card", "cvv", "access_key", "private_key"
+    ]
+  },
+  "services": [
+    {
+      "id": "svc-order",
+      "status": "needs-real-endpoint",
+      "source_endpoint": "REPLACE_ME (source tap / mirror proxy)",
+      "target_endpoint": "REPLACE_ME (Dubbox HTTP/JSON gateway or adapter cmd)",
+      "transport": "http",
+      "adapter_cmd": null,
+      "methods": ["REPLACE_ME/package.Service/Method"],
+      "sample_rate": 0.1,
+      "compare_body": true,
+      "headers_ignore": ["date", "server", "x-request-id"],
+      "sla_p99_ms": 20
+    },
+    {
+      "id": "svc-inventory",
+      "status": "needs-real-endpoint",
+      "source_endpoint": "REPLACE_ME",
+      "target_endpoint": "REPLACE_ME",
+      "transport": "http",
+      "adapter_cmd": null,
+      "methods": ["REPLACE_ME"],
+      "sample_rate": 0.1,
+      "compare_body": true,
+      "headers_ignore": ["date", "server", "x-request-id"],
+      "sla_p99_ms": 20
+    },
+    {
+      "id": "svc-account",
+      "status": "needs-real-endpoint",
+      "source_endpoint": "REPLACE_ME",
+      "target_endpoint": "REPLACE_ME",
+      "transport": "http",
+      "adapter_cmd": null,
+      "methods": ["REPLACE_ME"],
+      "sample_rate": 0.05,
+      "compare_body": false,
+      "headers_ignore": ["date", "server", "x-request-id"],
+      "sla_p99_ms": 30
+    }
+  ]
+}
