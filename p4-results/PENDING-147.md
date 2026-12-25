@@ -22,3 +22,16 @@
 **进度（2026-12-25）**：P1 / P2 / P4 / P5 已在 147 完成并闭环（见 `p4-results/P4-RESULTS.md` §4、`p5-results/P5-RESULTS.md` §8）；其余 P3 / P6–P13 仍 pending。建议顺序：E6 v2 刷新 → Go/TS 跨主机 conformance → P3 流式复测。
 
 **参考**：本机等效结果见 `p4-results/P4-RESULTS.md` §1（主题 4）/ §2（主题 5）；P3 归因见 `p3-results/P3-PERF-ANALYSIS.md`。
+
+内容由AI生成
+
+---
+AIGC:
+  Label: "1"
+  ContentProducer: 001191340100MA8QP9WJ5400000
+  ProduceID: b9267d14-dd27-41a7-875d-d2b1bff97505:c7d6091b-1066-4050-865c-fa9e3053b49f
+  ReservedCode1: ""
+  ContentPropagator: 001191340100MA8QP9WJ5400000
+  PropagateID: b9267d14-dd27-41a7-875d-d2b1bff97505:c7d6091b-1066-4050-865c-fa9e3053b49f
+  ReservedCode2: ""
+---

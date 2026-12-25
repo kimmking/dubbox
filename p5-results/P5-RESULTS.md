@@ -183,3 +183,16 @@ wire_fuzz: seed=20261224 n=1000 langs=go,java,ts  ok采用例=257  oracle 偏差
 - 策略引擎 SPI 单测：✔（§7 为 2026-12-24 本机回归快照，合并后全量 2026-12-25 为 Java **190/190**、Go 28 PASS + 1 SKIP、TS 33 pass + 1 skipped、CI 7/7 PASS）。
 
 观察项：`all-async` 64 B concurrent8 p99 +10.5%（8 路并发下 `ArrayBlockingQueue` 仍有锁竞争，且后台写线程与请求线程争 CPU），后续可用 MPSC 无锁队列进一步收敛；`all`（同步 sink）不建议在生产全开使用。
+
+内容由AI生成
+
+---
+AIGC:
+  Label: "1"
+  ContentProducer: 001191340100MA8QP9WJ5400000
+  ProduceID: b9267d14-dd27-41a7-875d-d2b1bff97505:a083a3b7-b006-4f4c-80ba-5c4c20d728b1
+  ReservedCode1: ""
+  ContentPropagator: 001191340100MA8QP9WJ5400000
+  PropagateID: b9267d14-dd27-41a7-875d-d2b1bff97505:a083a3b7-b006-4f4c-80ba-5c4c20d728b1
+  ReservedCode2: ""
+---
