@@ -88,23 +88,72 @@ public final class HttpClientTransport implements Transport, Client {
         }
         // 快路径：成功响应只取 grpc-status（trailers-only 错误才解析全部头）
         String grpcStatus = resp.headers().firstValue("grpc-status").orElse(null);
-        if (grpcStatus == null || "0".equals(grpcStatus)) {
+        if (grpcStatus == null) {
+            return new Response(resp.statusCode(), "ok", 0, Map.of(), resp.body());
+        }
+        // spec §4.4 容错读取：非法 grpc-status → unknown(2)，不抛 NumberFormatException
+        int grpcCode = parseGrpcStatus(grpcStatus);
+        if (grpcCode == 0) {
             return new Response(resp.statusCode(), "ok", 0, Map.of(), resp.body());
         }
         Map<String, String> headers = new LinkedHashMap<>();
         resp.headers().map().forEach((k, v) -> headers.put(k.toLowerCase(), String.join(", ", v)));
-        int grpcCode = Integer.parseInt(grpcStatus);
+        throw wireError(grpcCode, headers);
+    }
+
+    /**
+     * spec §4.4 容错读取（三语言同口径，wire_fuzz differential 校验）：
+     * grpc-status 去前后空白后必须是 1–3 位十进制数字且 ≤16，否则 → 2（unknown）。
+     * 缺失由调用方判为成功（trailers-only 语义）。
+     */
+    static int parseGrpcStatus(String raw) {
+        if (raw == null) return 0;
+        String s = raw.trim();
+        if (s.isEmpty() || s.length() > 3) return 2;
+        int v = 0;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c < '0' || c > '9') return 2;
+            v = v * 10 + (c - '0');
+        }
+        return v <= 16 ? v : 2;
+    }
+
+    /** 非负十进制整数（允许前后空白），否则 0；负数/溢出/垃圾 → 0（spec §4.4 容错读取）。 */
+    static long parseRetryAfterMs(String raw) {
+        if (raw == null) return 0;
+        String s = raw.trim();
+        if (s.isEmpty() || s.length() > 18) return 0;
+        long v = 0;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c < '0' || c > '9') return 0;
+            v = v * 10 + (c - '0');
+        }
+        return v;
+    }
+
+    /**
+     * 响应头（已小写）→ 结构化错误（spec §4.4 容错读取）：缺省 code=DUBBOX_INTERNAL、
+     * retryable 严格等于 "true"、retry_after_ms 非法即 0、grpc-message 缺省 "error"、
+     * details 取 {@code dubbox-error-details-*} 去前缀（多值以 ", " 合并）。
+     */
+    static DubboxException wireError(int grpcCode, Map<String, String> headers) {
+        String code = headers.get("dubbox-error-code");
+        if (code == null || code.isEmpty()) code = "DUBBOX_INTERNAL";
         Map<String, String> details = new LinkedHashMap<>();
         headers.forEach((k, v) -> {
             if (k.startsWith("dubbox-error-details-")) {
                 details.put(k.substring("dubbox-error-details-".length()), v);
             }
         });
-        throw DubboxException.of(headers.getOrDefault("dubbox-error-code", "DUBBOX_INTERNAL"),
-                grpcName(grpcCode), grpcCode, httpStatusFor(headers.getOrDefault("dubbox-error-code", "DUBBOX_INTERNAL"), grpcCode),
-                Boolean.parseBoolean(headers.getOrDefault("dubbox-error-retryable", "false")),
-                Long.parseLong(headers.getOrDefault("dubbox-error-retry-after-ms", "0")),
-                headers.getOrDefault("grpc-message", "error"), details);
+        String hint = headers.get("grpc-message");
+        if (hint == null || hint.isEmpty()) hint = "error";
+        return DubboxException.of(code, grpcName(grpcCode), grpcCode,
+                httpStatusFor(code, grpcCode),
+                "true".equals(headers.get("dubbox-error-retryable")),
+                parseRetryAfterMs(headers.get("dubbox-error-retry-after-ms")),
+                hint, details);
     }
 
     /** RFC 9113 §8.2.1：HTTP/2 字段值限可见 ASCII（与 HTAB）；三语言 SDK 同口径拒绝控制字符与非 ASCII。 */

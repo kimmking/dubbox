@@ -82,8 +82,8 @@ client.close()
 
 | 语言 | 状态 | 落点 |
 |---|---|---|
-| Java | ✅（全仓库 169/169；`ConformanceTest` 11 用例 + P1.3 限额 3 用例） | `dubbox-transport-http/src/test/.../ConformanceTest.java` |
-| TypeScript | ✅（本目录，24 用例，读共享夹具；共 30 pass + 1 skipped fuzz） | `sdks/typescript/test/conformance.test.ts` |
-| Go | ✅（24 用例，读同一夹具；`go test` 24 PASS + 1 SKIP fuzz，跨主机模式实测） | `sdks/go/conformance_test.go` |
+| Java | ✅（全仓库 190/190；`ConformanceTest` 11 用例 + P1.3 限额 3 用例） | `dubbox-transport-http/src/test/.../ConformanceTest.java` |
+| TypeScript | ✅（本目录，24 用例，读共享夹具；共 33 pass + 1 skipped fuzz） | `sdks/typescript/test/conformance.test.ts` |
+| Go | ✅（24 用例，读同一夹具；`go test` 28 PASS + 1 SKIP fuzz，跨主机模式实测） | `sdks/go/conformance_test.go` |
 
-**P9 差分 fuzz**：`scripts/fuzz.sh` 固定种子跑 Java/Go/TS 三语言 1000 例随机用例，0 差异（详见 `p9-results/P9-RESULTS.md`）；`scripts/ci.sh` 第 6 步已接入（PR 默认 50 例）。
+**P9 差分 fuzz**：`scripts/fuzz.sh` 固定种子跑 Java/Go/TS 三语言 1000 例随机用例，0 差异（详见 `p9-results/P9-RESULTS.md`）；`spec/conformance/wire_fuzz.py` wire fuzz 1000 例 0 差异（详见 `p5-results/P5-RESULTS.md` §1–§7）；`scripts/ci.sh` 步骤 6/7 双门禁（PR 默认 50 例）。

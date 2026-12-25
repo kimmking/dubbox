@@ -17,7 +17,7 @@ for PAYLOAD in 64 4096; do
   for FLAGS in none gov-empty policy ledger telemetry interceptor all all-async; do
     for ROUND in $(seq 1 "$ROUNDS"); do
       PORT=$((9470 + ROUND))
-      "$J" -Xms1g -Xmx1g -XX:+UseG1GC -cp "$CP" dev.dubbox.transport.GovernanceBench \
+      "$J" -Xms1g -Xmx1g -XX:+UseG1GC -cp "$CP" dev.dubbox.transport.GovernanceFlagBench \
         "$PORT" "$CERTS/server.pem" "$CERTS/server.key" "$CERTS/ca.pem" \
         "$FLAGS" "$PAYLOAD" 20000 8 3000 "$BASE/work" \
         | sed "s/}\$/,\"round\":$ROUND}/" >> "$OUT"

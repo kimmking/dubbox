@@ -5,7 +5,8 @@
 #   3) schema registry 门禁 verify / lint / check（spec/registry.json ↔ descriptor）
 #   4) Go conformance       go test ./...（sdks/go，读共享夹具）
 #   5) TS conformance       node --test test/conformance.test.ts（sdks/typescript，读共享夹具）
-#   6) 三语言差分 fuzz      scripts/fuzz.sh（默认 50 例；nightly 设 DUBBOX_FUZZ_COUNT=1000）
+#   6) wire 差分 fuzz        python3 spec/conformance/wire_fuzz.py run（WIRE_FUZZ_N 默认 50，nightly 1000）
+#   7) 三语言信封差分 fuzz   scripts/fuzz.sh（DUBBOX_FUZZ_COUNT 默认 50，nightly 1000）
 #
 # 用法：scripts/ci.sh [--allow-skip]
 #   --allow-skip  工具缺失或版本不满足时记 SKIP 而不是 FAIL（本机缺 Go 1.25+/Node 时用）
@@ -140,7 +141,20 @@ else
   fi
 fi
 
-# 6) 三语言差分 fuzz（PR 50 例；nightly 通过 DUBBOX_FUZZ_COUNT=1000 扩展）
+# 6) 三语言 wire 差分 fuzz（主题 9）
+if command -v python3 >/dev/null 2>&1; then
+  step "wire fuzz differential (java/go/ts)" env GO_BIN="$GO_BIN" NODE_BIN="$NODE_BIN" \
+    python3 spec/conformance/wire_fuzz.py run --seed "${WIRE_FUZZ_SEED:-20261224}" \
+    --n "${WIRE_FUZZ_N:-50}" --allow-missing
+else
+  if [ "$ALLOW_SKIP" = 1 ]; then
+    skip "wire fuzz differential (java/go/ts)" "python3 不可用"
+  else
+    FAIL=$((FAIL+1)); SUMMARY+=("FAIL  wire fuzz differential (java/go/ts)  (python3 不可用)")
+  fi
+fi
+
+# 7) 三语言信封差分 fuzz（PR 50 例；nightly 通过 DUBBOX_FUZZ_COUNT=1000 扩展）
 if go_ok && ts_ok && command -v python3 >/dev/null 2>&1; then
   step "differential fuzz (java/go/ts)" bash -c 'cd "$1" && GO_BIN="$2" NODE_BIN="$3" scripts/fuzz.sh' _ "$ROOT" "$GO_BIN" "$NODE_BIN"
 else

@@ -2,3 +2,4 @@
 .DS_Store
 target/
 build/
+experiments/e6-dubbo-perf/certs/

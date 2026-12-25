@@ -13,6 +13,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.HashMap;
 
 /**
  * E6：Dubbo 3.3 branch Triple 消费端基准（与 KernelBench 同口径）：
@@ -27,9 +28,9 @@ public final class DubboTripleBenchClient {
         int concThreads = args.length > 2 ? Integer.parseInt(args[2]) : 8;
         int concPerThread = args.length > 3 ? Integer.parseInt(args[3]) : 3000;
         int payloadBytes = args.length > 4 ? Integer.parseInt(args[4]) : 64;
-        String host = args.length > 5 ? args[5] : "127.0.0.1";
-        boolean ssl = Boolean.getBoolean("ssl");
-        String certDir = System.getProperty("certDir", "/root/dubbox-p3/certs");
+        String host = args.length > 5 ? args[5] : System.getProperty("e6.host", "127.0.0.1");
+        boolean ssl = Boolean.getBoolean("ssl") || Boolean.getBoolean("e6.ssl");
+        String certDir = System.getProperty("certDir", System.getProperty("e6.certDir", "/root/dubbox-p3/certs"));
         int warmupN = args.length > 6 ? Integer.parseInt(args[6]) : 3000;
 
         ReferenceConfig<EchoService> ref = new ReferenceConfig<>();
@@ -39,8 +40,18 @@ public final class DubboTripleBenchClient {
         ref.setRetries(0);
         DubboBootstrap bootstrap = DubboBootstrap.getInstance();
         bootstrap.application(appConfig("e6-dubbo-triple-bench-client"));
-        if (ssl) bootstrap.ssl(DubboTripleBenchServer.sslConfig(certDir));
+        if (ssl) {
+            // ROADMAP 主题 4：Triple 客户端 TLS（URL 参数 ssl-enabled → https scheme），与 Dubbox mTLS 同口径
+            java.util.Map<String, String> params = new HashMap<>();
+            params.put("ssl-enabled", "true");
+            ref.setParameters(params);
+            bootstrap.ssl(DubboTripleBenchServer.sslConfig(certDir));
+        }
         bootstrap.reference(ref).start();
+        System.err.println("client ssl=" + ssl);
+        if (Boolean.getBoolean("e6.debug")) {
+            System.err.println("ref url=" + ref.getUrl() + " params=" + ref.getParameters());
+        }
         EchoService svc = ref.get();
         if (svc == null) {
             throw new IllegalStateException("no EchoService proxy");

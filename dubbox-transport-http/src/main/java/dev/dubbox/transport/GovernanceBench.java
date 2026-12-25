@@ -1,71 +1,143 @@
 package dev.dubbox.transport;
 
 import dev.dubbox.core.CallContext;
+import dev.dubbox.core.DubboxException;
 import dev.dubbox.core.Interceptor;
 import dev.dubbox.core.Request;
+import dev.dubbox.core.Response;
 import dev.dubbox.core.TelemetrySink;
+import dev.dubbox.core.gov.AsyncCallLedger;
 import dev.dubbox.core.gov.CallLedger;
 import dev.dubbox.core.gov.Endpoint;
 import dev.dubbox.core.gov.GovernedClient;
 import dev.dubbox.core.gov.JsonlCallLedger;
-import dev.dubbox.core.gov.JsonlTelemetrySink;
 import dev.dubbox.core.gov.PickFirstBalancer;
-import dev.dubbox.core.gov.PolicyCache;
+import dev.dubbox.core.gov.PolicySnapshot;
 import dev.dubbox.core.gov.PolicySource;
 import dev.dubbox.core.gov.StaticResolver;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Collections;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import javax.net.ssl.SSLContext;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * P5 治理热路径开销基准（与 KernelBench 同口径：预热 3000 → sequential 20000 → concurrent8 24000）。
- * 用法：java -cp ... dev.dubbox.transport.GovernanceBench <port> <cert> <key> <ca> <flags>
- *       [payloadBytes=64] [seqN=20000] [concThreads=8] [concPerThread=3000] [workDir=/tmp/dubbox-gov-bench]
+ * 治理热路径开销基准（ROADMAP 主题 5）：同进程 loopback，H2Server + HttpClientTransport 同 KernelBench 口径，
+ * 在 64 B 小包上逐项打开治理开关，输出 sequential 的 mean/p50/p99 与相对 base 的增量。
  *
- * <p>flags（逗号分隔）：none（裸内核，同 KernelBench）、gov-empty（GovernedClient 全 NOOP）、
- * policy、ledger、telemetry、interceptor、all（策略+账本+遥测+拦截器）、all-async（异步批量账本/遥测，若可用）。</p>
+ * <p>开关（用 {@code +} 连接）：{@code cgov}（客户端走 GovernedClient）、{@code policy}（双端 PolicySource）、
+ * {@code telemetry}（双端 TelemetrySink）、{@code ledger}（双端 JsonlCallLedger，逐条 flush）、
+ * {@code interceptor}（服务端 Interceptor 钩子，3×fnv1a 模拟 WASM 拦截器）、{@code async-ledger}（AsyncCallLedger
+ * 包裹 JSONL）。预设：{@code all} = cgov+policy+telemetry+ledger+interceptor；{@code all-async} 把 ledger 换成异步。
+ *
+ * <p>用法：{@code GovernanceBench <port> <server.pem> <server.key> <ca.pem> [payloadBytes=64] [configs=base,cgov,policy,telemetry,ledger,interceptor,all,all-async]}
+ * <br>可选：{@code -Dgov.seqN=20000}（每个配置的 sequential 次数）。
  */
 public final class GovernanceBench {
     private static final String HASH = "f68924144f6a6112383e0e3287dfb9452a591fde4f20353684e325eebef359cc";
+    private static final String SERVICE = "dubbox.bench.v1.Bench";
+    private static final String METHOD = "dubbox.bench.v1.Bench/Echo";
+    private static byte[] BODY = body(64);
+    private static final AtomicLong TELEMETRY_COUNT = new AtomicLong();
+
+    private static final TelemetrySink COUNTING_TELEMETRY =
+            (name, unit, value, attrs) -> TELEMETRY_COUNT.incrementAndGet();
+
+    /** 模拟 WASM 拦截器成本（与 WasmInterceptor 同款：method/principal 两次 fnv1a + body 长度）。 */
+    private static final Interceptor HASH_INTERCEPTOR = new Interceptor() {
+        @Override
+        public Request onRequest(Request request) {
+            int methodCode = fnv1a(request.method());
+            int principalCode = fnv1a(request.headers() == null ? ""
+                    : request.headers().getOrDefault("dubbox-principal", ""));
+            int bodyLen = request.body() == null ? 0 : request.body().length;
+            if ((methodCode ^ principalCode ^ bodyLen) == 0x5A5A5A5A) {
+                throw DubboxException.policyDenied("wasm:bench", "Blocked by bench interceptor");
+            }
+            return request;
+        }
+
+        @Override
+        public Response onResponse(Response response) {
+            return response;
+        }
+    };
+
+    private static int fnv1a(String s) {
+        int h = 0x811c9dc5;
+        for (byte b : s.getBytes(StandardCharsets.UTF_8)) {
+            h ^= b & 0xFF;
+            h *= 0x01000193;
+        }
+        return h;
+    }
+
+    private static byte[] body(int payloadBytes) {
+        return new dev.dubbox.codec.Proto.Writer().varint(1, 1).bytes(2, new byte[payloadBytes]).toBytes();
+    }
 
     public static void main(String[] args) throws Exception {
         int port = Integer.parseInt(args[0]);
-        String cert = args[1], key = args[2], ca = args[3];
-        String flags = args[4];
-        int payloadBytes = args.length > 5 ? Integer.parseInt(args[5]) : 64;
-        int seqN = args.length > 6 ? Integer.parseInt(args[6]) : 20000;
-        int concThreads = args.length > 7 ? Integer.parseInt(args[7]) : 8;
-        int concPerThread = args.length > 8 ? Integer.parseInt(args[8]) : 3000;
-        Path workDir = Path.of(args.length > 9 ? args[9] : "/tmp/dubbox-gov-bench");
-        java.nio.file.Files.createDirectories(workDir);
+        int payloadBytes = args.length > 4 ? Integer.parseInt(args[4]) : 64;
+        String configs = args.length > 5 ? args[5]
+                : "base,cgov,policy,telemetry,ledger,interceptor,all,all-async";
+        int seqN = Integer.getInteger("gov.seqN", 20000);
+        BODY = body(payloadBytes);
 
-        boolean onPolicy = has(flags, "policy", "all", "all-async");
-        boolean onLedger = has(flags, "ledger", "all", "all-async");
-        boolean onTelemetry = has(flags, "telemetry", "all", "all-async");
-        boolean onInterceptor = has(flags, "interceptor", "all", "all-async");
-        boolean asyncSinks = has(flags, "all-async");
-        boolean bare = "none".equals(flags);
+        javax.net.ssl.SSLContext serverCtx = Pem.context(args[1], args[2], args[3]);
+        Path certDir = Path.of(args[1]).toAbsolutePath().getParent();
+        String clientCert = Files.exists(certDir.resolve("client.pem"))
+                ? certDir.resolve("client.pem").toString() : args[1];
+        String clientKey = Files.exists(certDir.resolve("client.key"))
+                ? certDir.resolve("client.key").toString() : args[2];
+        javax.net.ssl.SSLContext clientCtx = Pem.context(clientCert, clientKey, args[3]);
 
-        SSLContext serverCtx = Pem.context(cert, key, ca);
-        java.nio.file.Path certDir = java.nio.file.Path.of(cert).toAbsolutePath().getParent();
-        String clientCert = java.nio.file.Files.exists(certDir.resolve("client.pem"))
-                ? certDir.resolve("client.pem").toString() : cert;
-        String clientKey = java.nio.file.Files.exists(certDir.resolve("client.key"))
-                ? certDir.resolve("client.key").toString() : key;
-        SSLContext clientCtx = Pem.context(clientCert, clientKey, ca);
+        for (String cfg : configs.split(",")) {
+            runConfig(port, cfg.trim(), payloadBytes, seqN, serverCtx, clientCtx);
+        }
+    }
 
-        PolicySource policy = onPolicy ? new PolicyCache() : null;
-        CallLedger ledger = onLedger ? newLedger(workDir.resolve("ledger-" + flags + ".jsonl"), asyncSinks) : CallLedger.NOOP;
-        TelemetrySink telemetry = onTelemetry ? newTelemetry(workDir.resolve("telemetry-" + flags + ".jsonl"), asyncSinks) : TelemetrySink.NOOP;
-        List<Interceptor> interceptors = onInterceptor ? List.of(allowAllWasmInterceptor()) : List.of();
+    private static void runConfig(int port, String cfg, int payloadBytes, int seqN,
+                                  javax.net.ssl.SSLContext serverCtx, javax.net.ssl.SSLContext clientCtx)
+            throws Exception {
+        Set<String> t = new HashSet<>(Arrays.asList(cfg.split("\\+")));
+        boolean all = t.contains("all") || t.contains("all-async");
+        boolean governed = t.contains("cgov") || all;
+        boolean policy = t.contains("policy") || all;
+        boolean telemetry = t.contains("telemetry") || all;
+        boolean ledger = t.contains("ledger") || t.contains("async-ledger") || all;
+        boolean interceptor = t.contains("interceptor") || all;
+        boolean asyncLedger = t.contains("async-ledger") || t.contains("all-async");
 
-        H2Server server = new H2Server(port, HASH, serverCtx, policy, ledger, telemetry);
-        server.register("dubbox.bench.v1.Bench/Echo", (ctx, body) -> body);
+        PolicySource policySource = policy ? (() -> PolicySnapshot.defaults()) : null;
+
+        CallLedger serverLedger = null;
+        CallLedger clientLedger = null;
+        JsonlCallLedger rawServer = null;
+        JsonlCallLedger rawClient = null;
+        if (ledger) {
+            Path dir = Path.of(System.getProperty("java.io.tmpdir"));
+            rawServer = new JsonlCallLedger(dir.resolve("gov-bench-server-" + port + ".jsonl"));
+            rawClient = new JsonlCallLedger(dir.resolve("gov-bench-client-" + port + ".jsonl"));
+            if (asyncLedger) {
+                serverLedger = new AsyncCallLedger(rawServer);
+                clientLedger = new AsyncCallLedger(rawClient);
+            } else {
+                serverLedger = rawServer;
+                clientLedger = rawClient;
+            }
+        }
+
+        H2Server server = new H2Server(port, HASH, serverCtx, policySource, serverLedger,
+                telemetry ? COUNTING_TELEMETRY : null);
+        if (interceptor) server.interceptor(HASH_INTERCEPTOR);
+        server.register(METHOD, (ctx, body) -> body);
         Thread serverThread = new Thread(() -> {
             try { server.start(); } catch (Exception ignored) {}
         });
@@ -77,121 +149,75 @@ public final class GovernanceBench {
             catch (Exception e) { Thread.sleep(20); }
         }
 
-        byte[] body = new dev.dubbox.codec.Proto.Writer().varint(1, 1)
-                .bytes(2, new byte[payloadBytes]).toBytes();
-        String url = "https://127.0.0.1:" + port;
-        HttpClientTransport raw = bare ? new HttpClientTransport(url, clientCtx) : null;
-        GovernedClient gov = bare ? null : newGovernedClient(url, clientCtx, policy, ledger, telemetry, interceptors);
+        CallContext ctx = CallContext.builder(System.currentTimeMillis() + 3_600_000L)
+                .schemaHash(HASH)
+                .build();
+        GovernedClient governedClient = null;
+        HttpClientTransport direct = null;
+        if (governed) {
+            // 每次配置新建 resolver/transport（连接池随新 HttpClientTransport 建立）
+            StaticResolver resolver = new StaticResolver().put(SERVICE, Endpoint.of("https://127.0.0.1:" + port));
+            GovernedClient.Builder b = GovernedClient.builder(resolver,
+                            ep -> new HttpClientTransport(ep.address(), clientCtx))
+                    .balancer(new PickFirstBalancer())
+                    .backoff(0, 0);
+            if (policySource != null) b.policySource(policySource);
+            if (telemetry) b.telemetry(COUNTING_TELEMETRY);
+            if (clientLedger != null) b.ledger(clientLedger);
+            governedClient = b.build();
+        } else {
+            direct = new HttpClientTransport("https://127.0.0.1:" + port, clientCtx);
+        }
 
-        // 预热 3000
-        for (int i = 0; i < 3000; i++) call(raw, gov, body, System.currentTimeMillis() + 3600_000L);
+        int warmup = Math.min(3000, Math.max(200, seqN / 2));
+        if (governed) {
+            for (int i = 0; i < warmup; i++) governedClient.call(METHOD, ctx, BODY);
+        } else {
+            for (int i = 0; i < warmup; i++) directCall(direct);
+        }
 
-        List<Long> seq = new ArrayList<>(seqN);
+        List<Long> ns = new ArrayList<>(seqN);
         for (int i = 0; i < seqN; i++) {
             long s = System.nanoTime();
-            call(raw, gov, body, System.currentTimeMillis() + 3600_000L);
-            seq.add(System.nanoTime() - s);
+            if (governed) governedClient.call(METHOD, ctx, BODY);
+            else directCall(direct);
+            ns.add(System.nanoTime() - s);
         }
-        printStats("sequential", flags, seq, payloadBytes);
+        printStats(cfg, "sequential", ns, payloadBytes);
 
-        List<Long> conc = Collections.synchronizedList(new ArrayList<>(concThreads * concPerThread));
-        ExecutorService pool = Executors.newFixedThreadPool(concThreads);
-        CountDownLatch done = new CountDownLatch(concThreads);
-        for (int t = 0; t < concThreads; t++) {
-            pool.submit(() -> {
-                try {
-                    long dl = System.currentTimeMillis() + 3600_000L;
-                    for (int i = 0; i < concPerThread; i++) {
-                        long s = System.nanoTime();
-                        call(raw, gov, body, dl);
-                        conc.add(System.nanoTime() - s);
-                    }
-                } finally {
-                    done.countDown();
-                }
-            });
-        }
-        done.await();
-        pool.shutdown();
-        printStats("concurrent8", flags, conc, payloadBytes);
-        if (ledger instanceof AutoCloseable ac) ac.close();
-        if (telemetry instanceof AutoCloseable ac) ac.close();
         server.stop();
-    }
-
-    private static boolean has(String flags, String... names) {
-        for (String n : names) for (String f : flags.split(",")) if (f.trim().equals(n)) return true;
-        return false;
-    }
-
-    private static CallLedger newLedger(Path path, boolean async) throws Exception {
-        if (async) {
-            Class<?> c = Class.forName("dev.dubbox.core.gov.AsyncJsonlCallLedger");
-            return (CallLedger) c.getConstructor(Path.class).newInstance(path);
+        if (serverLedger != null) serverLedger.close();
+        if (clientLedger != null && clientLedger != serverLedger) clientLedger.close();
+        if (rawServer != null && rawServer != serverLedger) rawServer.close();
+        if (rawClient != null && rawClient != clientLedger) rawClient.close();
+        if (serverLedger instanceof AsyncCallLedger a) {
+            System.out.println("{\"config\":\"" + cfg + "\",\"ledger\":\"server\",\"written\":" + a.written()
+                    + ",\"dropped\":" + a.dropped() + "}");
         }
-        return new JsonlCallLedger(path);
-    }
-
-    private static TelemetrySink newTelemetry(Path path, boolean async) throws Exception {
-        if (async) {
-            Class<?> c = Class.forName("dev.dubbox.core.gov.SamplingJsonlTelemetrySink");
-            return (TelemetrySink) c.getConstructor(Path.class).newInstance(path);
+        if (clientLedger instanceof AsyncCallLedger a) {
+            System.out.println("{\"config\":\"" + cfg + "\",\"ledger\":\"client\",\"written\":" + a.written()
+                    + ",\"dropped\":" + a.dropped() + "}");
         }
-        return new JsonlTelemetrySink(path);
+        Thread.sleep(30);
     }
 
-    private static Interceptor allowAllWasmInterceptor() throws Exception {
-        // allow-all WASM 模块：(i32,i32,i32)->i32 { i32.const 0; end }
-        byte[] wasm = {
-            0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
-            0x01, 0x08, 0x01, 0x60, 0x03, 0x7f, 0x7f, 0x7f, 0x01, 0x7f,
-            0x03, 0x02, 0x01, 0x00,
-            0x07, 0x0b, 0x01, 0x07, 'o', 'n', '_', 'c', 'a', 'l', 'l', 0x00, 0x00,
-            0x0a, 0x06, 0x01, 0x04, 0x00, 0x41, 0x00, 0x0b
-        };
-        Class<?> mod = Class.forName("dev.dubbox.wasm.WasmModule");
-        Object parsed = mod.getMethod("parse", byte[].class).invoke(null, (Object) wasm);
-        Class<?> ic = Class.forName("dev.dubbox.wasm.WasmInterceptor");
-        return (Interceptor) ic.getConstructor(String.class, mod).newInstance("allow-all", parsed);
+    private static void directCall(HttpClientTransport client) {
+        Map<String, String> h = new LinkedHashMap<>();
+        h.put("dubbox-version", "1");
+        h.put("dubbox-schema-hash", HASH);
+        h.put("dubbox-deadline", Long.toString(System.currentTimeMillis() + 60_000));
+        client.send(new Request("/" + METHOD, h, BODY));
     }
 
-    private static GovernedClient newGovernedClient(String url, SSLContext clientCtx,
-                                                    PolicySource policy, CallLedger ledger,
-                                                    TelemetrySink telemetry, List<Interceptor> interceptors) {
-        StaticResolver resolver = new StaticResolver()
-                .put("dubbox.bench.v1.Bench", Endpoint.of(url));
-        GovernedClient.Builder b = GovernedClient.builder(resolver,
-                        ep -> new HttpClientTransport(ep.address(), clientCtx))
-                .balancer(new PickFirstBalancer())
-                .backoff(0, 0);
-        if (policy != null) b.policySource(policy);
-        if (ledger != CallLedger.NOOP) b.ledger(ledger);
-        if (telemetry != TelemetrySink.NOOP) b.telemetry(telemetry);
-        if (!interceptors.isEmpty()) b.interceptors(interceptors);
-        return b.build();
-    }
-
-    private static void call(HttpClientTransport raw, GovernedClient gov, byte[] body, long deadlineMs) {
-        if (raw != null) {
-            java.util.Map<String, String> h = new java.util.LinkedHashMap<>();
-            h.put("dubbox-version", "1");
-            h.put("dubbox-schema-hash", HASH);
-            h.put("dubbox-deadline", Long.toString(deadlineMs));
-            raw.send(new Request("/dubbox.bench.v1.Bench/Echo", h, body));
-        } else {
-            gov.call("dubbox.bench.v1.Bench/Echo",
-                    CallContext.builder(deadlineMs).schemaHash(HASH).build(), body);
-        }
-    }
-
-    private static void printStats(String scenario, String flags, List<Long> ns, int payloadBytes) {
+    private static void printStats(String cfg, String scenario, List<Long> ns, int payloadBytes) {
         ns.sort(Long::compare);
         int n = ns.size();
         double p50 = ns.get(n / 2) / 1000.0;
         double p99 = ns.get((int) (n * 0.99)) / 1000.0;
         double mean = ns.stream().mapToLong(Long::longValue).average().orElse(0) / 1000.0;
-        System.out.printf("{\"scenario\":\"%s\",\"flags\":\"%s\",\"payload_bytes\":%d,\"n\":%d,\"mean_us\":%.1f,\"p50_us\":%.1f,\"p99_us\":%.1f,\"rps\":%.0f}%n",
-                scenario, flags, payloadBytes, n, mean, p50, p99,
-                n / (ns.stream().mapToLong(Long::longValue).sum() / 1e9));
+        double rps = n / (ns.stream().mapToLong(Long::longValue).sum() / 1e9);
+        System.out.printf("{\"config\":\"%s\",\"scenario\":\"%s\",\"payload_bytes\":%d,\"n\":%d,"
+                        + "\"mean_us\":%.1f,\"p50_us\":%.1f,\"p99_us\":%.1f,\"rps\":%.0f}%n",
+                cfg, scenario, payloadBytes, n, mean, p50, p99, rps);
     }
 }

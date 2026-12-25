@@ -28,6 +28,12 @@ public final class OpaPolicyEngine implements PolicyEngine {
     }
 
     @Override
+    public Decision evaluate(Input in) {
+        return evaluate(new RequestContext(in.method(), in.principal(), null, null,
+                in.bodyBytes(), java.util.Map.of()));
+    }
+
+    @Override
     public Decision evaluate(RequestContext c) {
         StringBuilder input = new StringBuilder(256).append("{\"input\":{");
         Json.field(input, true, "method", c.method());

@@ -1,6 +1,6 @@
 # P9：三语言 SDK 差分测试与 wire fuzz（2026-12-25）
 
-> 结论先行：固定种子 1000 例三语言差分 fuzz **0 差异**（`ok=645, error=355, diffs=0`）；过程中发现并修复 1 个真实边界缺陷（HTTP/2 头值控制字符/非 ASCII 一致性，Java `HttpClient` 与 TS `node:http2` 此前未与 Go `net/http` 一致拒绝）；高价值种子固化为 `cases.json` 新用例 `wire_ctrl_char_rejected`（22 用例 + 2 黄金帧）；CI 新增第 6 步 `differential fuzz (java/go/ts)`。
+> 结论先行：固定种子 1000 例三语言差分 fuzz **0 差异**（`ok=645, error=355, diffs=0`）；过程中发现并修复 1 个真实边界缺陷（HTTP/2 头值控制字符/非 ASCII 一致性，Java `HttpClient` 与 TS `node:http2` 此前未与 Go `net/http` 一致拒绝）；高价值种子固化为 `cases.json` 新用例 `wire_ctrl_char_rejected`（22 用例 + 2 黄金帧）；CI 新增第 7 步 `differential fuzz (java/go/ts)`（第 6 步为 `p5-results/P5-RESULTS.md` §1–§7 的 wire fuzz，两套互补）。
 
 ## 1. 组件
 
@@ -12,7 +12,7 @@
 | `sdks/go/fuzz_test.go` | Go runner，未设 `DUBBOX_FUZZ_CASES/DUBBOX_FUZZ_OUT` 时 Skip |
 | `sdks/typescript/test/fuzz.test.ts` | TS runner，同上；结束时 `client.close()` 避免残留 session |
 | `scripts/fuzz.sh` | 一键门禁：生成用例 → 启动 `ConformanceServer` → Java/Go/TS runner → `fuzz_diff.py`；cleanup 使用 `kill -9` |
-| `scripts/ci.sh` | 第 6 步接入，PR 默认 50 例，nightly `DUBBOX_FUZZ_COUNT=1000` |
+| `scripts/ci.sh` | 第 7 步接入（第 6 步为 wire fuzz），PR 默认 50 例，nightly `DUBBOX_FUZZ_COUNT=1000` |
 
 ## 2. 发现并修复的真实边界缺陷
 
@@ -37,8 +37,9 @@
 |---|---|
 | 1000 例差分 fuzz | `fuzz diff: 1000 cases, ok=645, error=355, diffs=0` |
 | `python3 spec/conformance/validate.py` | 22 用例 + 2 黄金帧，通过 22，`ALL PASS` |
-| Java 全仓库 `mvn test` | **169 / 169** |
-| Go `go test -count=1 ./...` | 24 PASS + 1 SKIP（fuzz 未设环境变量） |
-| TS `node --test test/conformance.test.ts test/sdk.test.ts test/fuzz.test.ts` | 31 tests，30 pass，1 skipped（fuzz 未设环境变量） |
+| Java 全仓库 `mvn test` | **190 / 190**（合并两套 fuzz 与策略引擎测试后） |
+| Go `go test -count=1 ./...` | 28 PASS + 1 SKIP（fuzz 未设环境变量） |
+| TS `node --test test/*.test.ts` | 34 tests，33 pass，1 skipped（fuzz 未设环境变量） |
+| `scripts/ci.sh --allow-skip` | **7/7 PASS**（含 wire fuzz 步骤 6 + 信封 fuzz 步骤 7） |
 
 验收清单：1000 例 0 差异 ✔；至少修复 1 个真实边界缺陷并固化回归 ✔；CI 新增 fuzz 步骤 ✔。

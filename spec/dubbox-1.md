@@ -120,6 +120,22 @@ Dubbox/1 **不定义帧格式**，只定义「在 HTTP 上怎么用」：路径�
 - JSON 形态：HTTP 状态码按 4.3 映射，body 为错误体 JSON。
 - 禁止「裸错误串」：任何形态的 MUST 至少可解析出 `code`、`grpc`、`retryable`、`fix_hint`。
 
+**4.4.1 客户端对 trailer 头的容错读取（0.3 增补，三语言 SDK 同口径）**
+
+线对端不一定干净：头值可能畸形、大小写不一、缺省。SDK MUST 按下表归一化，**不得抛未受检异常**（主题 9 差分 fuzz 校验）：
+
+| 头 | 规则 |
+|---|---|
+| `grpc-status` | 缺失 = 成功（trailers-only 语义，得 0）。存在时去前后空白后必须是 1–3 位十进制数字（ASCII `0-9`，允许前导 0）且 ≤16，取该值；否则按 `unknown`（2）处理 |
+| `dubbox-error-code` | 缺失或空串 → `DUBBOX_INTERNAL`；否则原样保留 |
+| `dubbox-error-retryable` | 仅严格等于小写 `true` 时为 true；其余（`TRUE`、`1`、` true`、缺失）→ false |
+| `dubbox-error-retry-after-ms` | 去前后空白后为 ≤18 位十进制数字（允许前导 0）→ 该值；否则（负数、小数、科学计数、溢出、垃圾）→ 0 |
+| `grpc-message` | 缺失或空串 → `"error"` |
+| `dubbox-error-details-<key>` | 去掉前缀取 `key`；同名多值以 `", "` 合并 |
+| HTTP 状态 | `code=DUBBOX_MESSAGE_TOO_LARGE` → 413；否则按 §4.1 由 gRPC 码映射；非法码（已归一为 2）→ 500 |
+
+注：本表只约束**读**（规范化投影）；上述畸形值不在服务端写出集合内（服务端必须写合规值，见 §4.4 第一条）。
+
 ### 4.5 控制面策略限额的执行语义（0.3）
 
 控制面 `DubboxPolicy` 的两个限额字段在 0.3 起**必须由数据面执行**（0.1/0.2 只解析与持久化）：
@@ -179,4 +195,5 @@ sig = HMAC-SHA256(控制面密钥, 前述字段规范序列化)
 |---|---|---|
 | 0.1 | 2026-12-22 | 首个草案：三种形态、10 个信封头、两层错误模型（gRPC 码 + DUBBOX_* reason）、预算令牌 v1、安全默认、conformance 夹具与 JSON Schema。吸收 E1（互通矩阵）、E3（桥接三条件）、E4（预算错误体实测）结论 |
 | 0.2 | 2026-12-22 | P1 首个迭代：新增 `DUBBOX_UNAVAILABLE`（14/503，retryable=true，客户端无健康端点或建连失败）；`DUBBOX_POLICY_DENIED` metadata 补 `fix_hint`；明确 mTLS `dubbox-principal` 由传输层从对端证书 SPIFFE SAN URI 注入 |
+| 0.3 + | 2026-12-24 | 主题 9（三语言差分 fuzz）增补 §4.4.1「客户端对 trailer 头的容错读取」：grpc-status 非法 → unknown(2)、retry_after_ms 非法 → 0、retryable 严格小写 `true`、空串回落默认；SDK 不得抛未受检异常 |
 | 0.3 | 2026-12-23 | P1.3：新增 `DUBBOX_MESSAGE_TOO_LARGE`（8/413，`limit_bytes`/`actual_bytes`）与 `DUBBOX_RATE_LIMITED`（8/429，retryable=true，`limit_qps`/`retry_after_ms`）；§4.5 定义 `max_message_bytes` / `max_qps_per_principal` 的数据面执行语义与判定顺序；夹具补 2 用例（共 17）。P2.8 增补：§4.2 注册 `DUBBOX_BRIDGE_BAD_REQUEST`（3/400，桥端点请求体非法），§7.2 第 4 条明确桥端点错误口径 |

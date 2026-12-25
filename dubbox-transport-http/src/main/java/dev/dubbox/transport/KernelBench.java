@@ -30,6 +30,11 @@ public final class KernelBench {
         // 可选第 5 参数：payload 字节数（默认 64；E6 大包对照用）
         int payloadBytes = args.length > 4 ? Integer.parseInt(args[4]) : DEFAULT_PAYLOAD_BYTES;
         BODY = body(payloadBytes);
+        // ROADMAP 主题 4：客户端可指向中间代理（DelayProxy / netem 等效），服务端仍在本进程端口
+        int clientPort = Integer.getInteger("kb.clientPort", port);
+        // ROADMAP 主题 4：RTT 扫描时可用 -Dkb.seqN / -Dkb.concPerThread 缩短每点时长（默认仍是 20000 / 3000）
+        int seqN = Integer.getInteger("kb.seqN", 20000);
+        int concPerThread = Integer.getInteger("kb.concPerThread", 3000);
         javax.net.ssl.SSLContext serverCtx = Pem.context(args[1], args[2], args[3]);
         // P1：H2Server 强制 mTLS 后，客户端使用同目录的 client.pem / client.key（存在时）
         java.nio.file.Path certDir = java.nio.file.Path.of(args[1]).toAbsolutePath().getParent();
@@ -56,13 +61,13 @@ public final class KernelBench {
         long startupMs = (System.nanoTime() - t0) / 1_000_000;
         System.out.println("{\"startup_ms\":" + startupMs + "}");
 
-        HttpClientTransport client = new HttpClientTransport("https://127.0.0.1:" + port, clientCtx);
+        HttpClientTransport client = new HttpClientTransport("https://127.0.0.1:" + clientPort, clientCtx);
         // 预热 3000 次（E2 实证：100 次不足以让 HttpClient 路径 JIT 完全优化，p99 尾巴含编译暂停）
-        for (int i = 0; i < 3000; i++) call(client);
+        for (int i = 0; i < Math.min(3000, Math.max(200, seqN)); i++) call(client);
 
         // sequential：20000 次顺序 unary
-        List<Long> seq = new ArrayList<>(20000);
-        for (int i = 0; i < 20000; i++) {
+        List<Long> seq = new ArrayList<>(seqN);
+        for (int i = 0; i < seqN; i++) {
             long s = System.nanoTime();
             call(client);
             seq.add(System.nanoTime() - s);
@@ -77,7 +82,7 @@ public final class KernelBench {
             pool.submit(() -> {
                 try {
                     dev.dubbox.core.Request req = prebuiltRequest(); // 每线程复用一个 Request（E2 实证）
-                    for (int i = 0; i < 3000; i++) {
+                    for (int i = 0; i < concPerThread; i++) {
                         long s = System.nanoTime();
                         client.send(req);
                         conc.add(System.nanoTime() - s);

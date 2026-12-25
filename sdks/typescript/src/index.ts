@@ -86,6 +86,30 @@ function flatten(h: IncomingHttpHeaders): Record<string, string> {
   return out
 }
 
+
+/** spec §4.4 容错读取：grpc-status 去前后空白后必须是 1–3 位十进制数字且 ≤16，否则 → 2（unknown）。 */
+export function parseGrpcStatus(raw: string): number {
+  const s = raw.trim()
+  if (s.length === 0 || s.length > 3 || !/^[0-9]+$/.test(s)) return 2
+  const v = Number(s)
+  return v <= 16 ? v : 2
+}
+
+/** 从已小写合并的响应头取 gRPC 状态码：缺失 = 0（成功，trailers-only 语义），非法 = 2（unknown）。 */
+export function grpcStatusFrom(h: Record<string, string>): number {
+  const raw = h['grpc-status']
+  return raw === undefined ? 0 : parseGrpcStatus(raw)
+}
+
+/** 非负十进制整数（允许前后空白，≤18 位），否则 0（spec §4.4 容错读取）。 */
+export function parseRetryAfterMs(raw: string | undefined): number {
+  if (raw === undefined) return 0
+  const s = raw.trim()
+  if (s.length === 0 || s.length > 18 || !/^[0-9]+$/.test(s)) return 0
+  const v = Number(s)
+  return Number.isSafeInteger(v) ? v : 0
+}
+
 /** 从 trailers-only 错误响应头构造 DubboxError（非 0 grpc-status 才是错误）。 */
 export function errorFrom(r: UnaryResult): DubboxError {
   const h = r.headers
@@ -93,17 +117,18 @@ export function errorFrom(r: UnaryResult): DubboxError {
   for (const [k, v] of Object.entries(h)) {
     if (k.startsWith('dubbox-error-details-')) details[k.slice('dubbox-error-details-'.length)] = v
   }
+  const code = h['dubbox-error-code'] || 'DUBBOX_INTERNAL' // 缺失或空串都回落到 DUBBOX_INTERNAL（spec §4.4）
   return new DubboxError({
-    code: h['dubbox-error-code'] ?? 'DUBBOX_INTERNAL',
+    code,
     grpc: GRPC_NAME[r.grpcCode] ?? 'unknown',
     grpcCode: r.grpcCode,
     // spec §4.2：同一 gRPC 码 8 下按 reason 区分 —— 消息过大 413，限流/预算 429（与 Java 客户端 httpStatusFor 同口径）
-    httpStatus: h['dubbox-error-code'] === 'DUBBOX_MESSAGE_TOO_LARGE'
+    httpStatus: code === 'DUBBOX_MESSAGE_TOO_LARGE'
       ? 413
       : (GRPC_HTTP[r.grpcCode] ?? 500),
     retryable: h['dubbox-error-retryable'] === 'true',
-    retryAfterMs: Number(h['dubbox-error-retry-after-ms'] ?? 0),
-    fixHint: h['grpc-message'] ?? 'error',
+    retryAfterMs: parseRetryAfterMs(h['dubbox-error-retry-after-ms']),
+    fixHint: h['grpc-message'] || 'error',
     details,
   })
 }
@@ -156,8 +181,7 @@ export class ClientStream {
   private finish() {
     if (this.done) return
     this.done = true
-    const raw = this.headers['grpc-status']
-    this.grpcCode = raw !== undefined ? Number(raw) : 0
+    this.grpcCode = grpcStatusFrom(this.headers)
     if (this.grpcCode !== 0) {
       this.error = errorFrom({
         wireStatus: Number(this.headers[':status'] ?? 0),
@@ -263,7 +287,7 @@ export class DubboxClient {
       req.on('error', reject)
       req.on('close', () => {
         // trailers-only：错误头在 response 事件；成功无 grpc-status
-        const grpcCode = hs['grpc-status'] !== undefined ? Number(hs['grpc-status']) : 0
+        const grpcCode = grpcStatusFrom(hs)
         resolve({ wireStatus: Number(hs[':status'] ?? 0), headers: hs, body: Buffer.concat(chunks), grpcCode })
       })
       req.end(body)
@@ -299,7 +323,7 @@ export class DubboxClient {
           messages.push(raw.subarray(off + 5, off + 5 + n))
           off += 5 + n
         }
-        const grpcCode = hs['grpc-status'] !== undefined ? Number(hs['grpc-status']) : 0
+        const grpcCode = grpcStatusFrom(hs)
         resolve({ wireStatus: Number(hs[':status'] ?? 0), headers: hs, messages, grpcCode })
       })
       const parts: Buffer[] = []

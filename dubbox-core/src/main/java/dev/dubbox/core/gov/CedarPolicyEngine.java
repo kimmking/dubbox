@@ -26,6 +26,12 @@ public final class CedarPolicyEngine implements PolicyEngine {
     }
 
     @Override
+    public Decision evaluate(Input in) {
+        return evaluate(new RequestContext(in.method(), in.principal(), null, null,
+                in.bodyBytes(), java.util.Map.of()));
+    }
+
+    @Override
     public Decision evaluate(RequestContext c) {
         StringBuilder body = new StringBuilder(256).append('{');
         Json.field(body, true, "principal", c.principal());

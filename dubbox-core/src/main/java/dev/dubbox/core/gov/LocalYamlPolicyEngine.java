@@ -83,6 +83,12 @@ public final class LocalYamlPolicyEngine implements PolicyEngine {
     }
 
     @Override
+    public Decision evaluate(Input in) {
+        return evaluate(new RequestContext(in.method(), in.principal(), null, null,
+                in.bodyBytes(), java.util.Map.of()));
+    }
+
+    @Override
     public Decision evaluate(RequestContext c) {
         for (Rule r : rules) {
             if (r.matches(c)) return Decision.deny(r.policyId(), r.fixHint());

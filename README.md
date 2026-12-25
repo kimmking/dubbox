@@ -3,7 +3,7 @@
 > 基于 `apache/dubbo` 3.3 分支（commit `4a3c652f29`，2026-12-04 快照）、`dubbo-docs` 12 篇架构笔记与 2026 年 RPC 市场调研。
 > 完整图文报告：打开同目录 [`index.html`](index.html)（独立文件、无外部依赖、可直接用浏览器打开）。
 >
-> 后续 10 个研究方向：[`ROADMAP.md`](ROADMAP.md)；已交付结果与实测数据：`P0-RESULTS.md` / `P1-RESULTS.md` / `P1.3-RESULTS.md` / `p2-results/P2-RESULTS.md` / `p3-results/P3-RESULTS.md` / `p4-results/P4-RESULTS.md` / `p5-results/P5-RESULTS.md` / `p9-results/P9-RESULTS.md`。
+> 后续 10 个研究方向：[`ROADMAP.md`](ROADMAP.md)；已交付结果与实测数据：`P0-RESULTS.md` / `P1-RESULTS.md` / `P1.3-RESULTS.md` / `p2-results/P2-RESULTS.md` / `p3-results/P3-RESULTS.md`（含 `P3-PERF-ANALYSIS.md`：256 KiB 未达标归因与改进方案）/ `p4-results/P4-RESULTS.md`（主题 4：本机等效 §1–§3 + 147 netem/同 CA mTLS §4；147 待办 `p4-results/PENDING-147.md` 已核对）/ `p5-results/P5-RESULTS.md`（主题 9 wire fuzz §1–§7 + 主题 5 治理热路径 147 实测 §8）/ `p9-results/P9-RESULTS.md`（主题 9 信封差分 fuzz）。
 
 ---
 
@@ -87,7 +87,7 @@
 ## P4 / P5 / P9 补充实测（2026-12-25）
 
 - **P4 跨机 RTT 与 TLS 公平基准**（`p4-results/P4-RESULTS.md`）：147 上 `tc netem` 注入额外 RTT 0.1 / 1 / 10 ms，统一 CA mTLS 证书，3 payload（64 / 4096 / 262144 B）× 2 场景 × 3 轮。**同 TLS 下 Dubbox 全面优于 Dubbo 3.3 Triple**：0.1 ms 256 KiB seq mean 594.4 vs Dubbo mTLS 871.2（−31.8%）、64 B seq 208.2 vs 418.1（−50.2%）；1 ms 256 KiB seq 1609.5 vs 1970.8（−18.3%）；10 ms seq 三者收敛至 ~10.7–11.5 ms。观察项：10 ms `netem` concurrent8 Dubbox p99 67–134 ms 尖刺（与 payload 无关，指向排队/调度，需真实跨机复核）。P3 主题 1「Dubbo 明文 vs Dubbox mTLS 不可比」已闭环。
-- **P9 三语言差分 fuzz**（`p9-results/P9-RESULTS.md`）：固定种子 1000 例 Java/Go/TS 0 差异（`ok=645, error=355, diffs=0`），发现并修复 HTTP/2 头值 CR/LF/NUL/非 ASCII 三语言口径分叉（统一 RFC 9113 §8.2.1 严格 ASCII），固化为 `cases.json` 第 22 个用例 `wire_ctrl_char_rejected`；`scripts/ci.sh` 新增第 6 步 fuzz 门禁。Java 169/169、Go 24 PASS + 1 SKIP、TS 30 pass + 1 skipped、spec 22 用例 + 2 黄金帧 ALL PASS。
+- **P9 三语言差分 fuzz**（`p9-results/P9-RESULTS.md` + `p5-results/P5-RESULTS.md` §1–§7）：两套互补 1000 例差分 fuzz 均 0 差异——① 信封 fuzz（`ok=645, error=355, diffs=0`）发现并修复 HTTP/2 头值 CR/LF/NUL/非 ASCII 三语言口径分叉（RFC 9113 §8.2.1 严格 ASCII），固化 `cases.json` 第 22 用例 `wire_ctrl_char_rejected`；② wire fuzz 修复 6 类容错缺陷并新增规范 §4.4.1。`scripts/ci.sh` 步骤 6/7 双门禁。合并后全量：Java 190/190、Go 28 PASS + 1 SKIP、TS 33 pass + 1 skipped、spec 22 用例 + 2 黄金帧 ALL PASS、CI 7/7 PASS。
 - **P5 治理热路径**（`p5-results/P5-RESULTS.md`）：8 档开关 × 2 payload × 2 场景 × 3 轮逐项成本表；同步 ledger/telemetry 是 p99 主因（sequential +11~25%），经异步批量账本、采样遥测、惰性 SHA-256、ThreadLocal Builder、无锁 `RetryBudget` 优化后 **`all-async` 全开 sequential p99 增量 −3.3%（64 B）/ −1.6%（4096 B）**，达成 ≤5% 验收；`PolicyEngine` 提供 Local YAML / OPA / Cedar 三种评估点（默认 fail-closed）。
 
 ## 说明
