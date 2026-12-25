@@ -135,4 +135,15 @@ class ConformanceTest {
         assertEquals("DUBBOX_UNKNOWN_METHOD", e.code());
         assertEquals(5, e.grpcCode());
     }
+
+    @Test void wireCtrlCharRejected() {
+        // cases.json wire_ctrl_char_rejected（fuzz 高价值种子 fz-0867）
+        Map<String, String> h = new java.util.LinkedHashMap<>();
+        h.put("dubbox-version", "1");
+        h.put("dubbox-deadline", "1799999999000");
+        h.put("dubbox-schema-hash", HASH);
+        h.put("x-fz-ctrl", "a\nb");
+        assertThrows(IllegalArgumentException.class,
+                () -> client.send(new dev.dubbox.core.Request("/dubbox.conformance.v1.Echo/Echo", h, echoBody())));
+    }
 }

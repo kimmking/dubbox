@@ -3,6 +3,7 @@ package dubbox.bench.v1;
 import com.google.protobuf.ByteString;
 import org.apache.dubbo.config.ApplicationConfig;
 import org.apache.dubbo.config.ReferenceConfig;
+import org.apache.dubbo.config.SslConfig;
 import org.apache.dubbo.config.bootstrap.DubboBootstrap;
 
 import java.util.ArrayList;
@@ -16,7 +17,8 @@ import java.util.concurrent.atomic.AtomicReference;
 /**
  * E6：Dubbo 3.3 branch Triple 消费端基准（与 KernelBench 同口径）：
  * 预热 3000 次 → sequential 20000 次 → concurrent8（8 线程 × 3000 次）。
- * 参数：<port> [seqN=20000] [concThreads=8] [concPerThread=3000] [payloadBytes=64]。
+ * 参数：<port> [seqN=20000] [concThreads=8] [concPerThread=3000] [payloadBytes=64] [host=127.0.0.1] [warmupN=3000]。
+ * -Dssl=true -DcertDir=... 启用 mTLS（与 DubboTripleBenchServer 一致）。
  */
 public final class DubboTripleBenchClient {
     public static void main(String[] args) throws Exception {
@@ -25,16 +27,20 @@ public final class DubboTripleBenchClient {
         int concThreads = args.length > 2 ? Integer.parseInt(args[2]) : 8;
         int concPerThread = args.length > 3 ? Integer.parseInt(args[3]) : 3000;
         int payloadBytes = args.length > 4 ? Integer.parseInt(args[4]) : 64;
+        String host = args.length > 5 ? args[5] : "127.0.0.1";
+        boolean ssl = Boolean.getBoolean("ssl");
+        String certDir = System.getProperty("certDir", "/root/dubbox-p3/certs");
+        int warmupN = args.length > 6 ? Integer.parseInt(args[6]) : 3000;
 
         ReferenceConfig<EchoService> ref = new ReferenceConfig<>();
         ref.setInterface(EchoService.class);
-        ref.setUrl("tri://127.0.0.1:" + port);
+        ref.setUrl("tri://" + host + ":" + port + (ssl ? "?ssl-enabled=true" : ""));
         ref.setTimeout(5000);
         ref.setRetries(0);
         DubboBootstrap bootstrap = DubboBootstrap.getInstance();
-        bootstrap.application(appConfig("e6-dubbo-triple-bench-client"))
-                .reference(ref)
-                .start();
+        bootstrap.application(appConfig("e6-dubbo-triple-bench-client"));
+        if (ssl) bootstrap.ssl(DubboTripleBenchServer.sslConfig(certDir));
+        bootstrap.reference(ref).start();
         EchoService svc = ref.get();
         if (svc == null) {
             throw new IllegalStateException("no EchoService proxy");
@@ -44,8 +50,8 @@ public final class DubboTripleBenchClient {
         for (int i = 0; i < raw.length; i++) raw[i] = (byte) i;
         final EchoRequest req = EchoRequest.newBuilder().setPayload(ByteString.copyFrom(raw)).build();
 
-        // 预热 3000 次（与 KernelBench 一致）
-        for (int i = 0; i < 3000; i++) {
+        // 预热（默认 3000 次，与 KernelBench 一致；高 RTT 档由脚本调低）
+        for (int i = 0; i < warmupN; i++) {
             EchoReply r = svc.echo(req);
             if (r.getPayload().size() != payloadBytes) throw new IllegalStateException("bad reply");
         }

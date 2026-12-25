@@ -61,6 +61,7 @@ public final class HttpClientTransport implements Transport, Client {
         if (cachedRequest.get() == request && cachedHttpRequest.get() != null) {
             httpRequest = cachedHttpRequest.get();
         } else {
+            validateHeaderValues(request.headers());
             HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(baseUri + request.method()))
                     .timeout(requestTimeout(request))
                     .header("content-type", "application/dubbox+proto");
@@ -104,6 +105,19 @@ public final class HttpClientTransport implements Transport, Client {
                 Boolean.parseBoolean(headers.getOrDefault("dubbox-error-retryable", "false")),
                 Long.parseLong(headers.getOrDefault("dubbox-error-retry-after-ms", "0")),
                 headers.getOrDefault("grpc-message", "error"), details);
+    }
+
+    /** RFC 9113 §8.2.1：HTTP/2 字段值限可见 ASCII（与 HTAB）；三语言 SDK 同口径拒绝控制字符与非 ASCII。 */
+    static void validateHeaderValues(Map<String, String> headers) {
+        for (String value : headers.values()) {
+            if (value == null) continue;
+            for (int i = 0; i < value.length(); i++) {
+                char c = value.charAt(i);
+                if (c == '\r' || c == '\n' || c == '\0' || c > 0x7e || (c < 0x20 && c != '\t')) {
+                    throw new IllegalArgumentException("invalid HTTP/2 header value (non-ASCII or control char)");
+                }
+            }
+        }
     }
 
     /**

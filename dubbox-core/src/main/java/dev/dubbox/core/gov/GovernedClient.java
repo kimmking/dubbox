@@ -4,11 +4,11 @@ import dev.dubbox.core.CallContext;
 import dev.dubbox.core.Client;
 import dev.dubbox.core.DubboxException;
 import dev.dubbox.core.Hashes;
+import dev.dubbox.core.Interceptor;
 import dev.dubbox.core.Request;
 import dev.dubbox.core.Response;
 import dev.dubbox.core.TelemetrySink;
 import dev.dubbox.core.Transport;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -30,6 +30,7 @@ public final class GovernedClient implements Client {
     private final TransportFactory transportFactory;
     private final CallLedger ledger;
     private final TelemetrySink telemetry;
+    private final List<Interceptor> interceptors;
     private final long backoffBaseMs;
     private final long backoffCapMs;
     private final LongSupplier clockMs;
@@ -46,6 +47,7 @@ public final class GovernedClient implements Client {
         this.transportFactory = b.transportFactory;
         this.ledger = b.ledger == null ? CallLedger.NOOP : b.ledger;
         this.telemetry = b.telemetry == null ? TelemetrySink.NOOP : b.telemetry;
+        this.interceptors = b.interceptors == null ? List.of() : List.copyOf(b.interceptors);
         this.backoffBaseMs = Math.max(0, b.backoffBaseMs);
         this.backoffCapMs = Math.max(this.backoffBaseMs, b.backoffCapMs);
         this.clockMs = b.clockMs == null ? System::currentTimeMillis : b.clockMs;
@@ -81,7 +83,9 @@ public final class GovernedClient implements Client {
 
         try {
             PolicySnapshot snap = policySource == null ? PolicySnapshot.defaults() : policySource.current();
-            if (policySource != null) retryBudget.setRatio(snap.retryBudgetRatio());
+            if (policySource != null && retryBudget.ratio() != snap.retryBudgetRatio()) {
+                retryBudget.setRatio(snap.retryBudgetRatio());
+            }
             MethodPolicy mp = snap.method(full);
             if (mp != null && mp.deny()) {
                 policyId = mp.policyId();
@@ -108,11 +112,19 @@ public final class GovernedClient implements Client {
                 long attemptStart = System.nanoTime();
                 try {
                     Request request = new Request("/" + full, context.toHeaders(), requestBody);
+                    for (Interceptor ic : interceptors) request = ic.onRequest(request);
                     Response response = transport.send(request);
+                    for (int i = interceptors.size() - 1; i >= 0; i--) response = interceptors.get(i).onResponse(response);
                     balancer.onResult(endpoint, System.nanoTime() - attemptStart, null);
                     return response.body();
                 } catch (DubboxException e) {
-                    balancer.onResult(endpoint, System.nanoTime() - attemptStart, e);
+                    DubboxException mapped = e;
+                    for (int i = interceptors.size() - 1; i >= 0; i--) mapped = interceptors.get(i).onError(mapped);
+                    if ("DUBBOX_BUDGET_EXHAUSTED".equals(mapped.code())) {
+                        for (Interceptor ic : interceptors) ic.onBudgetExhausted(mapped);
+                    }
+                    balancer.onResult(endpoint, System.nanoTime() - attemptStart, mapped);
+                    if (mapped != e) throw mapped;
                     boolean retrySafe = !context.write() || context.idempotencyKey() != null;
                     boolean codeAllowed = snap.retryableCodes().contains(e.grpcCode());
                     if (!e.retryable() || !retrySafe || !codeAllowed) throw e;
@@ -155,11 +167,9 @@ public final class GovernedClient implements Client {
     private void recordTelemetry(String fullMethod, String status, int grpcCode, long durationNanos) {
         if (telemetry == TelemetrySink.NOOP) return;
         try {
-            Map<String, String> attrs = new LinkedHashMap<>();
-            attrs.put("rpc.method", fullMethod);
-            attrs.put("status", status);
-            attrs.put("rpc.grpc.status_code", Integer.toString(grpcCode));
-            telemetry.emit(TelemetrySink.CLIENT_DURATION, "ms", durationNanos / 1_000_000.0, attrs);
+            telemetry.emit(TelemetrySink.CLIENT_DURATION, "ms", durationNanos / 1_000_000.0,
+                    Map.of("rpc.method", fullMethod, "status", status,
+                            "rpc.grpc.status_code", Integer.toString(grpcCode)));
             telemetry.emit(TelemetrySink.RETRY_BUDGET_REMAINING, "1", retryBudget.remaining(),
                     Map.of("rpc.method", fullMethod));
             if ("DUBBOX_POLICY_DENIED".equals(status)) {
@@ -181,7 +191,7 @@ public final class GovernedClient implements Client {
                               long durationNanos, byte[] requestBody) {
         if (ledger == CallLedger.NOOP) return;
         try {
-            ledger.record(CallRecord.builder()
+            ledger.record(CallRecord.threadLocalBuilder()
                     .timestampMs(clockMs.getAsLong())
                     .side("client")
                     .method(fullMethod)
@@ -197,7 +207,7 @@ public final class GovernedClient implements Client {
                     .grpcCode(grpcCode)
                     .latencyNanos(durationNanos)
                     .requestBytes(requestBody.length)
-                    .requestSha256(Hashes.sha256Hex(requestBody))
+                    .requestBody(requestBody)
                     .policyId(policyId)
                     .build());
         } catch (RuntimeException ignored) {
@@ -218,6 +228,7 @@ public final class GovernedClient implements Client {
         private RetryBudget retryBudget;
         private CallLedger ledger;
         private TelemetrySink telemetry;
+        private List<Interceptor> interceptors;
         private long backoffBaseMs = 10;
         private long backoffCapMs = 200;
         private LongSupplier clockMs;
@@ -233,6 +244,7 @@ public final class GovernedClient implements Client {
         public Builder retryBudget(RetryBudget v) { this.retryBudget = v; return this; }
         public Builder ledger(CallLedger v) { this.ledger = v; return this; }
         public Builder telemetry(TelemetrySink v) { this.telemetry = v; return this; }
+        public Builder interceptors(List<Interceptor> v) { this.interceptors = v; return this; }
         public Builder backoff(long baseMs, long capMs) {
             this.backoffBaseMs = baseMs;
             this.backoffCapMs = capMs;

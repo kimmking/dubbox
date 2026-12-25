@@ -60,9 +60,9 @@ client.close()
 
 `npm run conformance`（即 `run.sh`）：先构建 Java 内核（`mvn -pl dubbox-transport-http -am package`），
 再由 node:test 自行拉起 `ConformanceServer`（mTLS + 静态策略）并读取共享夹具
-`spec/conformance/cases.json`（Dubbox/1 0.3，21 用例 + 2 黄金帧）逐字段断言：
+`spec/conformance/cases.json`（Dubbox/1 0.3，22 用例 + 2 黄金帧）逐字段断言：
 
-- **23 个用例全执行，0 N/A**（P2.7 流式支持后原 4 个 N/A 转绿；P3 新增 4 个）：黄金帧逐字节比对、unary 回显（读/写+幂等键重放）、
+- **24 个用例全执行，0 N/A**（P2.7 流式支持后原 4 个 N/A 转绿；P3 新增 4 个；P9 新增 `wire_ctrl_char_rejected` 客户端拒绝用例）：黄金帧逐字节比对、unary 回显（读/写+幂等键重放）、
   6 个信封拒绝、`message_too_large`（5 MiB > 策略 4 MiB，覆盖服务端流级流控）、`rate_limited_per_principal`
   （真实令牌桶突发打满）、`error_policy_denied` / `error_budget_exhausted` / `error_grpc_code_passthrough`、
   `unknown_method` 附加用例（与 Java 侧对齐），以及 `server_stream_ok`（`stream()` 读回 ≥3 帧）、
@@ -82,6 +82,8 @@ client.close()
 
 | 语言 | 状态 | 落点 |
 |---|---|---|
-| Java | ✅（全仓库 160/160；`ConformanceTest` 10 用例 + P1.3 限额 3 用例） | `dubbox-transport-http/src/test/.../ConformanceTest.java` |
-| TypeScript | ✅（本目录，23 用例，读共享夹具；共 28 测试） | `sdks/typescript/test/conformance.test.ts` |
-| Go | ✅（23 用例，读同一夹具；147 `go vet` 无告警 + `go test` 全绿，跨主机模式实测） | `sdks/go/conformance_test.go` |
+| Java | ✅（全仓库 169/169；`ConformanceTest` 11 用例 + P1.3 限额 3 用例） | `dubbox-transport-http/src/test/.../ConformanceTest.java` |
+| TypeScript | ✅（本目录，24 用例，读共享夹具；共 30 pass + 1 skipped fuzz） | `sdks/typescript/test/conformance.test.ts` |
+| Go | ✅（24 用例，读同一夹具；`go test` 24 PASS + 1 SKIP fuzz，跨主机模式实测） | `sdks/go/conformance_test.go` |
+
+**P9 差分 fuzz**：`scripts/fuzz.sh` 固定种子跑 Java/Go/TS 三语言 1000 例随机用例，0 差异（详见 `p9-results/P9-RESULTS.md`）；`scripts/ci.sh` 第 6 步已接入（PR 默认 50 例）。

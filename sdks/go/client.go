@@ -130,7 +130,24 @@ func flatten(h http.Header) map[string]string {
 
 // Unary 原始调用：头集原样发送（conformance 夹具逐字段断言用）。
 // 服务端错误是 trailers-only（grpc-status 在响应头）；成功响应无 grpc-status。
+// validateHeaderValues 统一三语言 HTTP/2 头值口径（RFC 9113 §8.2.1）：
+// 拒绝 CR/LF/NUL 与非 ASCII 字节；非 ASCII 文本须由调用方先做百分比编码。
+func validateHeaderValues(headers map[string]string) error {
+	for k, v := range headers {
+		for i := 0; i < len(v); i++ {
+			b := v[i]
+			if b == '\r' || b == '\n' || b == 0 || b > 0x7e || (b < 0x20 && b != '\t') {
+				return fmt.Errorf("invalid HTTP/2 header value for %s", k)
+			}
+		}
+	}
+	return nil
+}
+
 func (c *Client) Unary(method string, headers map[string]string, body []byte) (*UnaryResult, error) {
+	if err := validateHeaderValues(headers); err != nil {
+		return nil, err
+	}
 	p := "/" + strings.TrimPrefix(method, "/")
 	req, err := http.NewRequest(http.MethodPost, c.addr+p, bytes.NewReader(body))
 	if err != nil {
@@ -180,6 +197,9 @@ type StreamResult struct {
 // 错误（流开始前 trailers-only 或流中 trailers）统一经 grpc-status / dubbox-error-* 返回，
 // 映射口径与 Unary 相同（可用 ErrorFrom 转换）。
 func (c *Client) Stream(method string, headers map[string]string, frames [][]byte) (*StreamResult, error) {
+	if err := validateHeaderValues(headers); err != nil {
+		return nil, err
+	}
 	p := "/" + strings.TrimPrefix(method, "/")
 	var body bytes.Buffer
 	for _, m := range frames {
@@ -254,6 +274,9 @@ func (c *Client) NewStream(method string, headers map[string]string) (*ClientStr
 
 // NewStreamContext 同 NewStream，附带调用方 context（取消时 HTTP/2 发送 RST_STREAM(CANCEL)）。
 func (c *Client) NewStreamContext(ctx context.Context, method string, headers map[string]string) (*ClientStream, error) {
+	if err := validateHeaderValues(headers); err != nil {
+		return nil, err
+	}
 	p := "/" + strings.TrimPrefix(method, "/")
 	pr, pw := io.Pipe()
 	sctx, cancel := context.WithCancel(ctx)

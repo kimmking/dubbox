@@ -1,5 +1,7 @@
 package dev.dubbox.core.gov;
 
+import dev.dubbox.core.Hashes;
+
 /**
  * Call Ledger 记录：元数据 + 分类/哈希，不落 payload 原文（白皮书 6.9 / 6.11）。
  * 一次调用一条（含重试次数、选中的端点、结果码、延迟、payload 摘要）。
@@ -20,7 +22,8 @@ public final class CallRecord {
     private final int grpcCode;
     private final long latencyNanos;
     private final int requestBytes;
-    private final String requestSha256;
+    private final byte[] requestBody;
+    private volatile String requestSha256;
     private final String policyId;
 
     private CallRecord(Builder b) {
@@ -39,11 +42,24 @@ public final class CallRecord {
         this.grpcCode = b.grpcCode;
         this.latencyNanos = b.latencyNanos;
         this.requestBytes = b.requestBytes;
+        this.requestBody = b.requestBody;
         this.requestSha256 = b.requestSha256;
         this.policyId = b.policyId;
     }
 
+    private static final ThreadLocal<Builder> TL_BUILDER = ThreadLocal.withInitial(Builder::new);
+
     public static Builder builder() { return new Builder(); }
+
+    /**
+     * 热路径复用当前线程的 Builder（build() 会立即拷贝全部字段到不可变 CallRecord，
+     * 不保留 Builder 引用），省去每次调用的对象分配。
+     */
+    public static Builder threadLocalBuilder() {
+        Builder b = TL_BUILDER.get();
+        b.reset();
+        return b;
+    }
 
     public long timestampMs() { return timestampMs; }
     public String side() { return side; }
@@ -60,7 +76,15 @@ public final class CallRecord {
     public int grpcCode() { return grpcCode; }
     public long latencyNanos() { return latencyNanos; }
     public int requestBytes() { return requestBytes; }
-    public String requestSha256() { return requestSha256; }
+    /** 惰性摘要：异步 sink 在后台写线程计算，热路径不付 SHA-256 成本。 */
+    public String requestSha256() {
+        String v = requestSha256;
+        if (v == null && requestBody != null) {
+            v = Hashes.sha256Hex(requestBody);
+            requestSha256 = v;
+        }
+        return v;
+    }
     public String policyId() { return policyId; }
 
     /** 从预算令牌取 {@code id=} 段（不验签；验签在数据面 Budget 类）。 */
@@ -90,7 +114,7 @@ public final class CallRecord {
         Json.field(b, false, "grpc_code", grpcCode);
         Json.field(b, false, "latency_us", latencyNanos / 1000.0);
         Json.field(b, false, "request_bytes", requestBytes);
-        Json.field(b, false, "request_sha256", requestSha256);
+        Json.field(b, false, "request_sha256", requestSha256());
         Json.field(b, false, "policy_id", policyId);
         b.append('}');
         return b.toString();
@@ -112,6 +136,7 @@ public final class CallRecord {
         private int grpcCode;
         private long latencyNanos;
         private int requestBytes;
+        private byte[] requestBody;
         private String requestSha256;
         private String policyId;
 
@@ -130,8 +155,31 @@ public final class CallRecord {
         public Builder grpcCode(int v) { this.grpcCode = v; return this; }
         public Builder latencyNanos(long v) { this.latencyNanos = v; return this; }
         public Builder requestBytes(int v) { this.requestBytes = v; return this; }
+        /** 仅传原始 body 引用，摘要延迟到写线程/首次访问时计算。 */
+        public Builder requestBody(byte[] v) { this.requestBody = v; return this; }
         public Builder requestSha256(String v) { this.requestSha256 = v; return this; }
         public Builder policyId(String v) { this.policyId = v; return this; }
         public CallRecord build() { return new CallRecord(this); }
+
+        private void reset() {
+            timestampMs = System.currentTimeMillis();
+            side = null;
+            method = null;
+            principal = null;
+            tenant = null;
+            intent = null;
+            delegationHash = null;
+            schemaHash = null;
+            budgetId = null;
+            attempts = 0;
+            endpoint = null;
+            status = null;
+            grpcCode = 0;
+            latencyNanos = 0;
+            requestBytes = 0;
+            requestBody = null;
+            requestSha256 = null;
+            policyId = null;
+        }
     }
 }

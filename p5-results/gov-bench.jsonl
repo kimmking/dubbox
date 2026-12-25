@@ -1,0 +1,144 @@
+READY dubbox-h2 port=9471
+{"scenario":"sequential","flags":"none","payload_bytes":64,"n":20000,"mean_us":53.4,"p50_us":39.9,"p99_us":162.5,"rps":18725,"round":1}
+{"scenario":"concurrent8","flags":"none","payload_bytes":64,"n":24000,"mean_us":123.1,"p50_us":102.4,"p99_us":285.6,"rps":8122,"round":1}
+READY dubbox-h2 port=9472
+{"scenario":"sequential","flags":"none","payload_bytes":64,"n":20000,"mean_us":51.2,"p50_us":41.5,"p99_us":153.0,"rps":19542,"round":2}
+{"scenario":"concurrent8","flags":"none","payload_bytes":64,"n":24000,"mean_us":120.4,"p50_us":103.5,"p99_us":291.8,"rps":8306,"round":2}
+READY dubbox-h2 port=9473
+{"scenario":"sequential","flags":"none","payload_bytes":64,"n":20000,"mean_us":51.6,"p50_us":43.2,"p99_us":140.8,"rps":19372,"round":3}
+{"scenario":"concurrent8","flags":"none","payload_bytes":64,"n":24000,"mean_us":120.2,"p50_us":102.2,"p99_us":296.1,"rps":8322,"round":3}
+READY dubbox-h2 port=9471
+{"scenario":"sequential","flags":"gov-empty","payload_bytes":64,"n":20000,"mean_us":51.3,"p50_us":39.7,"p99_us":137.7,"rps":19501,"round":1}
+{"scenario":"concurrent8","flags":"gov-empty","payload_bytes":64,"n":24000,"mean_us":122.3,"p50_us":102.4,"p99_us":311.5,"rps":8174,"round":1}
+READY dubbox-h2 port=9472
+{"scenario":"sequential","flags":"gov-empty","payload_bytes":64,"n":20000,"mean_us":50.8,"p50_us":44.2,"p99_us":138.2,"rps":19679,"round":2}
+{"scenario":"concurrent8","flags":"gov-empty","payload_bytes":64,"n":24000,"mean_us":118.7,"p50_us":97.5,"p99_us":293.3,"rps":8424,"round":2}
+READY dubbox-h2 port=9473
+{"scenario":"sequential","flags":"gov-empty","payload_bytes":64,"n":20000,"mean_us":58.6,"p50_us":44.0,"p99_us":178.1,"rps":17063,"round":3}
+{"scenario":"concurrent8","flags":"gov-empty","payload_bytes":64,"n":24000,"mean_us":119.4,"p50_us":100.5,"p99_us":302.9,"rps":8374,"round":3}
+READY dubbox-h2 port=9471
+{"scenario":"sequential","flags":"policy","payload_bytes":64,"n":20000,"mean_us":55.8,"p50_us":47.7,"p99_us":154.5,"rps":17930,"round":1}
+{"scenario":"concurrent8","flags":"policy","payload_bytes":64,"n":24000,"mean_us":118.9,"p50_us":101.1,"p99_us":299.7,"rps":8409,"round":1}
+READY dubbox-h2 port=9472
+{"scenario":"sequential","flags":"policy","payload_bytes":64,"n":20000,"mean_us":55.5,"p50_us":42.2,"p99_us":159.7,"rps":18027,"round":2}
+{"scenario":"concurrent8","flags":"policy","payload_bytes":64,"n":24000,"mean_us":121.3,"p50_us":101.3,"p99_us":304.2,"rps":8244,"round":2}
+READY dubbox-h2 port=9473
+{"scenario":"sequential","flags":"policy","payload_bytes":64,"n":20000,"mean_us":52.7,"p50_us":40.6,"p99_us":152.9,"rps":18967,"round":3}
+{"scenario":"concurrent8","flags":"policy","payload_bytes":64,"n":24000,"mean_us":125.9,"p50_us":103.2,"p99_us":311.8,"rps":7942,"round":3}
+READY dubbox-h2 port=9471
+{"scenario":"sequential","flags":"ledger","payload_bytes":64,"n":20000,"mean_us":63.3,"p50_us":44.5,"p99_us":195.4,"rps":15798,"round":1}
+{"scenario":"concurrent8","flags":"ledger","payload_bytes":64,"n":24000,"mean_us":151.4,"p50_us":133.9,"p99_us":365.8,"rps":6606,"round":1}
+READY dubbox-h2 port=9472
+{"scenario":"sequential","flags":"ledger","payload_bytes":64,"n":20000,"mean_us":60.2,"p50_us":43.8,"p99_us":181.0,"rps":16619,"round":2}
+{"scenario":"concurrent8","flags":"ledger","payload_bytes":64,"n":24000,"mean_us":151.5,"p50_us":132.5,"p99_us":361.3,"rps":6603,"round":2}
+READY dubbox-h2 port=9473
+{"scenario":"sequential","flags":"ledger","payload_bytes":64,"n":20000,"mean_us":62.3,"p50_us":49.2,"p99_us":190.8,"rps":16046,"round":3}
+{"scenario":"concurrent8","flags":"ledger","payload_bytes":64,"n":24000,"mean_us":147.5,"p50_us":127.5,"p99_us":352.8,"rps":6781,"round":3}
+READY dubbox-h2 port=9471
+{"scenario":"sequential","flags":"telemetry","payload_bytes":64,"n":20000,"mean_us":57.7,"p50_us":44.4,"p99_us":168.1,"rps":17334,"round":1}
+{"scenario":"concurrent8","flags":"telemetry","payload_bytes":64,"n":24000,"mean_us":141.7,"p50_us":122.3,"p99_us":363.7,"rps":7056,"round":1}
+READY dubbox-h2 port=9472
+{"scenario":"sequential","flags":"telemetry","payload_bytes":64,"n":20000,"mean_us":64.3,"p50_us":52.0,"p99_us":187.8,"rps":15563,"round":2}
+{"scenario":"concurrent8","flags":"telemetry","payload_bytes":64,"n":24000,"mean_us":141.4,"p50_us":122.2,"p99_us":346.8,"rps":7074,"round":2}
+READY dubbox-h2 port=9473
+{"scenario":"sequential","flags":"telemetry","payload_bytes":64,"n":20000,"mean_us":59.6,"p50_us":45.6,"p99_us":176.0,"rps":16772,"round":3}
+{"scenario":"concurrent8","flags":"telemetry","payload_bytes":64,"n":24000,"mean_us":137.7,"p50_us":118.9,"p99_us":341.8,"rps":7261,"round":3}
+READY dubbox-h2 port=9471
+{"scenario":"sequential","flags":"interceptor","payload_bytes":64,"n":20000,"mean_us":54.6,"p50_us":41.5,"p99_us":173.2,"rps":18309,"round":1}
+{"scenario":"concurrent8","flags":"interceptor","payload_bytes":64,"n":24000,"mean_us":134.1,"p50_us":116.9,"p99_us":306.0,"rps":7459,"round":1}
+READY dubbox-h2 port=9472
+{"scenario":"sequential","flags":"interceptor","payload_bytes":64,"n":20000,"mean_us":53.5,"p50_us":42.6,"p99_us":153.7,"rps":18675,"round":2}
+{"scenario":"concurrent8","flags":"interceptor","payload_bytes":64,"n":24000,"mean_us":127.7,"p50_us":111.0,"p99_us":315.8,"rps":7831,"round":2}
+READY dubbox-h2 port=9473
+{"scenario":"sequential","flags":"interceptor","payload_bytes":64,"n":20000,"mean_us":53.5,"p50_us":44.3,"p99_us":148.5,"rps":18696,"round":3}
+{"scenario":"concurrent8","flags":"interceptor","payload_bytes":64,"n":24000,"mean_us":124.3,"p50_us":106.3,"p99_us":293.1,"rps":8043,"round":3}
+READY dubbox-h2 port=9471
+{"scenario":"sequential","flags":"all","payload_bytes":64,"n":20000,"mean_us":62.4,"p50_us":48.5,"p99_us":201.4,"rps":16013,"round":1}
+{"scenario":"concurrent8","flags":"all","payload_bytes":64,"n":24000,"mean_us":154.1,"p50_us":133.9,"p99_us":378.4,"rps":6489,"round":1}
+READY dubbox-h2 port=9472
+{"scenario":"sequential","flags":"all","payload_bytes":64,"n":20000,"mean_us":61.2,"p50_us":44.1,"p99_us":183.0,"rps":16334,"round":2}
+{"scenario":"concurrent8","flags":"all","payload_bytes":64,"n":24000,"mean_us":156.4,"p50_us":139.1,"p99_us":369.5,"rps":6396,"round":2}
+READY dubbox-h2 port=9473
+{"scenario":"sequential","flags":"all","payload_bytes":64,"n":20000,"mean_us":62.6,"p50_us":48.8,"p99_us":187.2,"rps":15975,"round":3}
+{"scenario":"concurrent8","flags":"all","payload_bytes":64,"n":24000,"mean_us":157.9,"p50_us":142.4,"p99_us":366.6,"rps":6334,"round":3}
+READY dubbox-h2 port=9471
+{"scenario":"sequential","flags":"all-async","payload_bytes":64,"n":20000,"mean_us":53.9,"p50_us":42.7,"p99_us":148.0,"rps":18557,"round":1}
+{"scenario":"concurrent8","flags":"all-async","payload_bytes":64,"n":24000,"mean_us":134.2,"p50_us":114.7,"p99_us":322.3,"rps":7451,"round":1}
+READY dubbox-h2 port=9472
+{"scenario":"sequential","flags":"all-async","payload_bytes":64,"n":20000,"mean_us":54.4,"p50_us":49.1,"p99_us":143.5,"rps":18385,"round":2}
+{"scenario":"concurrent8","flags":"all-async","payload_bytes":64,"n":24000,"mean_us":133.1,"p50_us":114.0,"p99_us":333.1,"rps":7512,"round":2}
+READY dubbox-h2 port=9473
+{"scenario":"sequential","flags":"all-async","payload_bytes":64,"n":20000,"mean_us":55.8,"p50_us":40.8,"p99_us":157.8,"rps":17914,"round":3}
+{"scenario":"concurrent8","flags":"all-async","payload_bytes":64,"n":24000,"mean_us":132.4,"p50_us":113.6,"p99_us":322.3,"rps":7554,"round":3}
+READY dubbox-h2 port=9471
+{"scenario":"sequential","flags":"none","payload_bytes":4096,"n":20000,"mean_us":54.2,"p50_us":36.2,"p99_us":166.1,"rps":18449,"round":1}
+{"scenario":"concurrent8","flags":"none","payload_bytes":4096,"n":24000,"mean_us":136.1,"p50_us":113.5,"p99_us":318.0,"rps":7347,"round":1}
+READY dubbox-h2 port=9472
+{"scenario":"sequential","flags":"none","payload_bytes":4096,"n":20000,"mean_us":56.6,"p50_us":37.4,"p99_us":158.6,"rps":17680,"round":2}
+{"scenario":"concurrent8","flags":"none","payload_bytes":4096,"n":24000,"mean_us":128.9,"p50_us":110.0,"p99_us":314.2,"rps":7759,"round":2}
+READY dubbox-h2 port=9473
+{"scenario":"sequential","flags":"none","payload_bytes":4096,"n":20000,"mean_us":57.0,"p50_us":43.1,"p99_us":164.4,"rps":17546,"round":3}
+{"scenario":"concurrent8","flags":"none","payload_bytes":4096,"n":24000,"mean_us":129.3,"p50_us":108.2,"p99_us":328.4,"rps":7733,"round":3}
+READY dubbox-h2 port=9471
+{"scenario":"sequential","flags":"gov-empty","payload_bytes":4096,"n":20000,"mean_us":55.8,"p50_us":44.0,"p99_us":145.0,"rps":17922,"round":1}
+{"scenario":"concurrent8","flags":"gov-empty","payload_bytes":4096,"n":24000,"mean_us":125.8,"p50_us":105.9,"p99_us":341.9,"rps":7951,"round":1}
+READY dubbox-h2 port=9472
+{"scenario":"sequential","flags":"gov-empty","payload_bytes":4096,"n":20000,"mean_us":57.3,"p50_us":41.9,"p99_us":165.8,"rps":17463,"round":2}
+{"scenario":"concurrent8","flags":"gov-empty","payload_bytes":4096,"n":24000,"mean_us":139.5,"p50_us":120.5,"p99_us":353.1,"rps":7169,"round":2}
+READY dubbox-h2 port=9473
+{"scenario":"sequential","flags":"gov-empty","payload_bytes":4096,"n":20000,"mean_us":62.5,"p50_us":55.0,"p99_us":170.8,"rps":16008,"round":3}
+{"scenario":"concurrent8","flags":"gov-empty","payload_bytes":4096,"n":24000,"mean_us":126.6,"p50_us":106.2,"p99_us":307.2,"rps":7901,"round":3}
+READY dubbox-h2 port=9471
+{"scenario":"sequential","flags":"policy","payload_bytes":4096,"n":20000,"mean_us":58.9,"p50_us":42.3,"p99_us":168.3,"rps":16973,"round":1}
+{"scenario":"concurrent8","flags":"policy","payload_bytes":4096,"n":24000,"mean_us":135.4,"p50_us":112.0,"p99_us":329.7,"rps":7387,"round":1}
+READY dubbox-h2 port=9472
+{"scenario":"sequential","flags":"policy","payload_bytes":4096,"n":20000,"mean_us":60.1,"p50_us":44.1,"p99_us":157.2,"rps":16653,"round":2}
+{"scenario":"concurrent8","flags":"policy","payload_bytes":4096,"n":24000,"mean_us":138.8,"p50_us":121.1,"p99_us":358.5,"rps":7205,"round":2}
+READY dubbox-h2 port=9473
+{"scenario":"sequential","flags":"policy","payload_bytes":4096,"n":20000,"mean_us":62.4,"p50_us":46.9,"p99_us":168.0,"rps":16014,"round":3}
+{"scenario":"concurrent8","flags":"policy","payload_bytes":4096,"n":24000,"mean_us":127.9,"p50_us":107.0,"p99_us":298.7,"rps":7818,"round":3}
+READY dubbox-h2 port=9471
+{"scenario":"sequential","flags":"ledger","payload_bytes":4096,"n":20000,"mean_us":66.3,"p50_us":48.2,"p99_us":191.0,"rps":15074,"round":1}
+{"scenario":"concurrent8","flags":"ledger","payload_bytes":4096,"n":24000,"mean_us":155.8,"p50_us":140.6,"p99_us":355.6,"rps":6420,"round":1}
+READY dubbox-h2 port=9472
+{"scenario":"sequential","flags":"ledger","payload_bytes":4096,"n":20000,"mean_us":65.3,"p50_us":49.8,"p99_us":184.1,"rps":15310,"round":2}
+{"scenario":"concurrent8","flags":"ledger","payload_bytes":4096,"n":24000,"mean_us":161.3,"p50_us":144.0,"p99_us":398.5,"rps":6200,"round":2}
+READY dubbox-h2 port=9473
+{"scenario":"sequential","flags":"ledger","payload_bytes":4096,"n":20000,"mean_us":66.6,"p50_us":43.7,"p99_us":204.9,"rps":15007,"round":3}
+{"scenario":"concurrent8","flags":"ledger","payload_bytes":4096,"n":24000,"mean_us":161.7,"p50_us":143.6,"p99_us":356.7,"rps":6185,"round":3}
+READY dubbox-h2 port=9471
+{"scenario":"sequential","flags":"telemetry","payload_bytes":4096,"n":20000,"mean_us":64.8,"p50_us":44.8,"p99_us":184.4,"rps":15427,"round":1}
+{"scenario":"concurrent8","flags":"telemetry","payload_bytes":4096,"n":24000,"mean_us":149.6,"p50_us":131.8,"p99_us":340.3,"rps":6684,"round":1}
+READY dubbox-h2 port=9472
+{"scenario":"sequential","flags":"telemetry","payload_bytes":4096,"n":20000,"mean_us":63.3,"p50_us":47.5,"p99_us":178.3,"rps":15787,"round":2}
+{"scenario":"concurrent8","flags":"telemetry","payload_bytes":4096,"n":24000,"mean_us":163.8,"p50_us":144.9,"p99_us":348.8,"rps":6106,"round":2}
+READY dubbox-h2 port=9473
+{"scenario":"sequential","flags":"telemetry","payload_bytes":4096,"n":20000,"mean_us":64.6,"p50_us":46.6,"p99_us":183.2,"rps":15481,"round":3}
+{"scenario":"concurrent8","flags":"telemetry","payload_bytes":4096,"n":24000,"mean_us":145.4,"p50_us":127.2,"p99_us":340.7,"rps":6878,"round":3}
+READY dubbox-h2 port=9471
+{"scenario":"sequential","flags":"interceptor","payload_bytes":4096,"n":20000,"mean_us":55.4,"p50_us":41.7,"p99_us":154.1,"rps":18060,"round":1}
+{"scenario":"concurrent8","flags":"interceptor","payload_bytes":4096,"n":24000,"mean_us":132.3,"p50_us":111.1,"p99_us":311.7,"rps":7558,"round":1}
+READY dubbox-h2 port=9472
+{"scenario":"sequential","flags":"interceptor","payload_bytes":4096,"n":20000,"mean_us":58.6,"p50_us":42.1,"p99_us":168.5,"rps":17062,"round":2}
+{"scenario":"concurrent8","flags":"interceptor","payload_bytes":4096,"n":24000,"mean_us":131.8,"p50_us":111.6,"p99_us":388.1,"rps":7588,"round":2}
+READY dubbox-h2 port=9473
+{"scenario":"sequential","flags":"interceptor","payload_bytes":4096,"n":20000,"mean_us":59.6,"p50_us":43.1,"p99_us":184.7,"rps":16787,"round":3}
+{"scenario":"concurrent8","flags":"interceptor","payload_bytes":4096,"n":24000,"mean_us":131.6,"p50_us":112.0,"p99_us":340.9,"rps":7602,"round":3}
+READY dubbox-h2 port=9471
+{"scenario":"sequential","flags":"all","payload_bytes":4096,"n":20000,"mean_us":72.6,"p50_us":51.8,"p99_us":209.0,"rps":13773,"round":1}
+{"scenario":"concurrent8","flags":"all","payload_bytes":4096,"n":24000,"mean_us":164.3,"p50_us":145.7,"p99_us":378.4,"rps":6088,"round":1}
+READY dubbox-h2 port=9472
+{"scenario":"sequential","flags":"all","payload_bytes":4096,"n":20000,"mean_us":69.1,"p50_us":52.7,"p99_us":186.8,"rps":14464,"round":2}
+{"scenario":"concurrent8","flags":"all","payload_bytes":4096,"n":24000,"mean_us":164.2,"p50_us":139.3,"p99_us":414.8,"rps":6090,"round":2}
+READY dubbox-h2 port=9473
+{"scenario":"sequential","flags":"all","payload_bytes":4096,"n":20000,"mean_us":71.3,"p50_us":53.8,"p99_us":194.5,"rps":14031,"round":3}
+{"scenario":"concurrent8","flags":"all","payload_bytes":4096,"n":24000,"mean_us":161.2,"p50_us":139.0,"p99_us":369.6,"rps":6204,"round":3}
+READY dubbox-h2 port=9471
+{"scenario":"sequential","flags":"all-async","payload_bytes":4096,"n":20000,"mean_us":59.7,"p50_us":43.5,"p99_us":167.7,"rps":16749,"round":1}
+{"scenario":"concurrent8","flags":"all-async","payload_bytes":4096,"n":24000,"mean_us":151.2,"p50_us":133.0,"p99_us":370.6,"rps":6613,"round":1}
+READY dubbox-h2 port=9472
+{"scenario":"sequential","flags":"all-async","payload_bytes":4096,"n":20000,"mean_us":60.2,"p50_us":49.7,"p99_us":161.7,"rps":16599,"round":2}
+{"scenario":"concurrent8","flags":"all-async","payload_bytes":4096,"n":24000,"mean_us":133.8,"p50_us":115.8,"p99_us":331.5,"rps":7473,"round":2}
+READY dubbox-h2 port=9473
+{"scenario":"sequential","flags":"all-async","payload_bytes":4096,"n":20000,"mean_us":61.3,"p50_us":48.8,"p99_us":160.1,"rps":16307,"round":3}
+{"scenario":"concurrent8","flags":"all-async","payload_bytes":4096,"n":24000,"mean_us":139.5,"p50_us":122.8,"p99_us":330.3,"rps":7168,"round":3}

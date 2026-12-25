@@ -375,3 +375,8 @@ test('deadline_stream_ok: grpc-timeout 到期返回 DEADLINE_EXCEEDED(4) 并释�
   assert.ok(elapsed < 1500, `deadline not enforced in time: ${elapsed}ms`)
   await waitActiveZero(500)
 })
+
+test('wire_ctrl_char_rejected: 控制字符头值客户端一致拒绝（fuzz 高价值种子 fz-0867）', () => {
+  const c = caseById('wire_ctrl_char_rejected')
+  assert.throws(() => client.unary(c.request.path, c.request.headers, MSG), /invalid HTTP\/2 header value/)
+})

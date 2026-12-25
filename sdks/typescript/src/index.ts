@@ -224,6 +224,15 @@ export class ClientStream {
   }
 }
 
+/** RFC 9113 §8.2.1：与 Go、Java 同口径拒绝非法头值（非 ASCII 与控制字符；非 ASCII 文本须先百分比编码）。 */
+function checkHeaders(headers: Record<string, string>): void {
+  for (const v of Object.values(headers)) {
+    if (typeof v === 'string' && /[^\x09\x20-\x7e]/.test(v)) {
+      throw new Error('invalid HTTP/2 header value (non-ASCII or control char)')
+    }
+  }
+}
+
 /** Dubbox 客户端：单 HTTP/2 会话多路复用；mTLS 证书通过 options 提供。 */
 export class DubboxClient {
   private session: ClientHttp2Session
@@ -239,6 +248,7 @@ export class DubboxClient {
 
   /** 原始 unary：头集原样发送（conformance 夹具逐字段断言用）。 */
   unary(method: string, headers: Record<string, string>, body: Uint8Array): Promise<UnaryResult> {
+    checkHeaders(headers)
     return new Promise((resolve, reject) => {
       const req = this.session.request({
         ':method': 'POST',
@@ -266,6 +276,7 @@ export class DubboxClient {
    * 合并进 headers，错误映射口径与 unary 相同（errorFrom）。
    */
   stream(method: string, headers: Record<string, string>, frames: Uint8Array[]): Promise<StreamResult> {
+    checkHeaders(headers)
     return new Promise((resolve, reject) => {
       const req = this.session.request({
         ':method': 'POST',
@@ -303,6 +314,7 @@ export class DubboxClient {
 
   /** 建立全双工 / 客户端流（P3-3）：返回句柄，可边 send 边 recv，cancel 发 RST_STREAM(CANCEL)。 */
   newStream(method: string, headers: Record<string, string>): ClientStream {
+    checkHeaders(headers)
     const req = this.session.request({
       ':method': 'POST',
       ':path': method.startsWith('/') ? method : '/' + method,

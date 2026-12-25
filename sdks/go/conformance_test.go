@@ -713,3 +713,19 @@ func TestDeadlineStreamOK(t *testing.T) {
 	}
 	waitActiveZero(t, 500*time.Millisecond)
 }
+
+// P5 fuzz 高价值种子固化：cases.json wire_ctrl_char_rejected（fz-0867）
+func TestWireCtrlCharRejected(t *testing.T) {
+	client := startServer(t)
+	idx, ok := testFix.caseByID("wire_ctrl_char_rejected")
+	if !ok {
+		t.Fatal("wire_ctrl_char_rejected not in fixture")
+	}
+	h := map[string]string{}
+	for k, v := range testFix.Cases[idx].Request.Headers {
+		h[k] = v
+	}
+	if _, err := client.Unary(testFix.Cases[idx].Request.Path, h, msg); err == nil {
+		t.Fatal("expected client-side rejection of CR/LF in header value")
+	}
+}

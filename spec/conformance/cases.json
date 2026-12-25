@@ -500,6 +500,24 @@
    }
   },
   {
+   "id": "wire_ctrl_char_rejected",
+   "name": "HTTP/2 头值含控制字符/非 ASCII 时三语言客户端一致拒绝（fuzz 高价值种子 fz-0867）",
+   "kind": "client_reject",
+   "request": {
+    "path": "/dubbox.conformance.v1.Echo/Echo",
+    "headers": {
+     "dubbox-version": "1",
+     "dubbox-deadline": "1799999999000",
+     "dubbox-schema-hash": "f68924144f6a6112383e0e3287dfb9452a591fde4f20353684e325eebef359cc",
+     "x-fz-ctrl": "a\nb"
+    }
+   },
+   "expect": {
+    "transport_error": true,
+    "note": "RFC 9113 §8.2.1：字段值不得含 CR/LF/NUL 或非 ASCII；三语言 SDK 在发包前拒绝"
+   }
+  },
+  {
    "id": "legacy_no_envelope",
    "name": "存量调用方零信封调用迁移桥可通（E3 T2；仅桥端点）",
    "kind": "accept_bridge",

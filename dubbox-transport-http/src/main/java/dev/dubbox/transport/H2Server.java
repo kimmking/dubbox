@@ -1289,11 +1289,9 @@ public final class H2Server implements Server {
         if (!needLedger && !needTelemetry) return;
         try {
             if (needTelemetry) {
-                Map<String, String> attrs = new HashMap<>();
-                attrs.put("rpc.method", method);
-                attrs.put("status", status);
-                attrs.put("rpc.grpc.status_code", Integer.toString(grpcCode));
-                telemetry.emit(TelemetrySink.SERVER_DURATION, "ms", durationNanos / 1_000_000.0, attrs);
+                telemetry.emit(TelemetrySink.SERVER_DURATION, "ms", durationNanos / 1_000_000.0,
+                        Map.of("rpc.method", method, "status", status,
+                                "rpc.grpc.status_code", Integer.toString(grpcCode)));
                 if ("DUBBOX_POLICY_DENIED".equals(status)) {
                     telemetry.emit(TelemetrySink.POLICY_DENIED, "1", 1, Map.of("rpc.method", method));
                 } else if ("DUBBOX_BUDGET_EXHAUSTED".equals(status)) {
@@ -1305,7 +1303,7 @@ public final class H2Server implements Server {
                 }
             }
             if (needLedger) {
-                ledger.record(CallRecord.builder()
+                ledger.record(CallRecord.threadLocalBuilder()
                         .timestampMs(System.currentTimeMillis())
                         .side("server")
                         .method(method)
@@ -1320,7 +1318,7 @@ public final class H2Server implements Server {
                         .grpcCode(grpcCode)
                         .latencyNanos(durationNanos)
                         .requestBytes(body == null ? 0 : body.length)
-                        .requestSha256(body == null ? null : Hashes.sha256Hex(body))
+                        .requestBody(body)
                         .policyId(policyId)
                         .build());
             }

@@ -151,6 +151,13 @@ def main() -> int:
                     msgs.append(f"{exp['code']} HTTP 映射应为 {reg[2]}")
             else:
                 msgs.append("reject 用例缺少 expected_error")
+        elif kind == "client_reject":
+            exp = case.get("expect", {})
+            if exp.get("transport_error") is not True:
+                msgs.append("client_reject 用例 expect.transport_error 必须为 true")
+            vals = list(case["request"]["headers"].values()) + [case["request"].get("path", "")]
+            if not any(any(c in v for c in "\r\n\0") or any(ord(ch) > 0x7e for ch in v) for v in vals):
+                msgs.append("client_reject 用例须含非法 HTTP/2 头值（CR/LF/NUL 或非 ASCII）")
         else:
             msgs.append(f"未知用例类型 {kind}")
 

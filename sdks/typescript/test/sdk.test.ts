@@ -101,3 +101,20 @@ test('信封构建：读方法不带幂等键，写方法带', async () => {
   c.close()
   await new Promise<void>((r) => srv.close(() => r()))
 })
+
+test('HTTP/2 头值合法性：拒绝 CR/LF/NUL 与非 ASCII（与 Go/Java 同口径）', async () => {
+  const http2 = await import('node:http2')
+  const srv = http2.createServer()
+  srv.on('stream', (s) => { s.respond({ ':status': 200 }); s.end('ok') })
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r))
+  const port = (srv.address() as { port: number }).port
+  const c = new DubboxClient({ address: `http://127.0.0.1:${port}` })
+  const ok = await c.unary('/svc/M', { 'dubbox-intent': 'checkout%2Dfz' }, Buffer.alloc(0))
+  assert.equal(ok.grpcCode, 0)
+  for (const bad of ['a\nb', 'a\rb', 'a\0b', '中文意图-fz']) {
+    assert.throws(() => c.unary('/svc/M', { 'x-fz-ctrl': bad }, Buffer.alloc(0)), /invalid HTTP\/2 header value/)
+    assert.throws(() => c.newStream('/svc/M', { 'x-fz-ctrl': bad }), /invalid HTTP\/2 header value/)
+  }
+  c.close()
+  await new Promise<void>((r) => srv.close(() => r()))
+})

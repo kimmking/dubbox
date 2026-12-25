@@ -9,12 +9,12 @@
 | 1 | 大包响应拷贝路径优化 | P0 | 256 KiB seq mean 487.2 vs Dubbo 417.3 µs（+16.8%）、p50 +24.8% | 内核改动 + 基准刷新 | **已处理（2026-12-24）**：mean 451.7 vs 418.1（+8.0%，未达 ≤417）、p99 −15.4%、64 B 无回归；见 `p3-results/P3-RESULTS.md` |
 | 2 | HTTP/2 发送流控与多路复用公平性 | P0 | 服务端忽略 `WINDOW_UPDATE`；实测到 1 MiB 可通，但无窗口管理 | 流控实现 + 对照实验 | **已处理**：连接/流级窗口 + 轮转调度；gRPC-Java/Go 1.66.0 对端全 PASS；`FlowControlTest` 4 用例 |
 | 3 | 全双工流式与取消/超时语义 | P0 | 现为 half-duplex bidi，无 client-stream、无 RST_STREAM 取消语义 | 内核 + 三语言 SDK + conformance 用例 | **已处理**：`DuplexStreamHandler` + RST_STREAM(CANCEL)/grpc-timeout；cases.json 21；吞吐 92–103% grpc-java；取消释放 1.9–3 ms |
-| 4 | 跨机 RTT 与 TLS 公平基准 | P1 | 现有对照同机 loopback、Dubbo 明文（对 Dubbox 不利但只测了一种网络） | netem 曲线 + 归因报告 |
-| 5 | 治理热路径开销与策略评估点 | P1 | 治理/遥测/ledger 开启后的 p99 增量未量化 | 开销基线 + 优化 + OPA/Cedar 评估点 |
+| 4 | 跨机 RTT 与 TLS 公平基准 | P1 | 现有对照同机 loopback、Dubbo 明文（对 Dubbox 不利但只测了一种网络） | netem 曲线 + 归因报告 | **已处理**：同 CA mTLS 公平基准 0.1/1/10 ms × 3 payload，同 TLS 下 Dubbox 全面领先；见 `p4-results/P4-RESULTS.md` |
+| 5 | 治理热路径开销与策略评估点 | P1 | 治理/遥测/ledger 开启后的 p99 增量未量化 | 开销基线 + 优化 + OPA/Cedar 评估点 | **已处理**：逐项开关成本表 + 异步/采样/无锁优化，`all-async` seq p99 −3.3%/−1.6%，`PolicyEngine` 三实现；见 `p5-results/P5-RESULTS.md` |
 | 6 | 真实控制面联调（Envoy/Istio）与影子流量自动化 | P1 | 仅离线等效演练与本地控制面；真实 Envoy/Istio 未联调 | 联调脚本 + 演练报告 |
 | 7 | Dubbo 3.3 Triple 直连桥 | P1 | 现桥走 Dubbo 2.7 `GenericService.$invoke`；3.3 错误体无 `ErrorInfo` | 新桥实现 + 错误码矩阵 |
 | 8 | WASM 策略沙箱生产化 | P2 | 手写解释器仅 i32 子集（if/else/call），无 loop/memory/gas | 解释器扩展 + 工具链互操作 |
-| 9 | 三语言 SDK 差分测试与 wire fuzz | P2 | 三语言同跑 17 用例；无随机/属性测试 | 差分 fuzz 套件 + CI 门禁 |
+| 9 | 三语言 SDK 差分测试与 wire fuzz | P2 | 三语言同跑 17 用例；无随机/属性测试 | 差分 fuzz 套件 + CI 门禁 | **已处理**：1000 例 0 差异、修复 HTTP/2 头值合法性缺陷、CI 第 6 步；见 `p9-results/P9-RESULTS.md` |
 | 10 | 冷启动 / 体积 / 内存与 native-image | P2 | 启动 2–3 ms vs Dubbo ~450 ms；未测 RSS/镜像体积/AOT | 裁剪与 AOT 实验报告 |
 
 ---
@@ -49,7 +49,9 @@
 - **验收**：三语言 conformance 新增用例全绿；流式吞吐 ≥ 同轮 grpc-java 的 80%（同机同轮）；取消后 100 ms 内服务端释放流资源（可观测）。
 - **成本与风险**：涉及 SDK 与内核协议面，工作量最大；建议与主题 2 的窗口管理合并设计。
 
-## 4. 跨机 RTT 与 TLS 公平基准（P1）
+## 4. 跨机 RTT 与 TLS 公平基准（P1）— 已处理（结果见 `p4-results/P4-RESULTS.md`）
+
+- **结果**：147 上 `tc netem` 注入额外 RTT 0.1 / 1 / 10 ms，统一 CA mTLS 证书（SAN 覆盖双机 IP），3 payload（64 / 4096 / 262144 B）× 3 实现 × 2 场景 × 3 轮，216 行 JSONL 在 `p4-results/`。**同 TLS 下 Dubbox 全面领先**：0.1 ms 256 KiB seq mean 594.4 vs Dubbo mTLS 871.2（−31.8%）、64 B seq 208.2 vs 418.1（−50.2%）；1 ms 256 KiB seq 1609.5 vs 1970.8（−18.3%）；10 ms RTT seq 三者收敛至 ~10.7–11.5 ms（RTT 主导）。观察项：10 ms `netem` concurrent8 Dubbox p99 67–134 ms 尖刺，与 payload 无关，指向排队/调度，需真实跨机复核。P3 主题 1「Dubbo 明文 vs Dubbox mTLS 不可比」已闭环。
 
 - **现状依据**：E6 v1/v2 均为同机 loopback、Dubbo 侧明文；差距（64 B seq mean −44%）对 Dubbox 不利，但无法回答「跨机 RTT 10 ms 时差异还剩多少」「Dubbo 开 TLS 后差距如何」。
 - **要回答的问题**：RTT 0.1 / 1 / 10 ms 下两者 mean/p99 如何变化？TLS 握手摊销（长连接）对两者的影响？连接池大小（pool=1/4/8）敏感性？
@@ -57,7 +59,9 @@
 - **验收**：给出 RTT 曲线与归因（序列化、framing、TLS record、调度各占多少）；结论在 README 与 index 同步。
 - **成本与风险**：需要第二台测试机（147 与另一台）；netem 需要 root（147 有）。
 
-## 5. 治理热路径开销与策略评估点（P1）
+## 5. 治理热路径开销与策略评估点（P1）— 已处理（结果见 `p5-results/P5-RESULTS.md`）
+
+- **结果**：8 档开关 × 2 payload × 2 场景 × 3 轮（96 行，`p5-results/gov-bench.jsonl`）。同步 sink 是主要成本（`ledger` / `telemetry` sequential p99 +11~25%）；经异步批量账本、采样遥测、惰性 SHA-256、ThreadLocal Builder、`Map.of` 属性、无锁 `RetryBudget` 优化后，**`all-async` 全开 sequential p99 增量 −3.3%（64 B）/ −1.6%（4096 B），达成 ≤5%**；`PolicyEngine` SPI + Local YAML / OPA / Cedar 三实现与单测齐备。观察项：`all-async` 64 B concurrent8 p99 +10.5%（8 路下队列锁竞争与后台写线程 CPU 争用）。
 
 - **现状依据**：KernelBench 走无策略源路径（`policySource == null`），治理/遥测/ledger 开启后的开销从未量化；P2.9 WASM 拦截器每调用做 3 次 fnv1a + 解释执行，开销未知。
 - **要回答的问题**：开启 PolicySource + OTel + ledger + 拦截器后 p99 增量多少？信封校验/哈希/JSON 序列化哪项最贵？哪些可采样/批量/异步化？OPA/Cedar 评估点放在哪一层？
@@ -89,7 +93,9 @@
 - **验收**：能加载真实 Rust/TinyGo 策略模块并做 allow/deny 判定；单次判定 <1 µs（3 次 fnv1a + 简单比较路径）；死循环模块被预算截断；新增 10+ 测试。
 - **成本与风险**：解释器复杂度上升，注意失败关闭语义与性能回归。
 
-## 9. 三语言 SDK 差分测试与 wire fuzz（P2）
+## 9. 三语言 SDK 差分测试与 wire fuzz（P2）— 已处理（结果见 `p9-results/P9-RESULTS.md`）
+
+- **结果**：固定种子 1000 例三语言差分 fuzz **0 差异**（`ok=645, error=355, diffs=0`）；发现并修复真实边界缺陷——HTTP/2 头值 CR/LF/NUL/非 ASCII 三语言口径不一致（统一 RFC 9113 §8.2.1 严格 ASCII `0x09`、`0x20–0x7e`），高价值种子固化为 `cases.json` `wire_ctrl_char_rejected`（22 用例 + 2 黄金帧）；`scripts/ci.sh` 新增第 6 步 `differential fuzz (java/go/ts)`（PR 50 例、nightly 1000 例）。Java 169/169、Go 24 PASS + 1 SKIP、TS 30 pass + 1 skipped。
 
 - **现状依据**：Java/Go/TS 三语言跑同一 `cases.json` 17 用例（各 19 测试），但夹具是手写固定样本；无随机化、无属性测试、无跨语言差分。
 - **要回答的问题**：随机 header 顺序/分片/大小写/重复头/超长值下三语言行为是否一致？HPACK 解码（服务端 Hpack.java 手写）对畸形输入是否健壮？边界值（0 字节 body、最大头表、非法 gRPC 帧长度）谁先崩？
@@ -109,7 +115,7 @@
 
 ## 建议执行顺序
 
-> 进度：1 / 2 / 3 已于 2026-12-24 处理完毕（`p3-results/P3-RESULTS.md`），下一步按顺序进入 4 / 5 / 9。
+> 进度：1 / 2 / 3 已于 2026-12-24 处理完毕（`p3-results/P3-RESULTS.md`）；4 / 5 / 9 已于 2026-12-25 处理完毕（`p4-results/P4-RESULTS.md`、`p5-results/P5-RESULTS.md`、`p9-results/P9-RESULTS.md`）；下一步 6 / 7，随后 8 / 10。
 
 1. **先做 1 + 2（一起设计）**：大包直写与发送流控共用 `Writer` 改造，一次回归 KernelBench + E6 v2。
 2. **再做 3**：流式语义是内核协议面最后一块短板，做完 conformance 可扩到 21+ 用例。
