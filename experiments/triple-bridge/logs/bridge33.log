@@ -1,0 +1,6 @@
+WARNING: A terminally deprecated method in sun.misc.Unsafe has been called
+WARNING: sun.misc.Unsafe::arrayBaseOffset has been called by com.google.protobuf.UnsafeUtil$MemoryAccessor (file:/Users/kimmking/.m2/com/google/protobuf/protobuf-java/4.33.4/protobuf-java-4.33.4.jar)
+WARNING: Please consider reporting this to the maintainers of class com.google.protobuf.UnsafeUtil$MemoryAccessor
+WARNING: sun.misc.Unsafe::arrayBaseOffset will be removed in a future release
+READY dubbox-bridge-dubbo-triple port=9448 service=dubbox.bridge.triple.v1.BridgeEcho triUrl=http://127.0.0.1:50073
+READY dubbox-h2 port=9448

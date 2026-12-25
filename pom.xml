@@ -19,6 +19,7 @@
         <module>dubbox-agent</module>
         <module>dubbox-schema-registry</module>
         <module>dubbox-bridge-dubbo</module>
+        <module>dubbox-bridge-dubbo-triple</module>
         <module>dubbox-wasm-interceptor</module>
     </modules>
 

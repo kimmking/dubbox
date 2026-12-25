@@ -171,18 +171,25 @@ class WasmInterceptorTest {
     }
 
     @Test
-    void rejectsUnsupportedControlOpcodeAndFailsClosed() {
-        // 含 loop 指令（0x03 0x40 ... 0x0b）
+    void rejectsUnsupportedOpcodeAtParseAndFailsClosedOnFuelExhaustion() {
+        // f32.const（0x43）等浮点指令仍不支持：解析/编译期即拒绝（fail-closed，不支持即报错）
+        assertThrows(IllegalArgumentException.class, () -> WasmModule.parse(wasm(
+                typeSection(3, 1),
+                functionSection(0),
+                exportSection("on_call", 0),
+                codeSection(bytes(0x43, 0x00, 0x00, 0x00, 0x00, 0x0b)))));
+        // 死循环（loop; br 0; end）被燃料预算截断 → 解释失败 → 拦截器 DUBBOX_INTERNAL 失败关闭
         WasmModule m = WasmModule.parse(wasm(
                 typeSection(3, 1),
                 functionSection(0),
                 exportSection("on_call", 0),
-                codeSection(bytes(0x03, 0x40, 0x0b, 0x41, 0x00, 0x0b))));
-        assertThrows(IllegalArgumentException.class, () -> m.invoke("on_call", 0, 0, 0));
-        WasmInterceptor ic = new WasmInterceptor("bad-module", m);
+                codeSection(bytes(0x03, 0x40, 0x0c, 0x00, 0x0b, 0x41, 0x00, 0x0b))));
+        assertThrows(WasmModule.FuelExhaustedException.class, () -> m.invoke("on_call", 0, 0, 0));
+        WasmInterceptor ic = new WasmInterceptor("dead-loop", m);
         DubboxException e = assertThrows(DubboxException.class, () -> ic.onRequest(request("m", "p", 0)));
         assertEquals("DUBBOX_INTERNAL", e.code());
         assertEquals(13, e.grpcCode());
+        assertTrue(e.fixHint().contains("fuel"), "fix_hint: " + e.fixHint());
     }
 
     @Test

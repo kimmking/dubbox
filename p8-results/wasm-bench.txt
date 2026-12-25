@@ -1,0 +1,6 @@
+openjdk version "25.0.3" 2026-04-21 LTS
+OpenJDK Runtime Environment Zulu25.34+17-CA (build 25.0.3+9-LTS)
+# runner: java openjdk version "25.0.3" 2026-04-21 LTS
+{"case":"rust policy_body (allow, body=64B)","n":1000000,"mean_ns":93.2,"p50_ns":83,"p99_ns":250}
+{"case":"rust policy_host (host ABI imports)","n":1000000,"mean_ns":211.3,"p50_ns":208,"p99_ns":375}
+{"case":"synthetic const allow (intercept + 3x fnv1a)","n":1000000,"mean_ns":75.8,"p50_ns":83,"p99_ns":125}

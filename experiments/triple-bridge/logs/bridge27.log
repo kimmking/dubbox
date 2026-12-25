@@ -1,0 +1,22 @@
+12月 25, 2026 6:46:17 下午 org.apache.dubbo.common.logger.jcl.JclLogger info
+信息: using logger: org.apache.dubbo.common.logger.jcl.JclLoggerAdapter
+12月 25, 2026 6:46:18 下午 org.apache.dubbo.common.logger.jcl.JclLogger info
+信息:  [DUBBO] No valid monitor config found, specify monitor info to enable collection of Dubbo statistics, dubbo version: 2.7.18, current host: 169.254.173.152
+12月 25, 2026 6:46:18 下午 org.apache.dubbo.common.logger.jcl.JclLogger info
+信息:  [DUBBO] DubboBootstrap has been initialized!, dubbo version: 2.7.18, current host: 169.254.173.152
+WARNING: A terminally deprecated method in sun.misc.Unsafe has been called
+WARNING: sun.misc.Unsafe::objectFieldOffset has been called by io.netty.util.internal.PlatformDependent0$3 (file:/Users/kimmking/.m2/io/netty/netty-all/4.1.66.Final/netty-all-4.1.66.Final.jar)
+WARNING: Please consider reporting this to the maintainers of class io.netty.util.internal.PlatformDependent0$3
+WARNING: sun.misc.Unsafe::objectFieldOffset will be removed in a future release
+12月 25, 2026 6:46:18 下午 org.apache.dubbo.common.logger.jcl.JclLogger info
+信息:  [DUBBO] The connection of /169.254.173.152:64944 -> /169.254.173.152:20881 is established., dubbo version: 2.7.18, current host: 169.254.173.152
+12月 25, 2026 6:46:18 下午 org.apache.dubbo.common.logger.jcl.JclLogger info
+信息:  [DUBBO] Successed connect to server /169.254.173.152:20881 from NettyClient 169.254.173.152 using dubbo version 2.7.18, channel is NettyChannel [channel=[id: 0x7373bc43, L:/169.254.173.152:64944 - R:/169.254.173.152:20881]], dubbo version: 2.7.18, current host: 169.254.173.152
+12月 25, 2026 6:46:18 下午 org.apache.dubbo.common.logger.jcl.JclLogger info
+信息:  [DUBBO] Start NettyClient /169.254.173.152 connect to the server /169.254.173.152:20881, dubbo version: 2.7.18, current host: 169.254.173.152
+12月 25, 2026 6:46:18 下午 org.apache.dubbo.common.logger.jcl.JclLogger info
+信息:  [DUBBO] Refer dubbo service org.apache.dubbo.rpc.service.GenericService from url dubbo://127.0.0.1:20881/dev.dubbox.bridge.bench.EchoService27?application=dubbox-bridge&check=false&generic=true&interface=dev.dubbox.bridge.bench.EchoService27&pid=7956&qos.enable=false&register.ip=169.254.173.152&remote.application=&side=consumer&sticky=false&timeout=3000, dubbo version: 2.7.18, current host: 169.254.173.152
+READY dubbox-bridge-dubbo port=9447 iface=dev.dubbox.bridge.bench.EchoService27 url=dubbo://127.0.0.1:20881
+READY dubbox-h2 port=9447
+12月 25, 2026 6:46:23 下午 org.apache.dubbo.common.logger.jcl.JclLogger info
+信息:  [DUBBO] Run shutdown hook now., dubbo version: 2.7.18, current host: 169.254.173.152

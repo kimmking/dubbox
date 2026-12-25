@@ -1,0 +1,28 @@
+// Triple 桥测试 + 基准契约：与 Dubbo 2.7 泛化桥的 String echo(String) 同口径（64 B / 4 KiB 字符串 payload）。
+syntax = "proto3";
+
+option java_multiple_files = true;
+
+package dubbox.bridge.triple.v1;
+
+message EchoRequest {
+  string payload = 1;
+}
+
+message EchoReply {
+  string payload = 1;
+}
+
+message FailRequest {
+  string message = 1;
+}
+
+message FailReply {
+  string message = 1;
+}
+
+service BridgeEcho {
+  rpc echo(EchoRequest) returns (EchoReply);
+  // 业务异常（provider 抛 IllegalStateException）→ 真实 Dubbo 3.3 映射为 grpc-status 2 (UNKNOWN)
+  rpc fail(FailRequest) returns (FailReply);
+}

@@ -10,8 +10,8 @@
 | P3 | 主题 1 | P3 未达标项用 147 的 49 µs 基线重测（本机 98.9 µs，量级不同） | 64 B seq p99 波动 <3%；复测 `p3-results/kb-final.txt` 口径 | `java -cp ... dev.dubbox.transport.KernelBench <port> ... 262144`（见 P3-RESULTS §4） |
 | P4 | 主题 5 | 治理 3 轮 × 8 档开关在 147（本机 49→？µs 量级不同，成本占比会变） | 逐项成本表刷新；「全开 sequential p99 ≤5%」的最终判定 | **已完成（2026-12-25）**：`experiments/e6-dubbo-perf/run-p5-governance.sh`（`GovernanceFlagBench`），96 行 `p5-results/gov-bench.jsonl`，见 `p5-results/P5-RESULTS.md` §8 |
 | P5 | 主题 5 | ledger 采样/批量化后的复测（若实施） | all 配置 p99 增量 ≤5% | **已完成（2026-12-25）**：`all-async` sequential p99 −3.3%（64 B）/ −1.6%（4096 B），达 ≤5%；`p5-results/P5-RESULTS.md` §8.3 |
-| P6 | 主题 7 | `TripleBridge` 与 147 上 Dubbo 3.3 分支（`3.3.8-SNAPSHOT`）实机对照 | 桥接延迟相对 2.7 泛化下降 ≥30%（同轮，147） | `mvn -Ddubbo.version=3.3.8-SNAPSHOT` + 桥实验脚本 |
-| P7 | 主题 10 | GraalVM native-image / jlink 在 Linux 上构建与度量（本机 macOS 未装 GraalVM） | 启动 <50 ms、p99 退化 ≤20%、体积/RSS 表 | `native-image` 构建脚本（`experiments/e7-coldstart/`） |
+| P6 | 主题 7 | `TripleBridge` 与 147 上 Dubbo 3.3 分支（`3.3.8-SNAPSHOT`）实机对照 | 桥接延迟相对 2.7 泛化下降 ≥30%（同轮，147）；本机（M4/JDK25，3.3.8 发布版）已测：16 KiB p50 −32%、mean −26%，4 KiB −21%，64 B 持平 | `experiments/triple-bridge/run.sh <outDir> 1000 3 4000 "64 4096 16384"`（147 上改 cp 为 `3.3.8-SNAPSHOT`） |
+| P7 | 主题 10 | GraalVM native-image / jlink 在 147（Linux/x86）上构建与度量 | 启动 <50 ms、p99 退化 ≤20%、体积/RSS 表；本机（macOS aarch64，GraalVM 25.0.4）已测：native 启动 30 ms/RSS 99 MB/64 B p99 −53%，**256 KiB p99 +330%**（疑似 native 无 AES-GCM 硬件加速，`-XX:-UseAES` 对照 +4.1×）→ x86/Linux 是否同样退化待 147 复核 | `GRAALVM_HOME=... experiments/e7-coldstart/run.sh results 2` |
 | P8 | 主题 6（阻塞） | 真实 Envoy/Istio 控制面联调（kind/k3s + Istio，自定义 xDS type URL） | v1→v2 热更新 / stale NACK / removed 清空 / 控制面 `kill -9` fail-static 四项通过 | 需 147 上 Docker/k3s 环境（147 之前有 docker） |
 | P9 | 主题 6 | 影子流量自动化接 nightly（离线 `experiments/shadow-drill/run.sh` 已可） | 3 服务 24h 差异率 0 + 报告 | 需真实服务样本 |
 | P10 | P1 退出条件 | 「3 个内部服务真实影子流量 2 周」 | 真实业务环境 | 需业务侧 |
@@ -19,7 +19,7 @@
 | P12 | E6 | E6 v2 四档 payload 数表在 P3/P4 之后刷新（147，含 TLS 两档） | 64 B 结论不变 + 256 KiB 同 TLS 段 | `experiments/e6-dubbo-perf`（147） |
 | P13 | P3-3 | 流式吞吐（4 KiB/64 KiB/1 MiB）与取消释放时延在 147 复测 | ≥80% grpc-java | `experiments/p3-grpc-interop`（147） |
 
-**进度（2026-12-25）**：P1 / P2 / P4 / P5 已在 147 完成并闭环（见 `p4-results/P4-RESULTS.md` §4、`p5-results/P5-RESULTS.md` §8）；其余 P3 / P6–P13 仍 pending。建议顺序：E6 v2 刷新 → Go/TS 跨主机 conformance → P3 流式复测。
+**进度（2026-12-25）**：P1 / P2 / P4 / P5 已在 147 完成并闭环（见 `p4-results/P4-RESULTS.md` §4、`p5-results/P5-RESULTS.md` §8）；主题 7 / 8 / 10 已在本机推进（`p7-results/`、`p8-results/`、`p10-results/`），P6（TripleBridge 147 对照）与 P7（native-image Linux）等 147 项仍 pending。建议顺序：E6 v2 刷新 → Go/TS 跨主机 conformance → P3 流式复测。
 
 **参考**：本机等效结果见 `p4-results/P4-RESULTS.md` §1（主题 4）/ §2（主题 5）；P3 归因见 `p3-results/P3-PERF-ANALYSIS.md`。
 

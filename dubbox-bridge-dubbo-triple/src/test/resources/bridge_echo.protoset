@@ -1,0 +1,15 @@
+
+‹
+bridge_echo.protodubbox.bridge.triple.v1"'
+EchoRequest
+payload (	Rpayload"%
+	EchoReply
+payload (	Rpayload"'
+FailRequest
+message (	Rmessage"%
+	FailReply
+message (	Rmessage2°
+
+BridgeEchoP
+echo$.dubbox.bridge.triple.v1.EchoRequest".dubbox.bridge.triple.v1.EchoReplyP
+fail$.dubbox.bridge.triple.v1.FailRequest".dubbox.bridge.triple.v1.FailReplyBPbproto3

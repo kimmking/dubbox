@@ -12,10 +12,10 @@
 | 4 | 跨机 RTT 与 TLS 公平基准 | P1 | 现有对照同机 loopback、Dubbo 明文（对 Dubbox 不利但只测了一种网络） | netem 曲线 + 归因报告 | **已处理（2026-12-24/25）**：本机 `DelayProxy`+Dubbo TLS 等效闭环（§1）+ 147 `tc netem`+同 CA mTLS 公平基准（§4），同 TLS 下 Dubbox 全面领先；见 `p4-results/P4-RESULTS.md`、`p4-results/PENDING-147.md` |
 | 5 | 治理热路径开销与策略评估点 | P1 | 治理/遥测/ledger 开启后的 p99 增量未量化 | 开销基线 + 优化 + OPA/Cedar 评估点 | **已处理（2026-12-24/25）**：本机 8 配置成本表（§2）+ 147 8 档开关矩阵与热路径优化（§8），`all-async` seq p99 −3.3%/−1.6% 达 ≤5%；`PolicyEngine` 快照/本地 YAML/OPA/Cedar；见 `p5-results/P5-RESULTS.md` |
 | 6 | 真实控制面联调（Envoy/Istio）与影子流量自动化 | P1 | 仅离线等效演练与本地控制面；真实 Envoy/Istio 未联调 | 联调脚本 + 演练报告 | **阻塞**：本机无 Docker/k8s；离线等效演练脚本已有 |
-| 7 | Dubbo 3.3 Triple 直连桥 | P1 | 现桥走 Dubbo 2.7 `GenericService.$invoke`；3.3 错误体无 `ErrorInfo` | 新桥实现 + 错误码矩阵 | **工具链已就绪**：本机可跑 Dubbo 3.3.8 Triple（明文 + TLS）；`TripleBridge` 未做 |
-| 8 | WASM 策略沙箱生产化 | P2 | 手写解释器仅 i32 子集（if/else/call），无 loop/memory/gas | 解释器扩展 + 工具链互操作 |
+| 7 | Dubbo 3.3 Triple 直连桥 | P1 | 现桥走 Dubbo 2.7 `GenericService.$invoke`；3.3 错误体无 `ErrorInfo` | 新桥实现 + 错误码矩阵 | **已处理（2026-12-25）**：新可选模块 `dubbox-bridge-dubbo-triple`（schema 驱动 JSON↔protobuf + h2c 轻量客户端 `GrpcH2Client` + 结构化错误矩阵 16 条）；真实 3.3.8 provider 直连通过；延迟验收 **部分达成**（16 KiB p50 −32%、mean −26%；4 KiB −21%；64 B 持平）；见 `p7-results/P7-RESULTS.md`，147 复核 pending |
+| 8 | WASM 策略沙箱生产化 | P2 | 手写解释器仅 i32 子集（if/else/call），无 loop/memory/gas | 解释器扩展 + 工具链互操作 | **已处理（2026-12-25）**：控制流 block/loop/br/br_table、线性内存 data/load/store/grow、i64、global、导入函数 + 只读宿主 ABI、燃料预算 100k 步（死循环截断失败关闭）、SHA-256 解析缓存；真实 Rust wasm32 策略模块 allow/deny + 宿主 ABI 判定；单次判定 76–211 ns（<1 µs）；新增 14 测试；见 `p8-results/P8-RESULTS.md` |
 | 9 | 三语言 SDK 差分测试与 wire fuzz | P2 | 三语言同跑 17 用例；无随机/属性测试 | 差分 fuzz 套件 + CI 门禁 | **已处理（2026-12-24/25）**：wire fuzz 1000 例 0 差异（§1–§7，修复 6 类容错缺陷）+ 信封 fuzz 1000 例 0 差异（修复 HTTP/2 头值合法性）；CI 步骤 6/7；见 `p5-results/P5-RESULTS.md`、`p9-results/P9-RESULTS.md` |
-| 10 | 冷启动 / 体积 / 内存与 native-image | P2 | 启动 2–3 ms vs Dubbo ~450 ms；未测 RSS/镜像体积/AOT | 裁剪与 AOT 实验报告 |
+| 10 | 冷启动 / 体积 / 内存与 native-image | P2 | 启动 2–3 ms vs Dubbo ~450 ms；未测 RSS/镜像体积/AOT | 裁剪与 AOT 实验报告 | **已处理（2026-12-25）**：五形态对比（JVM G1/ZGC/Serial、jlink 32 MB、native-image 30.9 MB）；native-image 启动 30 ms（wall 47.8）、RSS 99 MB、64 B p99 −53%，但 256 KiB p99 +330%（无 AES-GCM 硬件加速，`-XX:-UseAES` 对照 +4.1×）→ **不建议**用于 mTLS 大包场景；见 `p10-results/P10-RESULTS.md` |
 
 ---
 
@@ -77,21 +77,25 @@
 - **验收**：Istio 下 v1→v2 热更新 / stale NACK / removed 清空 / 控制面 `kill -9` fail-static 四项演练通过；影子差异率 0 且有报告。
 - **成本与风险**：需要集群环境与真实服务样本；外部依赖最多，但这是 P1 退出条件的唯一缺口。
 
-## 7. Dubbo 3.3 Triple 直连桥（P1）
+## 7. Dubbo 3.3 Triple 直连桥（P1）— 已处理（结果见 `p7-results/P7-RESULTS.md`）
+
+- **结果**：新增可选模块 `dubbox-bridge-dubbo-triple`（`TripleBridge` + `ProtoSchema`/`ProtoJson`（JSON↔`DynamicMessage`）+ `GrpcTripleClient` + `TripleErrors` + CLI），**不依赖 Dubbo 客户端 / Netty**（唯一新依赖 `protobuf-java`）；内核新增 `dev.dubbox.transport.GrpcH2Client`（h2c 轻量 unary gRPC 兼容客户端，复用 Hpack）。错误矩阵 16 条全覆盖并测试（gRPC 3/4/5/7/8/12/13/14/16/2/1/其它 + 超时/传输/坏响应 → `DUBBOX_*`；Dubbo 3.3 业务异常实测为 grpc 2 UNKNOWN、未知方法 12 UNIMPLEMENTED、trailers-only）；**真实 Dubbo 3.3.8 Triple provider 直连通过**（echo / 业务异常 / 未知方法 / mTLS H2Server 桥端点），新增 14 测试。基准（本机 M4 / JDK 25，Dubbo 2.7.18 泛化 vs 3.3.8 Triple，同机同轮，payload 64/4096/16384 B）：handler 级 16 KiB **p50 −32.3%（复测 −31.2%）、mean −24.2%（复测 −26.1%）**；4 KiB mean −20.9% / p50 −22.7%；64 B 持平（±10% 噪声内）。**延迟验收「≥30%」部分达成**（p50 达标、mean 未达；小包被 loopback 往返主导，2.7 单 String 泛化成本本就不高）。147 复核（3.3.8-SNAPSHOT / JDK 21）见 PENDING-147 P6。
 
 - **现状依据**：`dubbox-bridge-dubbo` 走 Dubbo 2.7.18 `GenericService.$invoke`，8 个测试含真实 2.7 provider；E3 实验暴露 3.3 的错误体无 `ErrorInfo`、JSON 状态码与 gRPC 码分叉。
 - **要回答的问题**：桥直接调 Dubbo 3.3 Triple（gRPC 兼容形态）能否去掉 2.7 泛化层的序列化开销？3.3 的 `tri://` 服务端错误体如何映射到 `DUBBOX_*` 结构化错误？双向（Dubbo 调 Dubbox）是否对称？
 - **做法**：① 新增 `TripleBridge`（JSON → Triple protobuf 或 DynamicMessage），保留 2.7 泛化作为回退；② 建错误码矩阵（gRPC code / Dubbo biz exception / timeout / transport → `DUBBOX_*`）；③ 与主题 4 共用 3.3 测试服务。
-- **验收**：桥接延迟相对 2.7 泛化下降 ≥30%（同机同轮）；错误码矩阵 100% 覆盖并测试；真实 3.3 provider 直连通过。
-- **成本与风险**：需要依赖 Dubbo 3.3 的 triple client（Netty 4.2），与内核零依赖原则冲突——保持独立可选模块。
+- **验收**：桥接延迟相对 2.7 泛化下降 ≥30%（同机同轮）◐（16 KiB p50 达标、mean −26%）；错误码矩阵 100% 覆盖并测试 ✔；真实 3.3 provider 直连通过 ✔。
+- **成本与风险**：不需要 Dubbo 3.3 triple client / Netty（gRPC 兼容线格式 + Dubbox 自己的 h2 客户端即可）；`GrpcH2Client` 为原型级（仅 h2c unary，>32 KiB 回落 JDK HttpClient）；JSON↔protobuf 为 proto3 子集。
 
-## 8. WASM 策略沙箱生产化（P2）
+## 8. WASM 策略沙箱生产化（P2）— 已处理（结果见 `p8-results/P8-RESULTS.md`）
+
+- **结果**：`WasmModule` 262 → 1240 行（零第三方依赖）：解析/编译期建立跳转表并校验全部指令（不支持即拒绝）；指令集补齐 `block/loop/if/else/br/br_if/br_table/return/call/select`、线性内存（memory/data 段、i32/i64 load/store、memory.size/grow，上限 256 页）、`i64`、`global`、符号扩展/wrap、无符号比较/乘除移位；导入函数表 + 宿主只读 ABI（`dubbox.method_len/byte`、`principal_len/byte`、`header_count/len/byte`，按字节读、不拷贝进 guest 内存）；每次 invoke 燃料预算（默认 100,000 步，可配）+ 调用深度 64，死循环抛 `FuelExhaustedException` → `DUBBOX_INTERNAL`；`parseCached` 按 SHA-256 缓存解析产物。**真实 Rust `wasm32-unknown-unknown` 策略模块** 2 个（`policy_body.wasm` 322 B / `policy_host.wasm` 575 B，源码 `experiments/wasm-policy/`）互操作通过：allow/deny 判定 + 宿主 ABI 导入决策。单次判定 75.8 ns（合成）/ 93.2 ns（Rust 策略）/ 211.3 ns（走宿主 ABI）→ **< 1 µs 达标**。新增 14 测试（模块 21 全绿）。
 
 - **现状依据**：`dubbox-wasm-interceptor`（322 行）手写解析 + i32 栈式解释器，仅支持 if/else/call；不支持 loop/block/br/memory/浮点/导入函数；无指令预算，恶意模块可死循环。
 - **要回答的问题**：如何在不引入第三方依赖的前提下补齐控制流与线性内存？宿主 ABI 如何暴露 headers/principal/policy（只读视图 vs 拷贝）？gas 计量与 AOT 缓存如何做？
 - **做法**：① 解释器补 `block/loop/br/br_if/return`、线性内存（1 页起）、`i64`、导入函数表；② 指令计数上限（如 100k 步/调用）+ 超限失败关闭；③ 与 TinyGo / Rust `wasm32-unknown-unknown` 产物互操作测试；④ 解析结果缓存按模块哈希。
-- **验收**：能加载真实 Rust/TinyGo 策略模块并做 allow/deny 判定；单次判定 <1 µs（3 次 fnv1a + 简单比较路径）；死循环模块被预算截断；新增 10+ 测试。
-- **成本与风险**：解释器复杂度上升，注意失败关闭语义与性能回归。
+- **验收**：能加载真实 Rust/TinyGo 策略模块并做 allow/deny 判定 ✔（Rust；TinyGo 未测）；单次判定 <1 µs ✔（76–211 ns）；死循环模块被预算截断 ✔；新增 10+ 测试 ✔（14）。
+- **成本与风险**：解释器复杂度上升（1240 行）；线性内存/global 为模块实例状态（策略模块须无状态）；不支持 f32/f64、table/call_indirect、bulk-memory/reference-types（解析期拒绝，失败关闭）。
 
 ## 9. 三语言 SDK 差分测试与 wire fuzz（P2）— 已处理（结果见 `p9-results/P9-RESULTS.md`）
 
@@ -103,19 +107,19 @@
 - **验收**：三语言在 1000 随机用例上 0 差异；至少发现并修复 1 个真实边界缺陷；CI 新增 fuzz 步骤。
 - **成本与风险**：低风险；收益是可长期防回归的测试资产。
 
-## 10. 冷启动 / 体积 / 内存与 native-image（P2）
+## 10. 冷启动 / 体积 / 内存与 native-image（P2）— 已处理（结果见 `p10-results/P10-RESULTS.md`）
+
+- **结果**：本机 M4 / Zulu 25.0.3 / Oracle GraalVM 25.0.4 native-image，五形态矩阵（每形态 2 轮，`experiments/e7-coldstart/run.sh`）：JVM G1/ZGC/Serial（ready wall 142/170/155 ms、RSS 149/270/126 MB）、jlink 32 MB 运行时（186 ms / 153 MB / 延迟持平）、**native-image 30.9 MB**（构建 43.6 s；ready wall **47.8 ms**、进程内 30 ms、RSS **99 MB**）。**验收拆分**：启动 <50 ms ✔（wall 39.3/56.2 ms 贴线；进程内 23–37 ms）；p99 退化 ≤20% ◐——64 B p99 164 vs 346 µs（−53%，更好），**256 KiB p99 7872 vs 1756 µs（+330%，不达标）**。归因：native-image 在该平台无 TLS AES-GCM 硬件加速（对照：JVM `-XX:-UseAES` 让 256 KiB mean 735 → 3010 µs，+4.1×；native 7.5 ms 同向）。**结论：mTLS 默认开 + 大包场景不建议 native-image**；小包/启动敏感场景有收益；jlink 只省体积。147（Linux/x86）AES 加速与 native-image 复核 pending。
 
 - **现状依据**：启动到 READY 2–3 ms vs Dubbo 3.3 ~450 ms（E6 v2）；但未测 RSS、jar 体积、镜像大小，也未尝试 GraalVM native-image / AOT / jlink。
 - **要回答的问题**：native-image 后启动能到 sub-ms 吗？TLS（JDK SSLContext + mTLS）在 native-image 下的反射/安全提供者配置成本多大？内核 0 第三方依赖（除可选模块）对镜像裁剪的帮助有多大？
 - **做法**：① 度量矩阵：JVM（G1/ZGC/Serial）、jlink 裁剪运行时、native-image（含 `--enable-https` 与证书资源）；② 记录启动、RSS、二进制体积、p99（小包/大包）；③ 输出 `experiments/e7-coldstart/` 与结论。
-- **验收**：给出三形态对比表；native-image 启动 <50 ms 且 p99 退化 ≤20%；可复现脚本。
-- **成本与风险**：GraalVM 版本与 macOS/Linux 交叉构建有坑；作为探索性主题，允许结论是「不值得」（并写明原因）。
-
----
+- **验收**：三形态对比表 ✔；native-image 启动 <50 ms ✔（进程内 30 ms / wall 47.8 ms）且 p99 退化 ≤20% ◐（64 B −53%、256 KiB +330%）；可复现脚本 ✔。
+- **成本与风险**：native-image 在该平台没有 AES-GCM 硬件加速（大包退化 4–10×）；构建 43.6 s / 峰值 RSS 2.47 GB；GraalVM 25 需单独安装（本机下载 324 MB 到 `/tmp/gvm`）。
 
 ## 建议执行顺序
 
-> 进度：1 / 2 / 3 已处理（`p3-results/P3-RESULTS.md`）；**4 / 5 / 9 已处理**（本机等效 + 147 实测双路径：`p4-results/P4-RESULTS.md`、`p5-results/P5-RESULTS.md`、`p9-results/P9-RESULTS.md`，147 待办 `p4-results/PENDING-147.md` 已核对闭环）；6 因环境阻塞（无 Docker/k8s）；7 工具链已就绪待做；8 / 10 未做。下一步建议 7 → 8 → 10（均可本机）。
+> 进度：1 / 2 / 3 已处理（`p3-results/P3-RESULTS.md`）；**4 / 5 / 9 已处理**（本机等效 + 147 实测双路径：`p4-results/P4-RESULTS.md`、`p5-results/P5-RESULTS.md`、`p9-results/P9-RESULTS.md`，147 待办 `p4-results/PENDING-147.md` 已核对闭环）；**7 / 8 / 10 已处理**（`p7-results/P7-RESULTS.md`：延迟验收部分达成；`p8-results/P8-RESULTS.md`：验收全达成；`p10-results/P10-RESULTS.md`：大包负结论）。剩余：6（环境阻塞，无 Docker/k8s）与 147 pending 项。
 
 1. **先做 1 + 2（一起设计）**：大包直写与发送流控共用 `Writer` 改造，一次回归 KernelBench + E6 v2。
 2. **再做 3**：流式语义是内核协议面最后一块短板，做完 conformance 可扩到 21+ 用例。

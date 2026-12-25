@@ -1,0 +1,1 @@
+SIZES: app_jar=202304 jlink=32768k native=30915744 build_wall=43.6s
