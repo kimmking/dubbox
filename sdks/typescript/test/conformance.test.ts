@@ -24,7 +24,7 @@ const CP = ['dubbox-transport-http', 'dubbox-core', 'dubbox-codec-proto']
   .map((m) => path.join(REPO, m, 'target', 'classes')).join(':')
 
 const CASES = JSON.parse(fs.readFileSync(path.join(REPO, 'spec/conformance/cases.json'), 'utf8'))
-const HASH = 'f68924144f6a6112383e0e3287dfb9452a591fde4f20353684e325eebef359cc'
+const HASH = 'a4f44c04c3d9ec5208eb34f635373dc29bebf0ae76f1021011e656ddcb8b97ff'
 
 // golden 消息：68 字节（field1 seq=1 + field2 64 字节 payload），echo 逐字节回显
 const MSG = Buffer.concat([

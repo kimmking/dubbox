@@ -1,0 +1,73 @@
+// Dubbox/1 一致性夹具的唯一规范契约：dubbox.conformance.v1.Echo 服务。
+// 本文件自 0.5 起为规范配套（spec/dubbox-1.md §3/§8）；schema-hash = 本文件
+// descriptor set（整份 FileDescriptorSet 字节，含 source info）的 SHA-256 小写 hex，
+// 规范复现命令见 spec/conformance/build_echo.sh。
+//
+// 语义约定（server 对请求体是不透明字节，echo 语义；本 proto 只描述线上消息形状）：
+//   unary  Echo/Create/...        逐字节回显（Create 为写方法：必须携带 dubbox-idempotency-key）
+//   server-stream  StreamN        收一条消息，回 3 条相同消息后 END_STREAM
+//   server-stream  Hang           挂起不发不结束，等待 RST_STREAM 取消或 deadline 到期
+//   server-stream  Slow           2s 后回 1 字节（0x01）并结束（deadline 到期则不回）
+//   client-stream  Collect        聚合：半关闭后回 1 条 ASCII「count=<N>;bytes=<M>」
+//   bidi           Chat           half-duplex：收完所有帧后逐条回显
+//   bidi           ChatDuplex     full-duplex：逐条立即回显（增量交错）
+syntax = "proto3";
+
+package dubbox.conformance.v1;
+
+// 一致性 Echo 服务：所有方法对消息体不做结构化解码（除 Collect 的聚合计数）。
+service Echo {
+  // unary 逐字节回显；unary_get_ok / wire_ctrl_char_rejected / legacy_no_envelope 用例。
+  rpc Echo(EchoMessage) returns (EchoMessage);
+
+  // 写方法逐字节回显；要求 dubbox-idempotency-key（unary_create_idempotent / write_missing_idempotency_key）。
+  rpc Create(EchoMessage) returns (EchoMessage);
+
+  // 策略 deny 演示端点（error_policy_denied）：策略在 handler 前拒绝，路由仍需存在。
+  rpc Deny(EchoMessage) returns (EchoMessage);
+
+  // 每 principal 限流演示端点（rate_limited_per_principal，max_qps_per_principal=50）。
+  rpc RateLimit(EchoMessage) returns (EchoMessage);
+
+  // 大消息演示端点（message_too_large，max_message_bytes=4 MiB）。
+  rpc TooLarge(EchoMessage) returns (EchoMessage);
+
+  // 预算超限演示端点（error_budget_exhausted）：稳定返回 DUBBOX_BUDGET_EXHAUSTED 全字段错误体。
+  rpc Budget(EchoMessage) returns (EchoMessage);
+
+  // gRPC 码透传演示端点（error_grpc_code_passthrough）：稳定返回 unknown(2)/500。
+  rpc Passthrough(EchoMessage) returns (EchoMessage);
+
+  // 流资源可观测端点：回 ASCII「active=<活跃流数>;cancelled=<累计取消数>」。
+  rpc StreamStats(EchoMessage) returns (EchoMessage);
+
+  // 预算重复语义端点（budget_calls_exhausted）：按 dubbox-budget 令牌 id 计数，calls=N 前 N 次成功、其后稳定拒绝。
+  rpc BudgetCalls(EchoMessage) returns (EchoMessage);
+
+  // 服务端流：回 3 条与请求相同的消息（server_stream_ok）。
+  rpc StreamN(EchoMessage) returns (stream EchoMessage);
+
+  // 服务端流挂起：不发任何消息也不结束，直到客户端 RST_STREAM 取消或 deadline 到期（cancel_stream_ok）。
+  rpc Hang(EchoMessage) returns (stream EchoMessage);
+
+  // 服务端流慢响应：2s 后回 1 字节并结束；deadline 先到期则只发错误 trailers（deadline_stream_ok）。
+  rpc Slow(EchoMessage) returns (stream EchoMessage);
+
+  // 客户端流：客户端发 N 条后半关闭，服务端回 1 条 ASCII「count=<N>;bytes=<M>」（client_stream_ok）。
+  rpc Collect(stream EchoMessage) returns (EchoMessage);
+
+  // 双向流（half-duplex）：服务端收完所有请求帧后逐条回显（bidi_chat_ok）。
+  rpc Chat(stream EchoMessage) returns (stream EchoMessage);
+
+  // 双向流（full-duplex）：每收到一条立即回显一条，增量交错（full_duplex_ok）。
+  rpc ChatDuplex(stream EchoMessage) returns (stream EchoMessage);
+}
+
+// Echo 消息：golden 帧即本消息的 68 字节编码（field1 seq=1 + field2 64 字节 payload）。
+message EchoMessage {
+  // 序号：golden 消息取 1；流式用例常按 0..N-1 递增。
+  int32 seq = 1;
+
+  // 载荷：golden 消息为 64 字节 0x78；服务端按 echo 语义逐字节回显。
+  bytes payload = 2;
+}

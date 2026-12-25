@@ -13,7 +13,7 @@ import hashlib
 import json
 import random
 
-HASH = "f68924144f6a6112383e0e3287dfb9452a591fde4f20353684e325eebef359cc"
+HASH = "a4f44c04c3d9ec5208eb34f635373dc29bebf0ae76f1021011e656ddcb8b97ff"
 FUTURE_DEADLINE = "1799999999000"  # 2027-01-15，相对实验日期足够远
 EXPIRED_DEADLINE = "1000"
 ECHO = "/dubbox.conformance.v1.Echo/Echo"

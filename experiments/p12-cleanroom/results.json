@@ -1,0 +1,117 @@
+{
+ "pass": 22,
+ "fail": 0,
+ "total": 22,
+ "results": [
+  {
+   "id": "unary_get_ok",
+   "pass": true,
+   "detail": "ok"
+  },
+  {
+   "id": "unary_create_idempotent",
+   "pass": true,
+   "detail": "ok"
+  },
+  {
+   "id": "missing_deadline",
+   "pass": true,
+   "detail": "ok"
+  },
+  {
+   "id": "expired_deadline",
+   "pass": true,
+   "detail": "ok"
+  },
+  {
+   "id": "unknown_dubbox_header",
+   "pass": true,
+   "detail": "ok"
+  },
+  {
+   "id": "client_supplied_principal",
+   "pass": true,
+   "detail": "ok"
+  },
+  {
+   "id": "schema_hash_mismatch",
+   "pass": true,
+   "detail": "ok"
+  },
+  {
+   "id": "write_missing_idempotency_key",
+   "pass": true,
+   "detail": "ok"
+  },
+  {
+   "id": "message_too_large",
+   "pass": true,
+   "detail": "ok"
+  },
+  {
+   "id": "rate_limited_per_principal",
+   "pass": true,
+   "detail": "ok"
+  },
+  {
+   "id": "error_policy_denied",
+   "pass": true,
+   "detail": "ok"
+  },
+  {
+   "id": "error_budget_exhausted",
+   "pass": true,
+   "detail": "ok"
+  },
+  {
+   "id": "error_grpc_code_passthrough",
+   "pass": true,
+   "detail": "ok"
+  },
+  {
+   "id": "server_stream_ok",
+   "pass": true,
+   "detail": "ok"
+  },
+  {
+   "id": "bidi_chat_ok",
+   "pass": true,
+   "detail": "ok"
+  },
+  {
+   "id": "client_stream_ok",
+   "pass": true,
+   "detail": "ok"
+  },
+  {
+   "id": "full_duplex_ok",
+   "pass": true,
+   "detail": "ok"
+  },
+  {
+   "id": "cancel_stream_ok",
+   "pass": true,
+   "detail": "ok"
+  },
+  {
+   "id": "deadline_stream_ok",
+   "pass": true,
+   "detail": "ok"
+  },
+  {
+   "id": "budget_calls_exhausted",
+   "pass": true,
+   "detail": "ok"
+  },
+  {
+   "id": "wire_ctrl_char_rejected",
+   "pass": true,
+   "detail": "ok"
+  },
+  {
+   "id": "legacy_no_envelope",
+   "pass": true,
+   "detail": "ok"
+  }
+ ]
+}

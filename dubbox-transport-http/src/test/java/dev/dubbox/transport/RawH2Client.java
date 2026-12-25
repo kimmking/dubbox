@@ -42,7 +42,12 @@ final class RawH2Client implements AutoCloseable {
     private final Map<Integer, Integer> resets = new LinkedHashMap<>();
     private final List<Integer> connWindowUpdates = new ArrayList<>();
     private final List<String> dataOrder = new ArrayList<>();
+    private final Map<Integer, Integer> serverSettings = new LinkedHashMap<>();
     private int totalDataBytes;
+    private boolean goawaySeen;
+    private int goawayCode = -1;
+    private int goawayLastStream = -1;
+    private byte[] goawayDebug = new byte[0];
 
     RawH2Client(int port, int initialStreamWindow) throws IOException {
         this(port, initialStreamWindow, -1);
@@ -110,7 +115,7 @@ final class RawH2Client implements AutoCloseable {
         o.write(v, 0, v.length);
     }
 
-    void sendHeaders(int streamId, Map<String, String> headers, boolean endStream) throws IOException {
+    byte[] encodeHeaders(Map<String, String> headers) {
         ByteArrayOutputStream block = new ByteArrayOutputStream();
         literal(block, ":method", "POST");
         literal(block, ":scheme", "http");
@@ -122,9 +127,21 @@ final class RawH2Client implements AutoCloseable {
                 literal(block, e.getKey(), e.getValue());
             }
         }
-        byte[] b = block.toByteArray();
+        return block.toByteArray();
+    }
+
+    void sendHeaders(int streamId, Map<String, String> headers, boolean endStream) throws IOException {
+        byte[] b = encodeHeaders(headers);
         synchronized (out) {
             writeFrame(0x01, 0x04 | (endStream ? 0x01 : 0x00), streamId, b, 0, b.length);
+            out.flush();
+        }
+    }
+
+    /** 发送任意帧（用于构造不合规/攻击序列：分片头、超大头列表、洪泛等）。 */
+    void sendRawFrame(int type, int flags, int streamId, byte[] payload, int off, int len) throws IOException {
+        synchronized (out) {
+            writeFrame(type, flags, streamId, payload, off, len);
             out.flush();
         }
     }
@@ -218,6 +235,15 @@ final class RawH2Client implements AutoCloseable {
                     }
                     case 0x04 -> { // SETTINGS
                         if ((flags & 0x01) == 0) {
+                            synchronized (this) {
+                                for (int off = 0; off + 6 <= len; off += 6) {
+                                    int id = ((payload[off] & 0xFF) << 8) | (payload[off + 1] & 0xFF);
+                                    int val = ((payload[off + 2] & 0xFF) << 24) | ((payload[off + 3] & 0xFF) << 16)
+                                            | ((payload[off + 4] & 0xFF) << 8) | (payload[off + 5] & 0xFF);
+                                    serverSettings.put(id, val);
+                                }
+                                notifyAll();
+                            }
                             synchronized (out) {
                                 writeFrame(0x04, 0x01, 0, new byte[0], 0, 0);
                                 out.flush();
@@ -245,6 +271,17 @@ final class RawH2Client implements AutoCloseable {
                         synchronized (this) {
                             resets.put(streamId, ((payload[0] & 0xFF) << 24) | ((payload[1] & 0xFF) << 16)
                                     | ((payload[2] & 0xFF) << 8) | (payload[3] & 0xFF));
+                            notifyAll();
+                        }
+                    }
+                    case 0x07 -> { // GOAWAY
+                        synchronized (this) {
+                            goawaySeen = true;
+                            goawayLastStream = ((payload[0] & 0x7F) << 24) | ((payload[1] & 0xFF) << 16)
+                                    | ((payload[2] & 0xFF) << 8) | (payload[3] & 0xFF);
+                            goawayCode = ((payload[4] & 0xFF) << 24) | ((payload[5] & 0xFF) << 16)
+                                    | ((payload[6] & 0xFF) << 8) | (payload[7] & 0xFF);
+                            goawayDebug = len > 8 ? java.util.Arrays.copyOfRange(payload, 8, len) : new byte[0];
                             notifyAll();
                         }
                     }
@@ -320,6 +357,26 @@ final class RawH2Client implements AutoCloseable {
 
     synchronized boolean isClosed() {
         return closed;
+    }
+
+    synchronized Map<Integer, Integer> serverSettings() {
+        return new LinkedHashMap<>(serverSettings);
+    }
+
+    synchronized boolean goawaySeen() {
+        return goawaySeen;
+    }
+
+    synchronized int goawayCode() {
+        return goawayCode;
+    }
+
+    synchronized int goawayLastStream() {
+        return goawayLastStream;
+    }
+
+    synchronized String goawayDebug() {
+        return new String(goawayDebug, StandardCharsets.UTF_8);
     }
 
     @Override

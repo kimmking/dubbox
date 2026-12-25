@@ -1,0 +1,18 @@
+{"attack": "probe_before", "ok": 60, "count": 60, "p50_ms": 0.091, "p99_ms": 3.415}
+{"attack": "rapid_reset", "streams_opened_reset": 1000, "goaway": 11, "goaway_debug": "too many RST_STREAM", "rsts_received": 0, "eof": true, "elapsed_ms": 2.3, "heap_base_kb": 7238, "heap_peak_kb": 7238, "heap_delta_kb": 0, "threads_peak": 10}
+{"attack": "rapid_reset_probe_after", "ok": 10, "count": 10, "p50_ms": 0.12, "p99_ms": 0.151}
+{"attack": "ping_flood", "pings_sent": 1000, "goaway": 11, "goaway_debug": "too many PING", "eof": true, "heap_base_kb": 9351, "heap_peak_kb": 9351, "heap_delta_kb": 0, "threads_peak": 13}
+{"attack": "ping_flood_probe_after", "ok": 10, "count": 10, "p50_ms": 0.091, "p99_ms": 0.106}
+{"attack": "continuation_flood", "continuation_frames_sent": 64, "bytes_sent": 524543, "goaway": 11, "goaway_debug": "header block too large", "eof": true, "heap_base_kb": 9351, "heap_peak_kb": 9351, "heap_delta_kb": 0, "threads_peak": 14}
+{"attack": "continuation_flood_probe_after", "ok": 10, "count": 10, "p50_ms": 0.104, "p99_ms": 0.136}
+{"attack": "header_list_bomb", "headers_in_block": 2000, "block_bytes": 23145, "goaway": 11, "goaway_debug": "header block too large", "responded_headers": 0, "eof": true, "heap_base_kb": 9607, "heap_peak_kb": 9607, "heap_delta_kb": 0, "threads_peak": 14}
+{"attack": "header_list_bomb_probe_after", "ok": 10, "count": 10, "p50_ms": 0.083, "p99_ms": 0.107}
+{"attack": "oversized_block", "block_bytes": 65536, "goaway": 11, "goaway_debug": "header block too large", "eof": true, "heap_base_kb": 9607, "heap_peak_kb": 9607, "heap_delta_kb": 0, "threads_peak": 14}
+{"attack": "oversized_block_probe_after", "ok": 10, "count": 10, "p50_ms": 0.083, "p99_ms": 0.107}
+{"attack": "stream_flood", "streams_opened": 300, "refused_rst": 200, "rst_total": 200, "goaway": null, "eof": false, "heap_base_kb": 10631, "heap_peak_kb": 11399, "heap_delta_kb": 768, "threads_peak": 14}
+{"attack": "stream_flood_probe_after", "ok": 10, "count": 10, "p50_ms": 0.078, "p99_ms": 0.112}
+{"attack": "body_over_limit", "request_bytes": 5242880, "response_ended": true, "response_data_bytes": 0, "echoed": false, "goaway": null, "eof": false, "heap_base_kb": 11399, "heap_peak_kb": 25735, "heap_delta_kb": 14336, "threads_peak": 14}
+{"attack": "body_over_limit_probe_after", "ok": 10, "count": 10, "p50_ms": 0.105, "p99_ms": 0.121}
+{"attack": "duplex_queue_base", "messages_sent": 2000, "rst_stream1": 11, "goaway": null, "eof": false, "heap_base_kb": 25735, "heap_peak_kb": 27702, "heap_delta_kb": 1967, "threads_peak": 15}
+{"attack": "duplex_queue_base_probe_after", "ok": 10, "count": 10, "p50_ms": 0.085, "p99_ms": 0.11}
+{"attack": "probe_after_all", "ok": 60, "count": 60, "p50_ms": 0.072, "p99_ms": 0.111}

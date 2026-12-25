@@ -15,7 +15,7 @@ import org.junit.jupiter.api.Test;
  * 服务端期望 schema-hash 与客户端一致（f689…）；echo handler 逐字节回显请求体。
  */
 class ConformanceTest {
-    private static final String HASH = "f68924144f6a6112383e0e3287dfb9452a591fde4f20353684e325eebef359cc";
+    private static final String HASH = "a4f44c04c3d9ec5208eb34f635373dc29bebf0ae76f1021011e656ddcb8b97ff";
     private static H2Server server;
     private static HttpClientTransport client;
     private static Thread serverThread;
@@ -145,5 +145,18 @@ class ConformanceTest {
         h.put("x-fz-ctrl", "a\nb");
         assertThrows(IllegalArgumentException.class,
                 () -> client.send(new dev.dubbox.core.Request("/dubbox.conformance.v1.Echo/Echo", h, echoBody())));
+    }
+
+    @Test void duplicateRegistrationRejected() {
+        // spec §7.2（compliance C33）：同一方法重复登记 MUST 被拒绝（descriptor 为唯一真源，一个方法一条映射）
+        H2Server dup = new H2Server(0, HASH);
+        dup.register("dubbox.conformance.v1.Echo/Echo", (c, b) -> b);
+        assertThrows(IllegalStateException.class, () -> dup.register("dubbox.conformance.v1.Echo/Echo", (c, b) -> b));
+        assertThrows(IllegalStateException.class, () -> dup.registerWrite("dubbox.conformance.v1.Echo/Echo", (c, b) -> b));
+        assertThrows(IllegalStateException.class,
+                () -> dup.registerStream("dubbox.conformance.v1.Echo/Echo", (c, b, sink) -> sink.end()));
+        assertThrows(IllegalStateException.class,
+                () -> dup.registerDuplex("dubbox.conformance.v1.Echo/Echo", new dev.dubbox.core.DuplexStreamHandler() { }));
+        assertThrows(IllegalStateException.class, () -> dup.registerBridge("dubbox.conformance.v1.Echo/Echo", (c, b) -> b));
     }
 }

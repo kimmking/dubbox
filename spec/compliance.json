@@ -1,0 +1,559 @@
+{
+  "format_version": 1,
+  "spec": "spec/dubbox-1.md",
+  "spec_version": "0.5",
+  "generated": "2026-12-25",
+  "note": "ROADMAP 主题 13：规范 MUST/MUST NOT 条款 → 实现位置 → 测试/夹具 的机器可读矩阵。compliance_check.py 校验：每条 spec_quote 必须逐字出现在规范正文；所有 impl/tests 路径必须存在；规范中每一行含 MUST/MUST NOT 的条款（RFC 2119 说明行除外）至少被一条 entry 覆盖；§8 声明的 cases.json 用例数必须与夹具一致。status: covered（有实现且有测试）/ partial（有实现缺完整测试或有口径缺口，note 说明）/ gap（规范有、实现无，note 说明排期）。",
+  "entries": [
+    {
+      "id": "C01",
+      "section": "§2",
+      "level": "MUST",
+      "spec_quote": "服务端 MUST 以 descriptor（而非扫描/注册表）为路由唯一真源",
+      "requirement": "路由以 descriptor 为唯一真源（schema registry 校验 hash → 服务端路由表由注册/descriptor 驱动）",
+      "impl": [
+        "dubbox-transport-http/src/main/java/dev/dubbox/transport/H2Server.java",
+        "dubbox-schema-registry/src/main/java/dev/dubbox/registry/SchemaRegistry.java"
+      ],
+      "tests": [
+        "dubbox-schema-registry/src/test/java/dev/dubbox/registry/SchemaRegistryTest.java",
+        "dubbox-transport-http/src/test/java/dev/dubbox/transport/ConformanceTest.java"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "C02",
+      "section": "§2",
+      "level": "MUST NOT",
+      "spec_quote": "编码差异 MUST NOT 改变错误语义",
+      "requirement": "三种形态共享同一套信封头与错误语义，状态码不得分叉",
+      "impl": [
+        "dubbox-core/src/main/java/dev/dubbox/core/DubboxException.java",
+        "dubbox-transport-http/src/main/java/dev/dubbox/transport/H2Server.java"
+      ],
+      "tests": [
+        "dubbox-transport-http/src/test/java/dev/dubbox/transport/ConformanceTest.java",
+        "dubbox-bridge-dubbo-triple/src/test/java/dev/dubbox/bridge/triple/TripleBridgeTest.java"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "C03",
+      "section": "§2",
+      "level": "MUST",
+      "spec_quote": "单消息上限默认 **4 MiB**",
+      "requirement": "单消息默认 4 MiB 上限，未装配 PolicySource 时同样生效（超限 DUBBOX_MESSAGE_TOO_LARGE）",
+      "impl": [
+        "dubbox-transport-http/src/main/java/dev/dubbox/transport/H2Server.java"
+      ],
+      "tests": [
+        "dubbox-transport-http/src/test/java/dev/dubbox/transport/H2HardeningTest.java",
+        "dubbox-transport-http/src/test/java/dev/dubbox/transport/PolicyLimitsIntegrationTest.java"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "C04",
+      "section": "§2",
+      "level": "MUST",
+      "spec_quote": "单连接并发流上限默认 **100**",
+      "requirement": "SETTINGS_MAX_CONCURRENT_STREAMS=100 宣告并强制；超限 RST_STREAM(REFUSED_STREAM)，不建状态不起线程",
+      "impl": [
+        "dubbox-transport-http/src/main/java/dev/dubbox/transport/H2Server.java"
+      ],
+      "tests": [
+        "dubbox-transport-http/src/test/java/dev/dubbox/transport/H2HardeningTest.java"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "C05",
+      "section": "§2",
+      "level": "MUST",
+      "spec_quote": "抗 DoS 默认限额",
+      "requirement": "抗 DoS 默认限额服务端强制执行（SETTINGS 头列表/头数量/头块字节/速率/请求体累积/全双工入站队列）",
+      "impl": [
+        "dubbox-transport-http/src/main/java/dev/dubbox/transport/H2Server.java",
+        "dubbox-transport-http/src/main/java/dev/dubbox/transport/Hpack.java"
+      ],
+      "tests": [
+        "dubbox-transport-http/src/test/java/dev/dubbox/transport/H2HardeningTest.java"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "C06",
+      "section": "§2",
+      "level": "MUST",
+      "spec_quote": "用同一流上的 `CONTINUATION` 重组头块",
+      "requirement": "HEADERS 未带 END_HEADERS 时按 RFC 9113 §6.10 用 CONTINUATION 重组头块，其他帧插入为协议错误",
+      "impl": [
+        "dubbox-transport-http/src/main/java/dev/dubbox/transport/H2Server.java"
+      ],
+      "tests": [
+        "dubbox-transport-http/src/test/java/dev/dubbox/transport/H2HardeningTest.java"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "C07",
+      "section": "§3",
+      "level": "MUST",
+      "spec_quote": "`dubbox-version` | MUST",
+      "requirement": "dubbox-version 必填且只接受当前大版本，否则 DUBBOX_VERSION_REQUIRED / UNSUPPORTED",
+      "impl": [
+        "dubbox-core/src/main/java/dev/dubbox/core/EnvelopeValidator.java"
+      ],
+      "tests": [
+        "dubbox-core/src/test/java/dev/dubbox/core/EnvelopeValidatorTest.java",
+        "dubbox-transport-http/src/test/java/dev/dubbox/transport/ConformanceTest.java"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "C08",
+      "section": "§3",
+      "level": "MUST",
+      "spec_quote": "`dubbox-deadline` | MUST",
+      "requirement": "dubbox-deadline 必填（Unix ms）、非整数/过期有专属 reason 与基础码",
+      "impl": [
+        "dubbox-core/src/main/java/dev/dubbox/core/EnvelopeValidator.java"
+      ],
+      "tests": [
+        "dubbox-core/src/test/java/dev/dubbox/core/EnvelopeValidatorTest.java",
+        "dubbox-transport-http/src/test/java/dev/dubbox/transport/ConformanceTest.java"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "C09",
+      "section": "§3",
+      "level": "MUST",
+      "spec_quote": "`dubbox-schema-hash` | MUST",
+      "requirement": "dubbox-schema-hash 必填 64 位小写 hex，不一致 → DUBBOX_SCHEMA_MISMATCH（带 expected_hash/actual_hash）",
+      "impl": [
+        "dubbox-core/src/main/java/dev/dubbox/core/EnvelopeValidator.java",
+        "dubbox-schema-registry/src/main/java/dev/dubbox/registry/SchemaRegistry.java",
+        "spec/conformance/proto/dubbox/conformance/v1/echo.proto",
+        "spec/conformance/build_echo.sh",
+        "spec/registry.json"
+      ],
+      "tests": [
+        "dubbox-transport-http/src/test/java/dev/dubbox/transport/ConformanceTest.java",
+        "dubbox-schema-registry/src/test/java/dev/dubbox/registry/SchemaRegistryTest.java",
+        "spec/conformance/echo.pb"
+      ],
+      "status": "covered",
+      "note": "0.5 闭环 F4：口径固定为「整份 FileDescriptorSet 字节（protoc --include_source_info --descriptor_set_out）的 SHA-256」，规范配套 echo.proto/echo.pb（hash a4f44c04…，build_echo.sh 可逐字节复现），已登记 registry.json 并入 ci.sh verify/lint 门禁"
+    },
+    {
+      "id": "C10",
+      "section": "§3",
+      "level": "MUST",
+      "spec_quote": "写方法 MUST",
+      "requirement": "写方法缺少 dubbox-idempotency-key 必须拒绝（DUBBOX_IDEMPOTENCY_KEY_REQUIRED），同键重复调用幂等",
+      "impl": [
+        "dubbox-core/src/main/java/dev/dubbox/core/EnvelopeValidator.java",
+        "dubbox-transport-http/src/main/java/dev/dubbox/transport/H2Server.java"
+      ],
+      "tests": [
+        "dubbox-transport-http/src/test/java/dev/dubbox/transport/ConformanceTest.java"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "C11",
+      "section": "§3",
+      "level": "MUST",
+      "spec_quote": "Agent 调用 MUST",
+      "requirement": "Agent 调用必须携带 dubbox-budget，缺失/验签失败/超限按 §5 处理",
+      "impl": [
+        "dubbox-core/src/main/java/dev/dubbox/core/Budget.java"
+      ],
+      "tests": [
+        "dubbox-core/src/test/java/dev/dubbox/core/BudgetTest.java"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "C12",
+      "section": "§3",
+      "level": "MUST NOT",
+      "spec_quote": "`dubbox-principal` | MUST NOT 由客户端设置",
+      "requirement": "dubbox-principal 不得由客户端设置（DUBBOX_PRINCIPAL_CLIENT_SUPPLIED），服务端只认传输层注入",
+      "impl": [
+        "dubbox-core/src/main/java/dev/dubbox/core/EnvelopeValidator.java"
+      ],
+      "tests": [
+        "dubbox-transport-http/src/test/java/dev/dubbox/transport/ConformanceTest.java",
+        "dubbox-transport-http/src/test/java/dev/dubbox/transport/HeaderValidationTest.java"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "C13",
+      "section": "§3",
+      "level": "MUST",
+      "spec_quote": "**未知 `dubbox-*` 头 MUST 拒绝**",
+      "requirement": "未知 dubbox-* 头必须拒绝（DUBBOX_UNKNOWN_HEADER，metadata 带 header）；非 dubbox- 前缀未知头忽略",
+      "impl": [
+        "dubbox-core/src/main/java/dev/dubbox/core/EnvelopeValidator.java"
+      ],
+      "tests": [
+        "dubbox-transport-http/src/test/java/dev/dubbox/transport/HeaderValidationTest.java",
+        "dubbox-transport-http/src/test/java/dev/dubbox/transport/ConformanceTest.java"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "C14",
+      "section": "§3",
+      "level": "MUST",
+      "spec_quote": "任何应用层自设 MUST 拒绝",
+      "requirement": "dubbox-principal 只由传输层写入，应用层自设必须拒绝；缺省 mTLS 时该头必须不存在",
+      "impl": [
+        "dubbox-core/src/main/java/dev/dubbox/core/EnvelopeValidator.java",
+        "dubbox-core/src/main/java/dev/dubbox/core/gov/SpiffePrincipals.java"
+      ],
+      "tests": [
+        "dubbox-transport-http/src/test/java/dev/dubbox/transport/ConformanceTest.java",
+        "dubbox-transport-http/src/test/java/dev/dubbox/transport/GovernanceIntegrationTest.java"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "C15",
+      "section": "§3",
+      "level": "MUST",
+      "spec_quote": "信封头 MUST 表现为普通 HTTP 头",
+      "requirement": "对 gRPC/Connect/gRPC-Web 客户端，信封头是普通 HTTP 头，不破坏既有客户端表达",
+      "impl": [
+        "dubbox-transport-http/src/main/java/dev/dubbox/transport/H2Server.java"
+      ],
+      "tests": [
+        "dubbox-transport-http/src/test/java/dev/dubbox/transport/GrpcCompatTest.java"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "C16",
+      "section": "§4",
+      "level": "MUST",
+      "spec_quote": "每个错误 MUST 携带",
+      "requirement": "每个错误必有 retryable、retry_after_ms（≥0）、fix_hint",
+      "impl": [
+        "dubbox-core/src/main/java/dev/dubbox/core/DubboxException.java"
+      ],
+      "tests": [
+        "dubbox-transport-http/src/test/java/dev/dubbox/transport/WireErrorParseTest.java",
+        "spec/conformance/validate.py"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "C17",
+      "section": "§4.1",
+      "level": "MUST",
+      "spec_quote": "Dubbox 服务端 MUST 用同一映射",
+      "requirement": "JSON 形态 gRPC↔HTTP 映射统一，禁止 500 兜底",
+      "impl": [
+        "dubbox-core/src/main/java/dev/dubbox/core/DubboxException.java",
+        "dubbox-transport-http/src/main/java/dev/dubbox/transport/H2Server.java"
+      ],
+      "tests": [
+        "dubbox-transport-http/src/test/java/dev/dubbox/transport/WireErrorParseTest.java",
+        "dubbox-transport-http/src/test/java/dev/dubbox/transport/ConformanceTest.java"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "C18",
+      "section": "§4.4",
+      "level": "MUST",
+      "spec_quote": "MUST 出现在响应头",
+      "requirement": "trailers-only 时 grpc-status/grpc-message 与 ErrorInfo 摘要必须出现在响应头",
+      "impl": [
+        "dubbox-transport-http/src/main/java/dev/dubbox/transport/H2Server.java"
+      ],
+      "tests": [
+        "dubbox-transport-http/src/test/java/dev/dubbox/transport/ConformanceTest.java",
+        "dubbox-transport-http/src/test/java/dev/dubbox/transport/GrpcCompatTest.java"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "C19",
+      "section": "§4.4",
+      "level": "MUST",
+      "spec_quote": "任何形态的 MUST 至少可解析出",
+      "requirement": "禁止裸错误串：任何形态至少可解析出 code/grpc/retryable/fix_hint",
+      "impl": [
+        "dubbox-transport-http/src/main/java/dev/dubbox/transport/H2Server.java",
+        "dubbox-core/src/main/java/dev/dubbox/core/DubboxException.java"
+      ],
+      "tests": [
+        "dubbox-transport-http/src/test/java/dev/dubbox/transport/WireErrorParseTest.java"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "C20",
+      "section": "§4.4.1",
+      "level": "MUST",
+      "spec_quote": "SDK MUST 按下表归一化",
+      "requirement": "客户端容错读取 trailer 头：畸形值归一化且不得抛未受检异常（三语言同口径）",
+      "impl": [
+        "sdks/go/client.go",
+        "sdks/typescript/src/index.ts"
+      ],
+      "tests": [
+        "sdks/go/wire_parse_test.go",
+        "sdks/typescript/test/conformance.test.ts",
+        "dubbox-transport-http/src/test/java/dev/dubbox/transport/WireErrorParseTest.java"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "C21",
+      "section": "§4.5",
+      "level": "MUST",
+      "spec_quote": "服务端 MUST 在解码/调用 handler 之前检查请求体长度",
+      "requirement": "max_message_bytes 在 handler 前检查，超限 DUBBOX_MESSAGE_TOO_LARGE（8/413，metadata limit_bytes/actual_bytes）",
+      "impl": [
+        "dubbox-transport-http/src/main/java/dev/dubbox/transport/H2Server.java"
+      ],
+      "tests": [
+        "dubbox-transport-http/src/test/java/dev/dubbox/transport/PolicyLimitsIntegrationTest.java",
+        "dubbox-transport-http/src/test/java/dev/dubbox/transport/H2HardeningTest.java"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "C22",
+      "section": "§4.5",
+      "level": "MUST",
+      "spec_quote": "metadata MUST 带 `limit_qps`、`retry_after_ms`",
+      "requirement": "max_qps_per_principal 令牌桶（容量=配额，补充=配额/秒，拒绝不排队），超限 DUBBOX_RATE_LIMITED（8/429，retryable=true）",
+      "impl": [
+        "dubbox-transport-http/src/main/java/dev/dubbox/transport/H2Server.java",
+        "dubbox-core/src/main/java/dev/dubbox/core/gov/QpsLimiter.java"
+      ],
+      "tests": [
+        "dubbox-transport-http/src/test/java/dev/dubbox/transport/PolicyLimitsIntegrationTest.java",
+        "dubbox-core/src/test/java/dev/dubbox/core/gov/QpsLimiterTest.java"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "C23",
+      "section": "§4.5",
+      "level": "MUST",
+      "spec_quote": "metadata MUST 带 `limit_bytes`、`actual_bytes`",
+      "requirement": "DUBBOX_MESSAGE_TOO_LARGE metadata 必须带 limit_bytes、actual_bytes，fix_hint 必填",
+      "impl": [
+        "dubbox-core/src/main/java/dev/dubbox/core/DubboxException.java"
+      ],
+      "tests": [
+        "dubbox-transport-http/src/test/java/dev/dubbox/transport/ConformanceTest.java",
+        "dubbox-transport-http/src/test/java/dev/dubbox/transport/PolicyLimitsIntegrationTest.java"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "C24",
+      "section": "§5",
+      "level": "MUST",
+      "spec_quote": "MUST 校验签名并扣减，MUST NOT 签发",
+      "requirement": "预算令牌只在控制面/网关签发；数据面只校验与扣减，不得签发",
+      "impl": [
+        "dubbox-core/src/main/java/dev/dubbox/core/Budget.java"
+      ],
+      "tests": [
+        "dubbox-core/src/test/java/dev/dubbox/core/BudgetTest.java"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "C25",
+      "section": "§5",
+      "level": "MUST",
+      "spec_quote": "metadata MUST 带 `scope`",
+      "requirement": "预算超限 DUBBOX_BUDGET_EXHAUSTED 的 metadata 必带 scope/limit/retry_after_ms 与 fix_hint",
+      "impl": [
+        "dubbox-core/src/main/java/dev/dubbox/core/Budget.java",
+        "dubbox-core/src/main/java/dev/dubbox/core/DubboxException.java"
+      ],
+      "tests": [
+        "dubbox-core/src/test/java/dev/dubbox/core/BudgetTest.java",
+        "dubbox-transport-http/src/test/java/dev/dubbox/transport/ConformanceTest.java"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "C26",
+      "section": "§5",
+      "level": "MUST",
+      "spec_quote": "减至 0 后的再调用 MUST 拒绝（scope=depth）",
+      "requirement": "dubbox-budget depth 逐跳递减，减到 0 后再调用拒绝（scope=depth）",
+      "impl": [
+        "dubbox-core/src/main/java/dev/dubbox/core/Budget.java"
+      ],
+      "tests": [
+        "dubbox-core/src/test/java/dev/dubbox/core/BudgetTest.java"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "C27",
+      "section": "§5",
+      "level": "MUST",
+      "spec_quote": "预算超限 MUST 为 `false`",
+      "requirement": "预算超限 retryable 必须为 false，retry_after_ms 指向新令牌/配额窗口",
+      "impl": [
+        "dubbox-core/src/main/java/dev/dubbox/core/Budget.java",
+        "dubbox-core/src/main/java/dev/dubbox/core/DubboxException.java"
+      ],
+      "tests": [
+        "dubbox-core/src/test/java/dev/dubbox/core/BudgetTest.java"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "C28",
+      "section": "§6",
+      "level": "MUST",
+      "spec_quote": "缺 `dubbox-idempotency-key` 时服务端 MUST 拒绝",
+      "requirement": "写调用缺幂等键时服务端必须拒绝，且不参与自动重试",
+      "impl": [
+        "dubbox-core/src/main/java/dev/dubbox/core/EnvelopeValidator.java"
+      ],
+      "tests": [
+        "dubbox-transport-http/src/test/java/dev/dubbox/transport/ConformanceTest.java"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "C29",
+      "section": "§6",
+      "level": "MUST",
+      "spec_quote": "服务端 MUST 记录 Ledger",
+      "requirement": "服务端 Ledger 记录元数据+分类+哈希，不落 payload 原文",
+      "impl": [
+        "dubbox-core/src/main/java/dev/dubbox/core/gov/JsonlCallLedger.java",
+        "dubbox-transport-http/src/main/java/dev/dubbox/transport/H2Server.java"
+      ],
+      "tests": [
+        "dubbox-transport-http/src/test/java/dev/dubbox/transport/GovernanceIntegrationTest.java",
+        "dubbox-core/src/test/java/dev/dubbox/core/gov/AsyncCallLedgerTest.java"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "C30",
+      "section": "§7",
+      "level": "MUST NOT",
+      "spec_quote": "gRPC、Connect、gRPC-Web、Envoy、grpcurl MUST NOT 因其报错",
+      "requirement": "信封头对 gRPC/Connect/gRPC-Web/Envoy/grpcurl 表现为普通 HTTP 头，不得因其报错",
+      "impl": [
+        "dubbox-transport-http/src/main/java/dev/dubbox/transport/H2Server.java"
+      ],
+      "tests": [
+        "dubbox-transport-http/src/test/java/dev/dubbox/transport/GrpcCompatTest.java"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "C31",
+      "section": "§7.2",
+      "level": "MUST",
+      "spec_quote": "桥 MUST 将后端错误补全为结构化错误体",
+      "requirement": "桥把后端错误补全为结构化错误体（ErrorInfo + retryable/retry_after_ms/fix_hint），trailers-only 裸文本不合格",
+      "impl": [
+        "dubbox-bridge-dubbo-triple/src/main/java/dev/dubbox/bridge/triple/TripleBridge.java",
+        "dubbox-bridge-dubbo/src/main/java/dev/dubbox/bridge/dubbo/DubboBridge.java"
+      ],
+      "tests": [
+        "dubbox-bridge-dubbo-triple/src/test/java/dev/dubbox/bridge/triple/TripleBridgeTest.java",
+        "dubbox-bridge-dubbo/src/test/java/dev/dubbox/bridge/dubbo/DubboBridgeTest.java"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "C32",
+      "section": "§7.2",
+      "level": "MUST",
+      "spec_quote": "桥 MUST 统一 JSON 与 gRPC 的状态码映射",
+      "requirement": "桥统一 JSON 与 gRPC 状态码映射（消灭 E3 观察到的 500 分叉）",
+      "impl": [
+        "dubbox-bridge-dubbo-triple/src/main/java/dev/dubbox/bridge/triple/TripleErrors.java",
+        "dubbox-bridge-dubbo/src/main/java/dev/dubbox/bridge/dubbo/DubboErrors.java"
+      ],
+      "tests": [
+        "dubbox-bridge-dubbo-triple/src/test/java/dev/dubbox/bridge/triple/TripleBridgeTest.java",
+        "dubbox-bridge-dubbo/src/test/java/dev/dubbox/bridge/dubbo/DubboBridgeTest.java"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "C33",
+      "section": "§7.2",
+      "level": "MUST",
+      "spec_quote": "MUST 禁止同一方法重复登记映射",
+      "requirement": "从 descriptor 生成的多形态端点禁止同一方法重复登记映射（E3 ImplBase 歧义）",
+      "impl": [
+        "dubbox-transport-http/src/main/java/dev/dubbox/transport/H2Server.java"
+      ],
+      "tests": [
+        "dubbox-transport-http/src/test/java/dev/dubbox/transport/ConformanceTest.java"
+      ],
+      "status": "covered",
+      "note": "0.5 闭环：H2Server.register*/registerStream*/registerDuplex*/registerBridge* 对已登记路径显式抛 IllegalStateException（拒绝重复登记，保留首注册），ConformanceTest 断言"
+    },
+    {
+      "id": "C34",
+      "section": "§7.3",
+      "level": "MUST",
+      "spec_quote": "存量调用方（不带信封头）调用迁移桥 MUST 可通",
+      "requirement": "存量调用方（不带信封头）调迁移桥可通；原生端点缺必填头必须拒绝（两种行为按端点能力声明）",
+      "impl": [
+        "dubbox-transport-http/src/main/java/dev/dubbox/transport/H2Server.java"
+      ],
+      "tests": [
+        "dubbox-transport-http/src/test/java/dev/dubbox/transport/ConformanceTest.java",
+        "dubbox-bridge-dubbo-triple/src/test/java/dev/dubbox/bridge/triple/TripleBridgeTest.java"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "C35",
+      "section": "§7.3",
+      "level": "MUST",
+      "spec_quote": "Dubbox 原生服务端对缺失必填头 MUST 拒绝",
+      "requirement": "Dubbox 原生服务端缺必填信封头必须拒绝（DUBBOX_VERSION_REQUIRED 等），不得与迁移桥混淆",
+      "impl": [
+        "dubbox-core/src/main/java/dev/dubbox/core/EnvelopeValidator.java"
+      ],
+      "tests": [
+        "dubbox-transport-http/src/test/java/dev/dubbox/transport/ConformanceTest.java",
+        "dubbox-core/src/test/java/dev/dubbox/core/EnvelopeValidatorTest.java"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "C36",
+      "section": "§7.4",
+      "level": "MUST",
+      "spec_quote": "时 MUST 返回 `DUBBOX_BRIDGE_BAD_REQUEST`",
+      "requirement": "桥端点请求体非法时返回 DUBBOX_BRIDGE_BAD_REQUEST（3/400，retryable=false），不得透传后端异常",
+      "impl": [
+        "dubbox-bridge-dubbo-triple/src/main/java/dev/dubbox/bridge/triple/TripleBridge.java",
+        "dubbox-bridge-dubbo/src/main/java/dev/dubbox/bridge/dubbo/DubboBridge.java"
+      ],
+      "tests": [
+        "dubbox-bridge-dubbo-triple/src/test/java/dev/dubbox/bridge/triple/TripleBridgeTest.java",
+        "dubbox-bridge-dubbo/src/test/java/dev/dubbox/bridge/dubbo/DubboBridgeTest.java"
+      ],
+      "status": "covered"
+    }
+  ]
+}

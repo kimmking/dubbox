@@ -1,5 +1,5 @@
 {
- "$comment": "Dubbox/1 conformance 用例 0.1。来源：experiments/e1-interop（50/50 断言的 13 用例）+ experiments/e4-agent（预算超限）。accept 用例的 headers 必须通过 envelope-headers.schema.json；reject 用例必须违反信封（schema 校验失败或命中 forbidden 列表）且 expected_error 必须通过 error-body.schema.json。",
+ "$comment": "Dubbox/1 conformance 用例 0.5。来源：experiments/e1-interop（50/50 断言的 13 用例）+ experiments/e4-agent（预算超限）。accept 用例的 headers 必须通过 envelope-headers.schema.json；reject 用例必须违反信封（schema 校验失败或命中 forbidden 列表）且 expected_error 必须通过 error-body.schema.json。 0.5：server_side/流式用例增加 endpoint/body_bytes/prime_calls/repeat_calls/grpc_timeout/stats_endpoint 执行字段（供 spec/conformance/runner.py 中立执行器夹具驱动；0.5 补全所有 reject 用例的 endpoint（GA-02 关闭：客户端 reject 用例目标端点不再由执行器猜测），三语言测试不读取）。",
  "transport_modes": [
   "grpc",
   "connect",
@@ -22,7 +22,7 @@
     "headers": {
      "dubbox-version": "1",
      "dubbox-deadline": "1799999999000",
-     "dubbox-schema-hash": "f68924144f6a6112383e0e3287dfb9452a591fde4f20353684e325eebef359cc",
+     "dubbox-schema-hash": "a4f44c04c3d9ec5208eb34f635373dc29bebf0ae76f1021011e656ddcb8b97ff",
      "dubbox-tenant": "acme",
      "dubbox-intent": "task-42",
      "x-dubbox-method-kind": "read"
@@ -44,7 +44,7 @@
     "headers": {
      "dubbox-version": "1",
      "dubbox-deadline": "1799999999000",
-     "dubbox-schema-hash": "f68924144f6a6112383e0e3287dfb9452a591fde4f20353684e325eebef359cc",
+     "dubbox-schema-hash": "a4f44c04c3d9ec5208eb34f635373dc29bebf0ae76f1021011e656ddcb8b97ff",
      "dubbox-idempotency-key": "ord-8f3c2a",
      "x-dubbox-method-kind": "write"
     }
@@ -63,9 +63,10 @@
    "request": {
     "headers": {
      "dubbox-version": "1",
-     "dubbox-schema-hash": "f68924144f6a6112383e0e3287dfb9452a591fde4f20353684e325eebef359cc"
+     "dubbox-schema-hash": "a4f44c04c3d9ec5208eb34f635373dc29bebf0ae76f1021011e656ddcb8b97ff"
     },
-    "violation": "dubbox-deadline missing"
+    "violation": "dubbox-deadline missing",
+    "endpoint": "/dubbox.conformance.v1.Echo/Echo"
    },
    "expected_error": {
     "code": "DUBBOX_DEADLINE_REQUIRED",
@@ -87,9 +88,10 @@
     "headers": {
      "dubbox-version": "1",
      "dubbox-deadline": "1600000000000",
-     "dubbox-schema-hash": "f68924144f6a6112383e0e3287dfb9452a591fde4f20353684e325eebef359cc"
+     "dubbox-schema-hash": "a4f44c04c3d9ec5208eb34f635373dc29bebf0ae76f1021011e656ddcb8b97ff"
     },
-    "violation": "deadline in the past"
+    "violation": "deadline in the past",
+    "endpoint": "/dubbox.conformance.v1.Echo/Echo"
    },
    "expected_error": {
     "code": "DUBBOX_DEADLINE_EXPIRED",
@@ -113,10 +115,11 @@
     "headers": {
      "dubbox-version": "1",
      "dubbox-deadline": "1799999999000",
-     "dubbox-schema-hash": "f68924144f6a6112383e0e3287dfb9452a591fde4f20353684e325eebef359cc",
+     "dubbox-schema-hash": "a4f44c04c3d9ec5208eb34f635373dc29bebf0ae76f1021011e656ddcb8b97ff",
      "dubbox-tyop-header": "oops"
     },
-    "violation": "unknown dubbox-* header"
+    "violation": "unknown dubbox-* header",
+    "endpoint": "/dubbox.conformance.v1.Echo/Echo"
    },
    "expected_error": {
     "code": "DUBBOX_UNKNOWN_HEADER",
@@ -140,10 +143,11 @@
     "headers": {
      "dubbox-version": "1",
      "dubbox-deadline": "1799999999000",
-     "dubbox-schema-hash": "f68924144f6a6112383e0e3287dfb9452a591fde4f20353684e325eebef359cc",
+     "dubbox-schema-hash": "a4f44c04c3d9ec5208eb34f635373dc29bebf0ae76f1021011e656ddcb8b97ff",
      "dubbox-principal": "spiffe://evil/ns/default/sa/fake"
     },
-    "violation": "client-supplied principal"
+    "violation": "client-supplied principal",
+    "endpoint": "/dubbox.conformance.v1.Echo/Echo"
    },
    "expected_error": {
     "code": "DUBBOX_PRINCIPAL_CLIENT_SUPPLIED",
@@ -167,7 +171,8 @@
      "dubbox-deadline": "1799999999000",
      "dubbox-schema-hash": "0000000000000000000000000000000000000000000000000000000000000000"
     },
-    "violation": "schema hash mismatch"
+    "violation": "schema hash mismatch",
+    "endpoint": "/dubbox.conformance.v1.Echo/Echo"
    },
    "expected_error": {
     "code": "DUBBOX_SCHEMA_MISMATCH",
@@ -179,7 +184,7 @@
     "retry_after_ms": 0,
     "fix_hint": "Regenerate the client stub from the published descriptor.",
     "details": {
-     "expected_hash": "f68924144f6a6112383e0e3287dfb9452a591fde4f20353684e325eebef359cc",
+     "expected_hash": "a4f44c04c3d9ec5208eb34f635373dc29bebf0ae76f1021011e656ddcb8b97ff",
      "actual_hash": "0000000000000000000000000000000000000000000000000000000000000000"
     }
    }
@@ -192,10 +197,11 @@
     "headers": {
      "dubbox-version": "1",
      "dubbox-deadline": "1799999999000",
-     "dubbox-schema-hash": "f68924144f6a6112383e0e3287dfb9452a591fde4f20353684e325eebef359cc",
+     "dubbox-schema-hash": "a4f44c04c3d9ec5208eb34f635373dc29bebf0ae76f1021011e656ddcb8b97ff",
      "x-dubbox-method-kind": "write"
     },
-    "violation": "write without idempotency-key"
+    "violation": "write without idempotency-key",
+    "endpoint": "/dubbox.conformance.v1.Echo/Create"
    },
    "expected_error": {
     "code": "DUBBOX_IDEMPOTENCY_KEY_REQUIRED",
@@ -207,7 +213,7 @@
     "retry_after_ms": 0,
     "fix_hint": "Attach a stable dubbox-idempotency-key to make the write retry-safe.",
     "details": {
-     "method": "/dubbox.conformance.v1.Echo/Create"
+     "method": "dubbox.conformance.v1.Echo/Create"
     }
    }
   },
@@ -219,10 +225,12 @@
     "headers": {
      "dubbox-version": "1",
      "dubbox-deadline": "1799999999000",
-     "dubbox-schema-hash": "f68924144f6a6112383e0e3287dfb9452a591fde4f20353684e325eebef359cc"
+     "dubbox-schema-hash": "a4f44c04c3d9ec5208eb34f635373dc29bebf0ae76f1021011e656ddcb8b97ff"
     },
     "server_side": true,
-    "violation": "server-side error (request envelope itself is valid; body 5242880 B > policy max_message_bytes 4194304)"
+    "violation": "server-side error (request envelope itself is valid; body 5242880 B > policy max_message_bytes 4194304)",
+    "endpoint": "/dubbox.conformance.v1.Echo/TooLarge",
+    "body_bytes": 5242880
    },
    "expected_error": {
     "code": "DUBBOX_MESSAGE_TOO_LARGE",
@@ -247,10 +255,12 @@
     "headers": {
      "dubbox-version": "1",
      "dubbox-deadline": "1799999999000",
-     "dubbox-schema-hash": "f68924144f6a6112383e0e3287dfb9452a591fde4f20353684e325eebef359cc"
+     "dubbox-schema-hash": "a4f44c04c3d9ec5208eb34f635373dc29bebf0ae76f1021011e656ddcb8b97ff"
     },
     "server_side": true,
-    "violation": "server-side error (request envelope itself is valid; principal exceeded policy max_qps_per_principal=50)"
+    "violation": "server-side error (request envelope itself is valid; principal exceeded policy max_qps_per_principal=50)",
+    "endpoint": "/dubbox.conformance.v1.Echo/RateLimit",
+    "prime_calls": 55
    },
    "expected_error": {
     "code": "DUBBOX_RATE_LIMITED",
@@ -275,11 +285,12 @@
     "headers": {
      "dubbox-version": "1",
      "dubbox-deadline": "1799999999000",
-     "dubbox-schema-hash": "f68924144f6a6112383e0e3287dfb9452a591fde4f20353684e325eebef359cc",
+     "dubbox-schema-hash": "a4f44c04c3d9ec5208eb34f635373dc29bebf0ae76f1021011e656ddcb8b97ff",
      "dubbox-tenant": "blocked-tenant"
     },
     "server_side": true,
-    "violation": "server-side error (request envelope itself is valid)"
+    "violation": "server-side error (request envelope itself is valid)",
+    "endpoint": "/dubbox.conformance.v1.Echo/Deny"
    },
    "expected_error": {
     "code": "DUBBOX_POLICY_DENIED",
@@ -303,12 +314,13 @@
     "headers": {
      "dubbox-version": "1",
      "dubbox-deadline": "1799999999000",
-     "dubbox-schema-hash": "f68924144f6a6112383e0e3287dfb9452a591fde4f20353684e325eebef359cc",
-     "dubbox-budget": "v1;id=tok-budget-3;calls=3;bytes=1048576;cost=500000;depth=3;sig=f68924144f6a6112383e0e3287dfb9452a591fde4f20353684e325eebef359cc",
+     "dubbox-schema-hash": "a4f44c04c3d9ec5208eb34f635373dc29bebf0ae76f1021011e656ddcb8b97ff",
+     "dubbox-budget": "v1;id=tok-budget-3;calls=3;bytes=1048576;cost=500000;depth=3;sig=a4f44c04c3d9ec5208eb34f635373dc29bebf0ae76f1021011e656ddcb8b97ff",
      "dubbox-intent": "task-99"
     },
     "server_side": true,
-    "violation": "server-side error (request envelope itself is valid)"
+    "violation": "server-side error (request envelope itself is valid)",
+    "endpoint": "/dubbox.conformance.v1.Echo/Budget"
    },
    "expected_error": {
     "code": "DUBBOX_BUDGET_EXHAUSTED",
@@ -335,10 +347,11 @@
     "headers": {
      "dubbox-version": "1",
      "dubbox-deadline": "1799999999000",
-     "dubbox-schema-hash": "f68924144f6a6112383e0e3287dfb9452a591fde4f20353684e325eebef359cc"
+     "dubbox-schema-hash": "a4f44c04c3d9ec5208eb34f635373dc29bebf0ae76f1021011e656ddcb8b97ff"
     },
     "server_side": true,
-    "violation": "server-side error (request envelope itself is valid)"
+    "violation": "server-side error (request envelope itself is valid)",
+    "endpoint": "/dubbox.conformance.v1.Echo/Passthrough"
    },
    "expected_error": {
     "code": "DUBBOX_SIMULATED",
@@ -361,7 +374,7 @@
     "headers": {
      "dubbox-version": "1",
      "dubbox-deadline": "1799999999000",
-     "dubbox-schema-hash": "f68924144f6a6112383e0e3287dfb9452a591fde4f20353684e325eebef359cc"
+     "dubbox-schema-hash": "a4f44c04c3d9ec5208eb34f635373dc29bebf0ae76f1021011e656ddcb8b97ff"
     }
    },
    "expect": {
@@ -383,7 +396,7 @@
     "headers": {
      "dubbox-version": "1",
      "dubbox-deadline": "1799999999000",
-     "dubbox-schema-hash": "f68924144f6a6112383e0e3287dfb9452a591fde4f20353684e325eebef359cc"
+     "dubbox-schema-hash": "a4f44c04c3d9ec5208eb34f635373dc29bebf0ae76f1021011e656ddcb8b97ff"
     }
    },
    "expect": {
@@ -400,7 +413,7 @@
     "headers": {
      "dubbox-version": "1",
      "dubbox-deadline": "1799999999000",
-     "dubbox-schema-hash": "f68924144f6a6112383e0e3287dfb9452a591fde4f20353684e325eebef359cc"
+     "dubbox-schema-hash": "a4f44c04c3d9ec5208eb34f635373dc29bebf0ae76f1021011e656ddcb8b97ff"
     }
    },
    "expect": {
@@ -418,7 +431,7 @@
     "headers": {
      "dubbox-version": "1",
      "dubbox-deadline": "1799999999000",
-     "dubbox-schema-hash": "f68924144f6a6112383e0e3287dfb9452a591fde4f20353684e325eebef359cc"
+     "dubbox-schema-hash": "a4f44c04c3d9ec5208eb34f635373dc29bebf0ae76f1021011e656ddcb8b97ff"
     }
    },
    "expect": {
@@ -436,8 +449,9 @@
     "headers": {
      "dubbox-version": "1",
      "dubbox-deadline": "1799999999000",
-     "dubbox-schema-hash": "f68924144f6a6112383e0e3287dfb9452a591fde4f20353684e325eebef359cc"
-    }
+     "dubbox-schema-hash": "a4f44c04c3d9ec5208eb34f635373dc29bebf0ae76f1021011e656ddcb8b97ff"
+    },
+    "stats_endpoint": "/dubbox.conformance.v1.Echo/StreamStats"
    },
    "expect": {
     "grpc": "cancelled",
@@ -455,8 +469,9 @@
     "headers": {
      "dubbox-version": "1",
      "dubbox-deadline": "1799999999000",
-     "dubbox-schema-hash": "f68924144f6a6112383e0e3287dfb9452a591fde4f20353684e325eebef359cc"
-    }
+     "dubbox-schema-hash": "a4f44c04c3d9ec5208eb34f635373dc29bebf0ae76f1021011e656ddcb8b97ff"
+    },
+    "grpc_timeout": "200m"
    },
    "expect": {
     "grpc": "deadline_exceeded",
@@ -472,11 +487,13 @@
     "headers": {
      "dubbox-version": "1",
      "dubbox-deadline": "1799999999000",
-     "dubbox-schema-hash": "f68924144f6a6112383e0e3287dfb9452a591fde4f20353684e325eebef359cc",
-     "dubbox-budget": "v1;id=tok-budget-3;calls=3;bytes=1048576;cost=500000;depth=3;sig=f68924144f6a6112383e0e3287dfb9452a591fde4f20353684e325eebef359cc"
+     "dubbox-schema-hash": "a4f44c04c3d9ec5208eb34f635373dc29bebf0ae76f1021011e656ddcb8b97ff",
+     "dubbox-budget": "v1;id=tok-budget-3;calls=3;bytes=1048576;cost=500000;depth=3;sig=a4f44c04c3d9ec5208eb34f635373dc29bebf0ae76f1021011e656ddcb8b97ff"
     },
     "server_side": true,
-    "violation": "server-side error (request envelope itself is valid)"
+    "violation": "server-side error (request envelope itself is valid)",
+    "endpoint": "/dubbox.conformance.v1.Echo/BudgetCalls",
+    "repeat_calls": 4
    },
    "expected_error": {
     "code": "DUBBOX_BUDGET_EXHAUSTED",
@@ -508,7 +525,7 @@
     "headers": {
      "dubbox-version": "1",
      "dubbox-deadline": "1799999999000",
-     "dubbox-schema-hash": "f68924144f6a6112383e0e3287dfb9452a591fde4f20353684e325eebef359cc",
+     "dubbox-schema-hash": "a4f44c04c3d9ec5208eb34f635373dc29bebf0ae76f1021011e656ddcb8b97ff",
      "x-fz-ctrl": "a\nb"
     }
    },

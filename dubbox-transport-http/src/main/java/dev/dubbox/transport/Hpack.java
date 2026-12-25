@@ -265,19 +265,23 @@ final class Hpack {
         if (val < mask) return val;
         int shift = 0;
         while (true) {
+            if (pos >= end) throw new IllegalArgumentException("truncated integer"); // 主题 11：不得越界读 payload 残留字节
             int b = block[pos++] & 0xFF;
             val += (b & 0x7F) << shift;
             if ((b & 0x80) == 0) return val;
             shift += 7;
+            if (shift > 28) throw new IllegalArgumentException("integer overflow");
         }
     }
 
     private String readString() {
         byte[] block = this.block;
+        if (pos >= end) throw new IllegalArgumentException("truncated string");
         int b = block[pos++] & 0xFF;
         boolean huff = (b & 0x80) != 0;
         int len = readInt(b & 0x7F, 7);
         int start = pos;
+        if (len < 0 || start + len > end) throw new IllegalArgumentException("truncated string data");
         pos += len;
         if (huff) return huffman(block, start, len);
         return new String(block, start, len, java.nio.charset.StandardCharsets.ISO_8859_1);

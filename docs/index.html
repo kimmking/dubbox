@@ -1,0 +1,4726 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dubbox 详细文档集 — 背景、设计、功能与性能实测</title>
+<style>
+:root{
+  --navy:#0B1F3A; --navy2:#12305A; --navy3:#1E4A86;
+  --ink:#16202E; --muted:#5A6779; --faint:#8A97AB;
+  --line:#E3E8EF; --paper:#F6F5F1; --card:#FFFFFF;
+  --gold:#B8892B; --gold-soft:#FBF3DF; --gold-line:#E7D3A6;
+  --red:#B3261E; --red-soft:#FCEEEC;
+  --green:#1E6B4F; --green-soft:#E9F5EF;
+  --blue:#1F4B8F; --blue-soft:#EAF1FB;
+  --teal:#0B6B69; --teal-soft:#E8F5F4;
+  --mono:"SF Mono",ui-monospace,Menlo,Consolas,"Liberation Mono",monospace;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:22px}
+body{
+  margin:0;background:var(--paper);color:var(--ink);
+  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;
+  font-size:15.5px;line-height:1.82;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;
+}
+::selection{background:#F3E2B8;color:#0B1F3A}
+.progress{position:fixed;top:0;left:0;height:3px;width:0;background:linear-gradient(90deg,#B8892B,#E7C77A);z-index:99;transition:width .08s linear}
+
+/* layout */
+.layout{display:grid;grid-template-columns:296px minmax(0,1fr);min-height:100vh}
+.sidebar{
+  position:sticky;top:0;height:100vh;overflow-y:auto;padding:22px 16px 28px;
+  background:linear-gradient(170deg,#071324 0%,#0B1F3A 55%,#112B50 100%);color:#D6E1EF;
+  border-right:1px solid rgba(255,255,255,.08);scrollbar-width:thin;scrollbar-color:#2A4468 transparent;
+}
+.brand{display:flex;align-items:center;gap:10px;padding:0 6px 14px;border-bottom:1px solid rgba(255,255,255,.1);margin-bottom:14px}
+.brand-mark{width:30px;height:30px;border-radius:8px;background:linear-gradient(135deg,#E7C77A,#B8892B);color:#0B1F3A;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:15px}
+.brand-text b{display:block;color:#fff;font-size:14.5px;letter-spacing:.04em}
+.brand-text span{display:block;color:#9FB2CB;font-size:11.5px;letter-spacing:.08em}
+.search{width:100%;margin:4px 0 14px;padding:8px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.06);color:#EAF0F8;font-size:12.5px;outline:none}
+.search::placeholder{color:#8195AF}
+.search:focus{border-color:#E7C77A;background:rgba(255,255,255,.09)}
+.nav-doc{margin:0 0 4px}
+.nav-doc-link{display:block;padding:8px 10px;border-radius:8px;color:#F0F5FB;font-weight:700;font-size:13.5px;text-decoration:none;letter-spacing:.01em}
+.nav-doc-link:hover{background:rgba(255,255,255,.08)}
+.nav-doc-link.active{background:rgba(231,199,122,.15);color:#E7C77A;box-shadow:inset 2px 0 0 #E7C77A}
+.nav-sub{margin:2px 0 10px 10px;padding-left:8px;border-left:1px solid rgba(255,255,255,.12)}
+.nav-sub-link{display:block;padding:4px 8px;border-radius:6px;color:#AFC0D6;font-size:12.2px;line-height:1.5;text-decoration:none}
+.nav-sub-link.lvl3{padding-left:18px;font-size:11.8px;color:#93A8C2}
+.nav-sub-link:hover{color:#fff;background:rgba(255,255,255,.06)}
+.nav-sub-link.active{color:#E7C77A}
+.sidebar-note{margin-top:18px;padding:12px;border-radius:10px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);font-size:11.5px;line-height:1.7;color:#9FB2CB}
+.sidebar-note b{color:#E7C77A}
+.sidebar-foot{margin-top:14px;font-size:11px;color:#7288A4;line-height:1.6}
+
+main{min-width:0}
+.hero{position:relative;overflow:hidden;color:#EAF0F8;padding:54px 48px 42px;background:
+  radial-gradient(900px 400px at 90% -15%, rgba(52,116,196,.5) 0%, rgba(52,116,196,0) 62%),
+  radial-gradient(600px 320px at -5% 115%, rgba(184,137,43,.20) 0%, rgba(184,137,43,0) 60%),
+  linear-gradient(158deg,#071324 0%,#0B1F3A 52%,#112B50 100%);}
+.hero::after{content:"";position:absolute;inset:0;pointer-events:none;opacity:.3;background-image:linear-gradient(rgba(255,255,255,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.05) 1px,transparent 1px);background-size:42px 42px;mask-image:radial-gradient(720px 420px at 72% 20%,#000 0%,transparent 82%);-webkit-mask-image:radial-gradient(720px 420px at 72% 20%,#000 0%,transparent 82%)}
+.hero-in{position:relative;z-index:1;max-width:1060px}
+.kicker{display:inline-flex;align-items:center;gap:10px;font-size:12px;letter-spacing:.22em;color:#E7C77A;font-weight:700;text-transform:uppercase}
+.kicker::before{content:"";width:24px;height:1px;background:#E7C77A;display:inline-block}
+.hero h1{font-size:clamp(30px,4vw,46px);line-height:1.18;margin:16px 0 14px;font-weight:800;letter-spacing:-.4px;max-width:920px}
+.hero h1 em{font-style:normal;color:#E7C77A}
+.hero .lead{font-size:16px;line-height:1.9;color:#B9C8DC;max-width:840px;margin:0}
+.hero .meta{display:flex;flex-wrap:wrap;gap:8px;margin-top:22px}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:4px 11px;border-radius:999px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.06);font-size:12px;color:#D6E1EF}
+.chip b{color:#fff;font-weight:600}
+.hero-cards{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin-top:26px}
+.hcard{display:block;text-decoration:none;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.055);border-radius:10px;padding:11px 12px;color:#EAF0F8;transition:background .15s,border-color .15s}
+.hcard:hover{background:rgba(255,255,255,.11);border-color:rgba(231,199,122,.55)}
+.hcard .n{font-size:11px;color:#E7C77A;letter-spacing:.08em;font-weight:700}
+.hcard .t{font-size:13px;font-weight:700;margin:2px 0 2px}
+.hcard .d{font-size:11px;color:#A9BBD2;line-height:1.5}
+
+.content{max-width:1120px;padding:34px 48px 90px;margin:0 auto}
+.doc-section{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:34px 40px 40px;margin:0 0 30px;box-shadow:0 1px 2px rgba(11,31,58,.04),0 10px 30px rgba(11,31,58,.045);scroll-margin-top:18px}
+.doc-head{margin:0 0 18px;padding:0 0 14px;border-bottom:1px dashed var(--line)}
+.doc-kicker{font-size:11px;letter-spacing:.18em;color:var(--gold);font-weight:800;text-transform:uppercase}
+.doc-desc{font-size:13px;color:var(--muted);margin-top:3px}
+.doc-section h1{font-size:30px;line-height:1.25;letter-spacing:-.3px;margin:0 0 18px;color:var(--navy)}
+.doc-section h2{font-size:21px;line-height:1.35;margin:36px 0 14px;padding:4px 0 4px 13px;border-left:4px solid var(--gold);color:var(--navy);scroll-margin-top:18px}
+.doc-section h3{font-size:16.5px;line-height:1.4;margin:24px 0 10px;color:var(--navy2);scroll-margin-top:18px}
+.doc-section h4{font-size:14.5px;margin:18px 0 8px;color:var(--navy3)}
+.doc-section p{margin:10px 0}
+.doc-section ul,.doc-section ol{margin:10px 0 12px;padding-left:24px}
+.doc-section li{margin:5px 0}
+.doc-section li>p{margin:4px 0}
+.doc-section strong{color:#0E2746;font-weight:700}
+.doc-section a{color:var(--blue);text-decoration:none;border-bottom:1px solid rgba(31,75,143,.28)}
+.doc-section a:hover{border-bottom-color:var(--blue);background:var(--blue-soft)}
+.doc-section a.repo-link{color:var(--teal);border-bottom-color:rgba(11,107,105,.3);font-family:var(--mono);font-size:.88em;background:var(--teal-soft);padding:0 3px;border-radius:4px}
+.doc-section blockquote{margin:14px 0;padding:12px 16px;border-left:4px solid var(--gold);background:var(--gold-soft);border-radius:0 10px 10px 0;color:#3A3020}
+.doc-section blockquote p{margin:4px 0}
+.doc-section hr{border:none;border-top:1px solid var(--line);margin:26px 0}
+.doc-section code{font-family:var(--mono);font-size:.87em;background:#F3EEE2;color:#7A4A00;padding:1.5px 5px;border-radius:5px;border:1px solid #EADFC4;word-break:break-word}
+.doc-section pre{margin:14px 0;padding:15px 18px;border-radius:10px;background:#0B1F3A;color:#DCE7F5;overflow-x:auto;line-height:1.65;font-size:13px;border:1px solid #1B3558}
+.doc-section pre code{background:transparent;color:inherit;border:none;padding:0;font-size:inherit;word-break:normal}
+.table-wrap{margin:16px 0;overflow-x:auto;border:1px solid var(--line);border-radius:10px;background:#fff;-webkit-overflow-scrolling:touch}
+table{width:100%;border-collapse:collapse;font-size:13.4px;line-height:1.65;min-width:520px}
+thead th{background:#F0F3F8;color:var(--navy);font-weight:700;text-align:left;padding:9px 11px;border-bottom:1px solid #D7DEE8;white-space:nowrap}
+tbody td{padding:8px 11px;border-bottom:1px solid #EDF0F5;vertical-align:top}
+tbody tr:last-child td{border-bottom:none}
+tbody tr:nth-child(even) td{background:#FAFBFD}
+tbody tr:hover td{background:#F4F8FD}
+td code,th code{font-size:12.4px}
+.footer{padding:26px 8px 0;color:var(--faint);font-size:12.5px;text-align:center;line-height:1.8}
+.totop{position:fixed;right:22px;bottom:22px;width:40px;height:40px;border-radius:50%;border:1px solid var(--gold-line);background:#fff;color:var(--gold);font-size:16px;cursor:pointer;box-shadow:0 4px 14px rgba(11,31,58,.12);opacity:0;pointer-events:none;transition:opacity .2s}
+.totop.show{opacity:1;pointer-events:auto}
+
+@media (max-width:1100px){
+  .layout{grid-template-columns:1fr}
+  .sidebar{position:relative;height:auto;max-height:none;padding:16px 20px}
+  .nav-sub{display:none}
+  .search{max-width:320px}
+  .hero{padding:36px 24px 30px}
+  .hero-cards{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .content{padding:24px 18px 60px}
+  .doc-section{padding:24px 20px 28px;border-radius:12px}
+}
+@media (max-width:640px){
+  .hero-cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .doc-section h1{font-size:25px}
+  .doc-section h2{font-size:18.5px}
+  table{font-size:12.6px}
+}
+@media print{
+  .sidebar,.progress,.totop,.hero-cards,.search{display:none!important}
+  .layout{display:block}
+  .hero{background:#fff;color:#16202E;padding:0 0 12px}
+  .hero .lead,.hero .meta{color:#5A6779}
+  .content{max-width:none;padding:0}
+  .doc-section{box-shadow:none;border:none;padding:12px 0;page-break-before:always}
+  .doc-section:first-child{page-break-before:auto}
+  .table-wrap,.doc-section pre{overflow:visible}
+}
+</style>
+</head>
+<body>
+<div class="progress" id="progress"></div>
+<div class="layout">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark">D</div>
+      <div class="brand-text"><b>DUBBOX 详细文档集</b><span>DESIGN · FEATURES · PERF</span></div>
+    </div>
+    <input class="search" id="navSearch" type="search" placeholder="筛选目录…" aria-label="筛选目录">
+    <nav id="nav">
+<div class="nav-doc"><a class="nav-doc-link" href="#overview" data-target="overview">文档总览</a>
+<div class="nav-sub">
+<a class="nav-sub-link" href="#overview-文档地图" data-target="overview-文档地图">文档地图</a>
+<a class="nav-sub-link" href="#overview-一句话结论" data-target="overview-一句话结论">一句话结论</a>
+<a class="nav-sub-link" href="#overview-核心事实速览" data-target="overview-核心事实速览">核心事实速览</a>
+<a class="nav-sub-link" href="#overview-阅读建议" data-target="overview-阅读建议">阅读建议</a>
+<a class="nav-sub-link" href="#overview-证据索引-仓库内原始记录" data-target="overview-证据索引-仓库内原始记录">证据索引（仓库内原始记录）</a>
+</div>
+</div>
+<div class="nav-doc"><a class="nav-doc-link" href="#doc-01" data-target="doc-01">01 · 背景与出发点</a>
+<div class="nav-sub">
+<a class="nav-sub-link" href="#doc-01-1-1-起点-一个基于事实的疑问" data-target="doc-01-1-1-起点-一个基于事实的疑问">1.1 起点：一个基于事实的疑问</a>
+<a class="nav-sub-link" href="#doc-01-1-2-dubbo-十年体检-数字与结构性负债" data-target="doc-01-1-2-dubbo-十年体检-数字与结构性负债">1.2 Dubbo 十年体检：数字与结构性负债</a>
+<a class="nav-sub-link lvl3" href="#doc-01-1-2-1-规模画像-本地-3-3-快照实测" data-target="doc-01-1-2-1-规模画像-本地-3-3-快照实测">1.2.1 规模画像（本地 3.3 快照实测）</a>
+<a class="nav-sub-link lvl3" href="#doc-01-1-2-2-五层结构性负债" data-target="doc-01-1-2-2-五层结构性负债">1.2.2 五层结构性负债</a>
+<a class="nav-sub-link lvl3" href="#doc-01-1-2-3-公平的评价" data-target="doc-01-1-2-3-公平的评价">1.2.3 公平的评价</a>
+<a class="nav-sub-link" href="#doc-01-1-3-问题的本质-九个旧默认值" data-target="doc-01-1-3-问题的本质-九个旧默认值">1.3 问题的本质：九个旧默认值</a>
+<a class="nav-sub-link" href="#doc-01-1-4-市场给出的四条收敛答案" data-target="doc-01-1-4-市场给出的四条收敛答案">1.4 市场给出的四条收敛答案</a>
+<a class="nav-sub-link" href="#doc-01-1-5-未来十年的变量与三个确定性" data-target="doc-01-1-5-未来十年的变量与三个确定性">1.5 未来十年的变量与三个确定性</a>
+<a class="nav-sub-link" href="#doc-01-1-6-由此推导出五条公理" data-target="doc-01-1-6-由此推导出五条公理">1.6 由此推导出五条公理</a>
+<a class="nav-sub-link lvl3" href="#doc-01-明确不做-non-goals" data-target="doc-01-明确不做-non-goals">明确不做（Non-goals）</a>
+<a class="nav-sub-link lvl3" href="#doc-01-轻-是可验收的预算-不是口号" data-target="doc-01-轻-是可验收的预算-不是口号">「轻」是可验收的预算，不是口号</a>
+<a class="nav-sub-link" href="#doc-01-1-7-方法论-先证伪-再动工" data-target="doc-01-1-7-方法论-先证伪-再动工">1.7 方法论：先证伪，再动工</a>
+<a class="nav-sub-link lvl3" href="#doc-01-实验对设计的四处直接修正" data-target="doc-01-实验对设计的四处直接修正">实验对设计的四处直接修正</a>
+<a class="nav-sub-link" href="#doc-01-1-8-风险与边界-什么时候不该用-dubbox" data-target="doc-01-1-8-风险与边界-什么时候不该用-dubbox">1.8 风险与边界：什么时候不该用 Dubbox</a>
+<a class="nav-sub-link" href="#doc-01-1-9-从白皮书到实现-路线的由来" data-target="doc-01-1-9-从白皮书到实现-路线的由来">1.9 从白皮书到实现：路线的由来</a>
+</div>
+</div>
+<div class="nav-doc"><a class="nav-doc-link" href="#doc-02" data-target="doc-02">02 · 设计与架构</a>
+<div class="nav-sub">
+<a class="nav-sub-link" href="#doc-02-2-1-总览-三平面架构" data-target="doc-02-2-1-总览-三平面架构">2.1 总览：三平面架构</a>
+<a class="nav-sub-link" href="#doc-02-2-2-模块与行数预算" data-target="doc-02-2-2-模块与行数预算">2.2 模块与行数预算</a>
+<a class="nav-sub-link" href="#doc-02-2-3-协议-dubbox-1-一种-wire-三种形态" data-target="doc-02-2-3-协议-dubbox-1-一种-wire-三种形态">2.3 协议：Dubbox/1 —— 一种 wire，三种形态</a>
+<a class="nav-sub-link" href="#doc-02-2-4-调用信封-8-2-个头" data-target="doc-02-2-4-调用信封-8-2-个头">2.4 调用信封：8 + 2 个头</a>
+<a class="nav-sub-link" href="#doc-02-2-5-错误模型-两层编码-面向人与模型的错误体" data-target="doc-02-2-5-错误模型-两层编码-面向人与模型的错误体">2.5 错误模型：两层编码 + 面向人与模型的错误体</a>
+<a class="nav-sub-link lvl3" href="#doc-02-grpc-基础码-http-映射-json-形态" data-target="doc-02-grpc-基础码-http-映射-json-形态">gRPC 基础码 ↔ HTTP 映射（JSON 形态）</a>
+<a class="nav-sub-link lvl3" href="#doc-02-dubbox-语义-reason-注册表-0-3-18-条" data-target="doc-02-dubbox-语义-reason-注册表-0-3-18-条">Dubbox 语义 reason 注册表（0.3，18 条）</a>
+<a class="nav-sub-link" href="#doc-02-2-6-预算令牌与策略限额" data-target="doc-02-2-6-预算令牌与策略限额">2.6 预算令牌与策略限额</a>
+<a class="nav-sub-link lvl3" href="#doc-02-预算令牌-dubbox-budget" data-target="doc-02-预算令牌-dubbox-budget">预算令牌（dubbox-budget）</a>
+<a class="nav-sub-link lvl3" href="#doc-02-策略限额的数据面执行语义-规范-0-3-4-5" data-target="doc-02-策略限额的数据面执行语义-规范-0-3-4-5">策略限额的数据面执行语义（规范 0.3 §4.5）</a>
+<a class="nav-sub-link" href="#doc-02-2-7-契约层-schema-是产品" data-target="doc-02-2-7-契约层-schema-是产品">2.7 契约层：schema 是产品</a>
+<a class="nav-sub-link" href="#doc-02-2-8-编程模型-只有五个概念" data-target="doc-02-2-8-编程模型-只有五个概念">2.8 编程模型：只有五个概念</a>
+<a class="nav-sub-link" href="#doc-02-2-9-治理外置-sdk-只做执行点" data-target="doc-02-2-9-治理外置-sdk-只做执行点">2.9 治理外置：SDK 只做执行点</a>
+<a class="nav-sub-link" href="#doc-02-2-10-扩展模型-12-个-显式装配" data-target="doc-02-2-10-扩展模型-12-个-显式装配">2.10 扩展模型：≤ 12 个，显式装配</a>
+<a class="nav-sub-link" href="#doc-02-2-11-配置与启动-两层-类型化-可追溯" data-target="doc-02-2-11-配置与启动-两层-类型化-可追溯">2.11 配置与启动：两层，类型化，可追溯</a>
+<a class="nav-sub-link" href="#doc-02-2-12-安全默认值" data-target="doc-02-2-12-安全默认值">2.12 安全默认值</a>
+<a class="nav-sub-link" href="#doc-02-2-13-可观测性-原生-otel-带基数纪律" data-target="doc-02-2-13-可观测性-原生-otel-带基数纪律">2.13 可观测性：原生 OTel，带基数纪律</a>
+<a class="nav-sub-link" href="#doc-02-2-14-agent-原生-适配在边缘-语义在信封" data-target="doc-02-2-14-agent-原生-适配在边缘-语义在信封">2.14 Agent 原生：适配在边缘，语义在信封</a>
+<a class="nav-sub-link" href="#doc-02-2-15-多语言-规范先行-实现要薄" data-target="doc-02-2-15-多语言-规范先行-实现要薄">2.15 多语言：规范先行，实现要薄</a>
+<a class="nav-sub-link" href="#doc-02-2-16-与-dubbo-的关系-并存-桥接-迁移-不兼容" data-target="doc-02-2-16-与-dubbo-的关系-并存-桥接-迁移-不兼容">2.16 与 Dubbo 的关系：并存、桥接、迁移，不兼容</a>
+<a class="nav-sub-link" href="#doc-02-2-17-十个关键决定-adr-摘要" data-target="doc-02-2-17-十个关键决定-adr-摘要">2.17 十个关键决定（ADR 摘要）</a>
+<a class="nav-sub-link" href="#doc-02-2-18-反臃肿宪法" data-target="doc-02-2-18-反臃肿宪法">2.18 反臃肿宪法</a>
+<a class="nav-sub-link" href="#doc-02-2-19-实测驱动的设计修正-实现阶段回写" data-target="doc-02-2-19-实测驱动的设计修正-实现阶段回写">2.19 实测驱动的设计修正（实现阶段回写）</a>
+</div>
+</div>
+<div class="nav-doc"><a class="nav-doc-link" href="#doc-03" data-target="doc-03">03 · 功能与实现</a>
+<div class="nav-sub">
+<a class="nav-sub-link" href="#doc-03-3-1-能力总览" data-target="doc-03-3-1-能力总览">3.1 能力总览</a>
+<a class="nav-sub-link" href="#doc-03-3-2-内核结构-三模块-关键类" data-target="doc-03-3-2-内核结构-三模块-关键类">3.2 内核结构（三模块 + 关键类）</a>
+<a class="nav-sub-link lvl3" href="#doc-03-dubbox-core-2-788-行" data-target="doc-03-dubbox-core-2-788-行">dubbox-core（2,788 行）</a>
+<a class="nav-sub-link lvl3" href="#doc-03-dubbox-codec-proto-124-行" data-target="doc-03-dubbox-codec-proto-124-行">dubbox-codec-proto（124 行）</a>
+<a class="nav-sub-link lvl3" href="#doc-03-dubbox-transport-http-3-692-行" data-target="doc-03-dubbox-transport-http-3-692-行">dubbox-transport-http（3,692 行）</a>
+<a class="nav-sub-link" href="#doc-03-3-3-协议规范与一致性资产-p-1" data-target="doc-03-3-3-协议规范与一致性资产-p-1">3.3 协议规范与一致性资产（P-1）</a>
+<a class="nav-sub-link" href="#doc-03-3-4-治理与可观测-p1" data-target="doc-03-3-4-治理与可观测-p1">3.4 治理与可观测（P1）</a>
+<a class="nav-sub-link" href="#doc-03-3-5-流式-流控与大包-p3" data-target="doc-03-3-5-流式-流控与大包-p3">3.5 流式、流控与大包（P3）</a>
+<a class="nav-sub-link" href="#doc-03-3-6-多语言-sdk-与差分测试-p2-p9" data-target="doc-03-3-6-多语言-sdk-与差分测试-p2-p9">3.6 多语言 SDK 与差分测试（P2 / P9）</a>
+<a class="nav-sub-link" href="#doc-03-3-7-schema-registry-与-agent-生态-p2" data-target="doc-03-3-7-schema-registry-与-agent-生态-p2">3.7 Schema registry 与 Agent 生态（P2）</a>
+<a class="nav-sub-link lvl3" href="#doc-03-dubbox-schema-registry-621-行" data-target="doc-03-dubbox-schema-registry-621-行">dubbox-schema-registry（621 行）</a>
+<a class="nav-sub-link lvl3" href="#doc-03-dubbox-agent-2-142-行-预算-2-500" data-target="doc-03-dubbox-agent-2-142-行-预算-2-500">dubbox-agent（2,142 行，预算 ≤2,500）</a>
+<a class="nav-sub-link" href="#doc-03-3-8-迁移桥-p2-8-p7" data-target="doc-03-3-8-迁移桥-p2-8-p7">3.8 迁移桥（P2.8 / P7）</a>
+<a class="nav-sub-link lvl3" href="#doc-03-dubbox-bridge-dubbo-2-7-泛化桥-414-行" data-target="doc-03-dubbox-bridge-dubbo-2-7-泛化桥-414-行">dubbox-bridge-dubbo（2.7 泛化桥，414 行）</a>
+<a class="nav-sub-link lvl3" href="#doc-03-dubbox-bridge-dubbo-triple-3-3-直连桥-1-067-行" data-target="doc-03-dubbox-bridge-dubbo-triple-3-3-直连桥-1-067-行">dubbox-bridge-dubbo-triple（3.3 直连桥，1,067 行）</a>
+<a class="nav-sub-link" href="#doc-03-3-9-wasm-策略沙箱-p2-9-p8-dubbox-wasm-interceptor-1-379-行" data-target="doc-03-3-9-wasm-策略沙箱-p2-9-p8-dubbox-wasm-interceptor-1-379-行">3.9 WASM 策略沙箱（P2.9 / P8，dubbox-wasm-interceptor，1,379 行）</a>
+<a class="nav-sub-link" href="#doc-03-3-10-测试矩阵与当前门禁状态" data-target="doc-03-3-10-测试矩阵与当前门禁状态">3.10 测试矩阵与当前门禁状态</a>
+<a class="nav-sub-link" href="#doc-03-3-11-能力边界与已知未完成" data-target="doc-03-3-11-能力边界与已知未完成">3.11 能力边界与已知未完成</a>
+</div>
+</div>
+<div class="nav-doc"><a class="nav-doc-link" href="#doc-04" data-target="doc-04">04 · 性能结果</a>
+<div class="nav-sub">
+<a class="nav-sub-link" href="#doc-04-4-1-基准原则与口径" data-target="doc-04-4-1-基准原则与口径">4.1 基准原则与口径</a>
+<a class="nav-sub-link" href="#doc-04-4-2-测试环境" data-target="doc-04-4-2-测试环境">4.2 测试环境</a>
+<a class="nav-sub-link" href="#doc-04-4-3-与-dubbo-3-3-8-的对比总览-核心" data-target="doc-04-4-3-与-dubbo-3-3-8-的对比总览-核心">4.3 与 Dubbo 3.3.8 的对比总览（核心）</a>
+<a class="nav-sub-link lvl3" href="#doc-04-4-3-1-四次对照实验及其版本" data-target="doc-04-4-3-1-四次对照实验及其版本">4.3.1 四次对照实验及其版本</a>
+<a class="nav-sub-link lvl3" href="#doc-04-4-3-2-e6-v1-64-b-端到端-147-3-轮中位" data-target="doc-04-4-3-2-e6-v1-64-b-端到端-147-3-轮中位">4.3.2 E6 v1：64 B 端到端（147，3 轮中位）</a>
+<a class="nav-sub-link lvl3" href="#doc-04-4-3-3-e6-v2-四档-payload-147-3-轮中位-µs" data-target="doc-04-4-3-3-e6-v2-四档-payload-147-3-轮中位-µs">4.3.3 E6 v2：四档 payload（147，3 轮中位，µs）</a>
+<a class="nav-sub-link lvl3" href="#doc-04-4-3-4-p3-复测-大包路径优化后-147-3-轮中位" data-target="doc-04-4-3-4-p3-复测-大包路径优化后-147-3-轮中位">4.3.4 P3 复测：大包路径优化后（147，3 轮中位）</a>
+<a class="nav-sub-link lvl3" href="#doc-04-4-3-5-同-tls-公平口径-p4-本机-147-跨机-rtt" data-target="doc-04-4-3-5-同-tls-公平口径-p4-本机-147-跨机-rtt">4.3.5 同 TLS 公平口径：P4 本机 + 147 跨机 RTT</a>
+<a class="nav-sub-link lvl3" href="#doc-04-4-3-6-为什么会有这个结果-归因链" data-target="doc-04-4-3-6-为什么会有这个结果-归因链">4.3.6 为什么会有这个结果：归因链</a>
+<a class="nav-sub-link lvl3" href="#doc-04-4-3-7-启动-依赖与体积-对比-dubbo-3-3-8" data-target="doc-04-4-3-7-启动-依赖与体积-对比-dubbo-3-3-8">4.3.7 启动、依赖与体积（对比 Dubbo 3.3.8）</a>
+<a class="nav-sub-link lvl3" href="#doc-04-4-3-8-一句话读法" data-target="doc-04-4-3-8-一句话读法">4.3.8 一句话读法</a>
+<a class="nav-sub-link" href="#doc-04-4-4-内核自身性能演进-p0-p3" data-target="doc-04-4-4-内核自身性能演进-p0-p3">4.4 内核自身性能演进（P0 → P3）</a>
+<a class="nav-sub-link lvl3" href="#doc-04-p0-1-p0-2-的关键修复-为什么能达标" data-target="doc-04-p0-1-p0-2-的关键修复-为什么能达标">P0.1 → P0.2 的关键修复（为什么能达标）</a>
+<a class="nav-sub-link" href="#doc-04-4-5-e2-先行实验-冷启动根因与-nio-对照" data-target="doc-04-4-5-e2-先行实验-冷启动根因与-nio-对照">4.5 E2 先行实验：冷启动根因与 NIO 对照</a>
+<a class="nav-sub-link lvl3" href="#doc-04-变体矩阵-bench-host-linux-x86_64-32-核-3-轮中位-同消息-68-b-protobuf-tl" data-target="doc-04-变体矩阵-bench-host-linux-x86_64-32-核-3-轮中位-同消息-68-b-protobuf-tl">变体矩阵（bench-host，Linux x86_64 32 核，3 轮中位，同消息 68 B protobuf + TLS 1.3 mTLS）</a>
+<a class="nav-sub-link" href="#doc-04-4-6-p3-流式-流控-互操作与大包-147" data-target="doc-04-4-6-p3-流式-流控-互操作与大包-147">4.6 P3：流式、流控、互操作与大包（147）</a>
+<a class="nav-sub-link lvl3" href="#doc-04-4-6-1-真实-grpc-对端互操作-147-mtls" data-target="doc-04-4-6-1-真实-grpc-对端互操作-147-mtls">4.6.1 真实 gRPC 对端互操作（147，mTLS）</a>
+<a class="nav-sub-link lvl3" href="#doc-04-4-6-2-流式吞吐-同-grpc-java-客户端驱动两侧服务端-3-轮中位" data-target="doc-04-4-6-2-流式吞吐-同-grpc-java-客户端驱动两侧服务端-3-轮中位">4.6.2 流式吞吐（同 gRPC-Java 客户端驱动两侧服务端，3 轮中位）</a>
+<a class="nav-sub-link" href="#doc-04-4-7-p4-跨机-rtt-与-tls-公平基准" data-target="doc-04-4-7-p4-跨机-rtt-与-tls-公平基准">4.7 P4：跨机 RTT 与 TLS 公平基准</a>
+<a class="nav-sub-link" href="#doc-04-4-8-p5-治理热路径开销-147-96-行开关矩阵" data-target="doc-04-4-8-p5-治理热路径开销-147-96-行开关矩阵">4.8 P5：治理热路径开销（147，96 行开关矩阵）</a>
+<a class="nav-sub-link lvl3" href="#doc-04-147-逐项开关成本表-3-轮中位" data-target="doc-04-147-逐项开关成本表-3-轮中位">147 逐项开关成本表（3 轮中位）</a>
+<a class="nav-sub-link lvl3" href="#doc-04-归因与优化" data-target="doc-04-归因与优化">归因与优化</a>
+<a class="nav-sub-link" href="#doc-04-4-9-p7-dubbo-3-3-triple-直连桥性能-本机-m4-jdk-25-2-pass-交替中位" data-target="doc-04-4-9-p7-dubbo-3-3-triple-直连桥性能-本机-m4-jdk-25-2-pass-交替中位">4.9 P7：Dubbo 3.3 Triple 直连桥性能（本机 M4 / JDK 25，2 pass 交替中位）</a>
+<a class="nav-sub-link" href="#doc-04-4-10-p8-wasm-策略判定性能-本机-m4-zulu-jdk-25-0-3" data-target="doc-04-4-10-p8-wasm-策略判定性能-本机-m4-zulu-jdk-25-0-3">4.10 P8：WASM 策略判定性能（本机 M4 / Zulu JDK 25.0.3）</a>
+<a class="nav-sub-link" href="#doc-04-4-11-p10-冷启动-体积-内存与-native-image-本机-m4-zulu-25-graalvm-25-0-" data-target="doc-04-4-11-p10-冷启动-体积-内存与-native-image-本机-m4-zulu-25-graalvm-25-0-">4.11 P10：冷启动 / 体积 / 内存与 native-image（本机 M4 / Zulu 25 / GraalVM 25.0.4）</a>
+<a class="nav-sub-link" href="#doc-04-4-12-性能测试时间线与结论一览" data-target="doc-04-4-12-性能测试时间线与结论一览">4.12 性能测试时间线与结论一览</a>
+<a class="nav-sub-link" href="#doc-04-4-13-基准边界-观察项与待复核" data-target="doc-04-4-13-基准边界-观察项与待复核">4.13 基准边界、观察项与待复核</a>
+<a class="nav-sub-link" href="#doc-04-4-14-复现入口" data-target="doc-04-4-14-复现入口">4.14 复现入口</a>
+</div>
+</div>
+<div class="nav-doc"><a class="nav-doc-link" href="#doc-05" data-target="doc-05">05 · 验证与路线</a>
+<div class="nav-sub">
+<a class="nav-sub-link" href="#doc-05-5-1-验证体系-七层" data-target="doc-05-5-1-验证体系-七层">5.1 验证体系：七层</a>
+<a class="nav-sub-link lvl3" href="#doc-05-门禁脚本-一条命令" data-target="doc-05-门禁脚本-一条命令">门禁脚本（一条命令）</a>
+<a class="nav-sub-link lvl3" href="#doc-05-差分测试为什么能抓住真问题" data-target="doc-05-差分测试为什么能抓住真问题">差分测试为什么能抓住真问题</a>
+<a class="nav-sub-link" href="#doc-05-5-2-阶段退出条件对照" data-target="doc-05-5-2-阶段退出条件对照">5.2 阶段退出条件对照</a>
+<a class="nav-sub-link" href="#doc-05-5-3-真实外围联调记录" data-target="doc-05-5-3-真实外围联调记录">5.3 真实外围联调记录</a>
+<a class="nav-sub-link" href="#doc-05-5-4-全量回归结果" data-target="doc-05-5-4-全量回归结果">5.4 全量回归结果</a>
+<a class="nav-sub-link" href="#doc-05-5-5-未闭环-阻塞与-147-pending" data-target="doc-05-5-5-未闭环-阻塞与-147-pending">5.5 未闭环、阻塞与 147 pending</a>
+<a class="nav-sub-link lvl3" href="#doc-05-规则" data-target="doc-05-规则">规则</a>
+<a class="nav-sub-link lvl3" href="#doc-05-清单-来源-p4-results-pending-147-md" data-target="doc-05-清单-来源-p4-results-pending-147-md">清单（来源：../p4-results/PENDING-147.md）</a>
+<a class="nav-sub-link lvl3" href="#doc-05-其他未定项" data-target="doc-05-其他未定项">其他未定项</a>
+<a class="nav-sub-link" href="#doc-05-5-6-roadmap-10-个主题状态" data-target="doc-05-5-6-roadmap-10-个主题状态">5.6 ROADMAP 10 个主题状态</a>
+<a class="nav-sub-link" href="#doc-05-5-7-下一步-147-恢复后的执行顺序" data-target="doc-05-5-7-下一步-147-恢复后的执行顺序">5.7 下一步：147 恢复后的执行顺序</a>
+<a class="nav-sub-link" href="#doc-05-5-8-如何维护这套文档" data-target="doc-05-5-8-如何维护这套文档">5.8 如何维护这套文档</a>
+</div>
+</div>
+    </nav>
+    <div class="sidebar-note">
+      <b>口径提醒：</b>延迟数字均标注机器、JDK、TLS 状态与轮次；离开口径的单点数字不可直接比较。详见文档 04 §4.1。
+    </div>
+    <div class="sidebar-foot">基线：main HEAD <code style="color:#E7C77A;background:none;border:none">69cbc62</code><br>2026-12-25 · 6 篇文档 ≈ 20,481 汉字</div>
+  </aside>
+
+  <main>
+    <header class="hero">
+      <div class="hero-in">
+        <div class="kicker">Dubbox Documentation Set</div>
+        <h1>从 <em>Dubbo 的十年包袱</em><br>到 HTTP 语义的 <em>RPC 基座</em></h1>
+        <p class="lead">背景与出发点、架构与设计取舍、功能与实现地图，以及迄今全部性能实测——尤其是与 Dubbo 3.3.8 的同机同轮对比。每个结论都带证据位置与适用口径。</p>
+        <div class="meta">
+          <span class="chip">基线 <b>main @ 69cbc62</b></span>
+          <span class="chip"><b>6</b> 篇文档</span>
+          <span class="chip">主代码 <b>13,809</b> 行 Java · 11 模块</span>
+          <span class="chip">测试 <b>218/218</b> Java · Go 28 · TS 33</span>
+          <span class="chip">一致性 <b>22</b> 用例 + 2 黄金帧 ALL PASS</span>
+          <span class="chip">CI <b>7/7</b> PASS</span>
+        </div>
+        <div class="hero-cards">
+          <a class="hcard" href="#overview"><div class="n">00</div><div class="t">文档总览</div><div class="d">阅读路线 · 结论速览 · 证据索引</div></a>
+          <a class="hcard" href="#doc-01"><div class="n">01</div><div class="t">背景与出发点</div><div class="d">为什么改默认值 · 五条公理</div></a>
+          <a class="hcard" href="#doc-02"><div class="n">02</div><div class="t">设计与架构</div><div class="d">三平面 · 信封 · 十条 ADR</div></a>
+          <a class="hcard" href="#doc-03"><div class="n">03</div><div class="t">功能与实现</div><div class="d">能力地图 · 模块落点 · 边界</div></a>
+          <a class="hcard" href="#doc-04"><div class="n">04</div><div class="t">性能结果</div><div class="d">vs Dubbo 3.3.8 · 公平 TLS 口径</div></a>
+          <a class="hcard" href="#doc-05"><div class="n">05</div><div class="t">验证与路线</div><div class="d">七层验证 · pending · ROADMAP</div></a>
+        </div>
+      </div>
+    </header>
+    <div class="content" id="content">
+
+<section class="doc-section" id="overview" data-doc="overview">
+  <div class="doc-head">
+    <div class="doc-kicker">DOCUMENTATION SET · 总览</div>
+    <div class="doc-desc">阅读地图 · 结论速览 · 证据索引</div>
+  </div>
+  <h1 id="overview">Dubbox 详细文档集</h1>
+<blockquote>
+<p>版本基线：<code>main</code> HEAD <code>69cbc62</code>（2026-12-25）。<br />
+适用读者：第一次接触 Dubbox 的工程师、参与设计评审的人、需要核对性能数字与复现实验的人。
+<strong>HTML 版</strong>：同目录 <a href="#overview"><code>index.html</code></a>（单文件、无外部依赖、可直接用浏览器打开，带侧边目录与章节筛选）。</p>
+</blockquote>
+<p>这套文档回答三个问题：</p>
+<ol>
+<li><strong>为什么要有 Dubbox</strong>——Dubbo 3.3 的结构性负担从哪里来、市场与未来十年给了哪些约束、我们为什么选择&quot;改默认值&quot;而不是&quot;删功能&quot;。</li>
+<li><strong>Dubbox 设计成了什么样</strong>——协议、 invocation envelope（调用信封）、错误模型、治理外置、Agent 原生、扩展模型与安全默认值，以及每个关键决定背后的取舍、代价与撤回条件。</li>
+<li><strong>已经做到什么、性能到底如何</strong>——P-1 规范、P0–P10 各阶段的功能与验证结果；以及和 <strong>Dubbo 3.3.8</strong> 的同机同轮对照结论、归因、未达标项与待复核项。</li>
+</ol>
+<h2 id="overview-文档地图">文档地图</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>文档</th>
+<th>内容</th>
+<th>适合什么时候读</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="#doc-01">01-background-and-motivation.md</a></td>
+<td>背景与出发点：Dubbo 十年体检、九个旧默认值、市场七条路线、未来十年变量、五条公理、Non-goals、先行验证实验 E1–E6</td>
+<td>想知道&quot;为什么要做 Dubbox&quot;、&quot;为什么不是给 Dubbo 打补丁&quot;</td>
+</tr>
+<tr>
+<td><a href="#doc-02">02-architecture-and-design.md</a></td>
+<td>总体设计与关键决定：三平面架构、模块与预算、Dubbox/1 协议、信封与错误模型、治理外置、扩展模型、安全默认、可观测、Agent 原生、迁移路径、十条 ADR、反臃肿宪法</td>
+<td>要评审设计、理解某个机制为何这么定、准备二次开发</td>
+</tr>
+<tr>
+<td><a href="#doc-03">03-features-and-implementation.md</a></td>
+<td>功能清单与实现地图：每个能力落在哪个模块、行为契约是什么、如何验证、边界在哪；P-1 到 P10 的交付物与测试矩阵</td>
+<td>想了解&quot;现在有哪些能力&quot;、&quot;某个功能在哪个包里&quot;、&quot;哪些还没做&quot;</td>
+</tr>
+<tr>
+<td><a href="#doc-04">04-performance-results.md</a></td>
+<td>性能测试方法与全部结果：E2 冷启动与 NIO 对照、P0–P3 内核演进、<strong>与 Dubbo 3.3.8 的同机同轮对比（64 B–256 KiB、同 TLS/RTT 公平基准、桥接、启动/依赖体量）</strong>、治理热路径、WASM、native-image、归因与观察项</td>
+<td>关心性能数字、需要对外引用对比数据、准备复跑基准</td>
+</tr>
+<tr>
+<td><a href="#doc-05">05-verification-and-roadmap.md</a></td>
+<td>验证体系与路线：规范一致性夹具、三语言差分 fuzz、CI 门禁、阶段退出条件对照、真实外围联调、147 pending 清单、ROADMAP 10 个主题状态与下一步</td>
+<td>想知道&quot;结论有多可信&quot;、&quot;还差什么才能闭环&quot;、&quot;144/147 环境恢复后先做什么&quot;</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="overview-一句话结论">一句话结论</h2>
+<blockquote>
+<p><strong>Dubbo 的臃肿不是功能太多，而是「治理在 SDK、配置在 URL 字符串、契约在 Java 接口、兼容所有历史版本、调用方是人」这组 2011 年默认值在十年尺度上的复利。Dubbox 不改功能清单，改默认值：契约在 schema，机制在内核，策略在控制面，调用信封同时服务人与 Agent。</strong></p>
+</blockquote>
+<h2 id="overview-核心事实速览">核心事实速览</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>维度</th>
+<th>实测/交付</th>
+<th>证据</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>定义</td>
+<td>≤ 20,000 行内核、≤ 12 个扩展点、0 运行时传递依赖的 HTTP 语义 RPC 框架</td>
+<td><code>../README.md</code>、<code>../index.html</code> 第 05 节</td>
+</tr>
+<tr>
+<td>当前规模</td>
+<td>11 个 Maven 模块，主代码 13,809 行 Java（2026-12-25 统计）；内核三模块 0 第三方运行时依赖（codec 仅 protobuf-java 为设计内例外）</td>
+<td>本文档 §03，命令可复核</td>
+</tr>
+<tr>
+<td>协议规范</td>
+<td>Dubbox/1 规范 0.3：一种 wire 三种形态（Binary / gRPC 兼容 / JSON 映射）、8+2 个信封头、两层错误模型、预算令牌、策略限额执行语义</td>
+<td><code>../spec/dubbox-1.md</code></td>
+</tr>
+<tr>
+<td>一致性</td>
+<td>22 个夹具用例 + 2 个黄金帧 ALL PASS；Java 218/218、Go 28 PASS + 1 SKIP、TS 33 pass + 1 skipped；<code>scripts/ci.sh</code> 7/7 PASS</td>
+<td><code>../spec/conformance/</code>、<code>../scripts/ci.sh</code></td>
+</tr>
+<tr>
+<td>性能（vs Dubbo 3.3.8，同机同轮，147）</td>
+<td>64 B sequential：Dubbox（含 mTLS）mean 45.6–49.2 µs vs Dubbo 3.3 Triple（明文）83.7–87.5 µs；E6 v2 的 10 个 sequential/concurrent8 对比指标中，除 32 KiB sequential p50 与 256 KiB sequential mean/p50（均为 Dubbo 明文口径）外，Dubbox 均不慢于 Dubbo（详见 04 文档；同 TLS 公平口径见下表）</td>
+<td><code>../experiments/e6-dubbo-perf/RESULTS.md</code>、<code>../p3-results/P3-RESULTS.md</code></td>
+</tr>
+<tr>
+<td>公平 TLS 口径（147，同 CA mTLS）</td>
+<td>0.1 ms RTT：64 B seq mean 208.2 vs 418.1 µs（−50.2%）；256 KiB seq mean 594.4 vs 871.2 µs（−31.8%）；1 ms RTT 256 KiB seq −18.3%；10 ms RTT sequential 收敛至 ~10.7–11.5 ms</td>
+<td><code>../p4-results/P4-RESULTS.md</code> §4</td>
+</tr>
+<tr>
+<td>启动</td>
+<td>Dubbox 2–3 ms vs Dubbo 3.3 437–453 ms（约 150×）</td>
+<td><code>../experiments/e6-dubbo-perf/RESULTS.md</code> §5</td>
+</tr>
+<tr>
+<td>依赖体量</td>
+<td>Dubbo 3.3.8 Triple 单服务 63 jar / 30 MB / 空载 RSS ≈ 240 MB；Dubbox 内核仅 JDK</td>
+<td><code>../experiments/e3-migration/RESULTS.md</code></td>
+</tr>
+<tr>
+<td>已知未闭环</td>
+<td>147 当前不可达，P6/P7 等 pending；真实 Envoy/Istio 联调阻塞；3 个内部服务 2 周真实影子流量未执行；P-1 退出条件「未参与设计的工程师 1 天写出互通 server」待验证</td>
+<td><code>../p4-results/PENDING-147.md</code></td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="overview-阅读建议">阅读建议</h2>
+<ul>
+<li><strong>10 分钟版</strong>：先看本页「一句话结论 + 核心事实速览」，再跳到 <a href="#doc-04">04-performance-results.md</a> §4.3「与 Dubbo 3.3.8 的对比总览」。</li>
+<li><strong>设计评审版</strong>：读 <a href="#doc-01">01</a> §1.3–1.7 与 <a href="#doc-02">02</a> 全文，重点看 §2.17 十条 ADR 与 §2.19 实测驱动的设计修正。</li>
+<li><strong>实现/运维版</strong>：读 <a href="#doc-03">03</a> 与 <a href="#doc-05">05</a>，然后按各结果文档中的复现命令执行。</li>
+<li><strong>数字口径提醒</strong>：所有延迟数字都标注了机器（147 / 本机 M4）、JDK（21.0.13 / 25.0.3）、TLS 状态（mTLS / 明文）与轮次（3 轮中位等）。基准结论<strong>必须</strong>连口径一起引用；离开口径的单点数字没有可比性（详见 04 文档 §4.1）。</li>
+</ul>
+<h2 id="overview-证据索引-仓库内原始记录">证据索引（仓库内原始记录）</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>主题</th>
+<th>文档</th>
+<th>原始输出</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>白皮书与调研</td>
+<td><code>../README.md</code>、<code>../index.html</code></td>
+<td>—</td>
+</tr>
+<tr>
+<td>先行实验 E1–E6</td>
+<td><code>../experiments/README.md</code> 及各子目录 <code>RESULTS.md</code></td>
+<td><code>experiments/*/results/</code></td>
+</tr>
+<tr>
+<td>规范与夹具</td>
+<td><code>../spec/README.md</code>、<code>../spec/dubbox-1.md</code></td>
+<td><code>../spec/conformance/</code>、<code>../spec/registry.json</code></td>
+</tr>
+<tr>
+<td>P0 内核 Alpha</td>
+<td><code>../P0-RESULTS.md</code></td>
+<td><code>../p0-results/</code></td>
+</tr>
+<tr>
+<td>P1 生产就绪</td>
+<td><code>../P1-RESULTS.md</code>、<code>../P1.3-RESULTS.md</code></td>
+<td><code>../p1-results/</code></td>
+</tr>
+<tr>
+<td>P2 生态</td>
+<td><code>../p2-results/P2-RESULTS.md</code></td>
+<td><code>../p2-results/*.txt</code></td>
+</tr>
+<tr>
+<td>P3 内核深水区</td>
+<td><code>../p3-results/P3-RESULTS.md</code>、<code>../p3-results/P3-PERF-ANALYSIS.md</code></td>
+<td><code>../p3-results/*.txt</code></td>
+</tr>
+<tr>
+<td>P4/P5 主题 4/5</td>
+<td><code>../p4-results/P4-RESULTS.md</code>、<code>../p5-results/P5-RESULTS.md</code></td>
+<td><code>../p4-results/*.jsonl</code>、<code>../p5-results/gov-bench.jsonl</code></td>
+</tr>
+<tr>
+<td>P7 主题 7 桥</td>
+<td><code>../p7-results/P7-RESULTS.md</code></td>
+<td><code>../p7-results/*.jsonl</code></td>
+</tr>
+<tr>
+<td>P8 主题 8 WASM</td>
+<td><code>../p8-results/P8-RESULTS.md</code></td>
+<td><code>../p8-results/wasm-bench.txt</code></td>
+</tr>
+<tr>
+<td>P9 主题 9 差分 fuzz</td>
+<td><code>../p9-results/P9-RESULTS.md</code></td>
+<td><code>../p9-results/fuzz.sh</code></td>
+</tr>
+<tr>
+<td>P10 主题 10 冷启动</td>
+<td><code>../p10-results/P10-RESULTS.md</code></td>
+<td><code>../p10-results/startup-matrix.jsonl</code></td>
+</tr>
+<tr>
+<td>10 个后续方向</td>
+<td><code>../ROADMAP.md</code></td>
+<td>—</td>
+</tr>
+<tr>
+<td>147 待办清单</td>
+<td><code>../p4-results/PENDING-147.md</code></td>
+<td>—</td>
+</tr>
+</tbody>
+</table></div>
+
+</section>
+
+<section class="doc-section" id="doc-01" data-doc="doc-01">
+  <div class="doc-head">
+    <div class="doc-kicker">DOCUMENTATION SET · DOC 01</div>
+    <div class="doc-desc">为什么做 Dubbox · 九个旧默认值 · 五条公理 · E1–E6</div>
+  </div>
+  <h1 id="doc-01">01 · 背景与出发点：为什么要做 Dubbox</h1>
+<blockquote>
+<p>本篇回答&quot;为什么&quot;。它不描述实现细节，而是给出问题的证据、推导链和边界条件：<strong>Dubbox 的每一条设计都不是风格偏好，而是从 Dubbo 的体检数据和 2026 年的技术与市场约束里推出来的。</strong></p>
+</blockquote>
+<h2 id="doc-01-1-1-起点-一个基于事实的疑问">1.1 起点：一个基于事实的疑问</h2>
+<p>2026 年 12 月，我们对 <code>apache/dubbo</code> 3.3 分支（commit <code>4a3c652f29</code> 快照）做了一次体检，同时读了 12 篇 <code>dubbo-docs</code> 架构笔记，并对比了 15 个活跃的 RPC / 服务通信体系。问题只有一个：</p>
+<blockquote>
+<p><strong>如果今天从零设计一个服务调用框架，还需要把 Dubbo 的这些默认值再选一遍吗？</strong></p>
+</blockquote>
+<p>体检给出的答案很清楚：<strong>Dubbo 的很多默认值是 2011 年的最优解，到了 2026 年已经变成复利债务；而 Dubbo 3.3 本身的方向（Triple、xDS、HTTP 语义）是正确的——问题不在方向，在载体。</strong></p>
+<p>于是出发点被定义为：</p>
+<blockquote>
+<p><strong>不改功能清单，改默认值：契约在 schema，机制在内核，策略在控制面，调用信封同时服务人与 Agent。</strong></p>
+</blockquote>
+<p>这也是为什么项目不是&quot;Dubbo 裁剪版&quot;，而是一个新的研究型设计项目：我们产出 <strong>设计白皮书 + 先行验证实验 + 可运行的参考实现</strong>。</p>
+<h2 id="doc-01-1-2-dubbo-十年体检-数字与结构性负债">1.2 Dubbo 十年体检：数字与结构性负债</h2>
+<h3 id="doc-01-1-2-1-规模画像-本地-3-3-快照实测">1.2.1 规模画像（本地 3.3 快照实测）</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>指标</th>
+<th>实测值</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>主代码行 / 文件</td>
+<td>331,080 行 / 2,580 文件</td>
+<td>已经超过单个团队可完整建模的阈值</td>
+</tr>
+<tr>
+<td>构建模块</td>
+<td>121 个 POM，根 POM 直挂 59 个模块，<code>dubbo-all</code> 聚合 73 个 artifact</td>
+<td>模块边界本身成为理解与变更成本</td>
+</tr>
+<tr>
+<td>扩展点</td>
+<td>102 个 SPI / 285 个 descriptor</td>
+<td>几乎每条行为路径都可在进程内被替换，组合爆炸</td>
+</tr>
+<tr>
+<td>最大单体</td>
+<td><code>dubbo-common</code> 主代码 75,088 行（占 23%）：<code>URL</code> 1,877 行、<code>ExtensionLoader</code> 1,522 行</td>
+<td>一门自制的&quot;字符串配置语言&quot;成了事实上的核心 API</td>
+</tr>
+<tr>
+<td>质量样本</td>
+<td>100 条 issue：58 open / 42 closed；关闭中位 4.1 天；29 个 open 超 60 天；23 个零评论；28 个仍 need-triage；序列化/安全 15 个中 13 个 open</td>
+<td>瓶颈不是&quot;没人修&quot;，而是<strong>表面积 × 隐式契约</strong>导致定位与回归成本过高</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="doc-01-1-2-2-五层结构性负债">1.2.2 五层结构性负债</h3>
+<ol>
+<li><strong>L1 协议层</strong>：三代协议（dubbo2 / tri / rest）+ 两代发现（接口级 / 应用级）并存，兼容路径留在核心里。</li>
+<li><strong>L2 配置层</strong>：6 层配置来源 + 动态配置 + 3 层 Scope，最终合并成字符串 URL；&quot;生效值是什么、来自哪层&quot;只能靠运行时打印。</li>
+<li><strong>L3 治理层</strong>：<code>cluster / registry / metadata / metrics / xds</code> 合计约 8 万行，SDK 内已有 <code>Cluster → Directory → RouterChain → LoadBalance → Filter</code> 治理链，与 xDS / Ambient / eBPF 的&quot;治理外置&quot;方向重复。</li>
+<li><strong>L4 兼容层</strong>：Java 8 目标、Spring 5.3、javax、Netty 3.2.10、fastjson 1.2.83、<code>com.alibaba</code> 兼容层，以及 3.2 / 3.3 双线维护。</li>
+<li><strong>L5 序列化与安全层</strong>：hessian2 / fastjson2 等多套动态类型序列化 + allowlist 匹配引擎；动态类实例化天然带来 allowlist 漏洞面（4 个同族缺口是症状，不是根因）。</li>
+</ol>
+<h3 id="doc-01-1-2-3-公平的评价">1.2.3 公平的评价</h3>
+<p>Dubbo 3.3 的方向是对的：</p>
+<ul>
+<li><strong>Triple</strong> 把默认 wire 迁到 HTTP/2 + protobuf（gRPC 兼容）；</li>
+<li><strong>xDS</strong> 承认治理应该外置；</li>
+<li><strong>MCP 集成</strong>（3.3.7 起 <code>@McpTool</code>）承认 Agent 是新的调用方。</li>
+</ul>
+<p>但方向正确 ≠ 载体正确：<strong>在 121 个 POM 的骨架上，每加一个方向都意味着新增模块、新增 SPI、新增配置开关、新增兼容分支。方向越多，骨架越重；骨架越重，越难转向。</strong> 而且 Triple 路径上仍有两套并存（SDK 内治理链没有删），Agent 语义（预算、意图、委派、审计）仍缺失。</p>
+<h2 id="doc-01-1-3-问题的本质-九个旧默认值">1.3 问题的本质：九个旧默认值</h2>
+<p>Dubbo 的臃肿 = <strong>九年的功能叠加 × 无限兼容窗口 × 进程内治理</strong> 三者相乘。它不是靠&quot;删几个模块&quot;能治的：删掉一个 SPI，旧的兼容路径还在；删掉一个旧协议，双代发现还在。所以 Dubbox 重新定义默认值：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>维度</th>
+<th>Dubbo 的默认（2011 年合理）</th>
+<th>Dubbox 的默认（2026）</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>部署形态</td>
+<td>长驻 JVM + Spring 容器</td>
+<td>容器 / Serverless / 多运行时皆可；启动 ≤ 200 ms，不依赖 Spring</td>
+</tr>
+<tr>
+<td>契约</td>
+<td>Java 接口 + 注解（code-first）</td>
+<td>IDL schema（Protobuf Editions）为唯一真源，代码、文档、工具描述同源</td>
+</tr>
+<tr>
+<td>传输</td>
+<td>自研 TCP 长连接（<code>dubbo://</code>）</td>
+<td>HTTP 语义（h2 / h3），能穿越任何代理、网关、CDN</td>
+</tr>
+<tr>
+<td>治理</td>
+<td>SDK 内 Cluster / Router / LoadBalance 链表</td>
+<td>控制面（xDS）下发；SDK 只保留解析、3 个均衡器、重试预算</td>
+</tr>
+<tr>
+<td>配置</td>
+<td>6 层字符串 URL 合并</td>
+<td>2 层类型化配置 + 控制面；生效值与来源可追溯</td>
+</tr>
+<tr>
+<td>扩展</td>
+<td>102 个 SPI、隐式激活、运行时代码生成</td>
+<td>≤ 12 个显式扩展点，编译期装配，无 classpath 扫描</td>
+</tr>
+<tr>
+<td>序列化</td>
+<td>hessian2 / fastjson2 多套 + allowlist 匹配</td>
+<td>Protobuf 单一默认（白名单由 schema 天然确定），JSON 仅作映射</td>
+</tr>
+<tr>
+<td>调用方</td>
+<td>人写的 Java / Go 客户端</td>
+<td>人 + 网关 + Agent（MCP / A2A）共用同一条调用信封</td>
+</tr>
+<tr>
+<td>兼容</td>
+<td>尽可能兼容所有历史版本</td>
+<td>明确窗口（wire 2 个大版本 / API 1 个大版本），其余交给独立 bridge</td>
+</tr>
+</tbody>
+</table></div>
+<p>这九个默认值的变化，后面每一条都能在架构里找到对应的落点（见 <a href="#doc-02">02-architecture-and-design.md</a>）。</p>
+<h2 id="doc-01-1-4-市场给出的四条收敛答案">1.4 市场给出的四条收敛答案</h2>
+<p>我们把 2026 年活跃的 RPC 体系分成七条路线，按&quot;复杂度放在哪&quot;来比较（详见 <code>../index.html</code> 第 03 节）：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>路线</th>
+<th>代表</th>
+<th>对 Dubbox 的意义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>① HTTP 标准派</td>
+<td>gRPC、ConnectRPC（Buf）、gRPC-Web、Twirp</td>
+<td>继承 gRPC wire 生态，体验向 Connect 对齐（可 curl、可浏览器直连）</td>
+</tr>
+<tr>
+<td>② 自研高性能派</td>
+<td>Thrift、bRPC、Kitex、TARS、Finagle</td>
+<td>学&quot;薄&quot;；不学全家桶</td>
+</tr>
+<tr>
+<td>③ 云原生控制面派</td>
+<td>Istio Ambient、Envoy + xDS、Linkerd、Cilium eBPF</td>
+<td><strong>治理外置是第一条原则</strong></td>
+</tr>
+<tr>
+<td>④ 浏览器与边缘派</td>
+<td>Connect-Web、tRPC、GraphQL、WebTransport</td>
+<td>同一条 wire 同时服务浏览器（JSON / HTTP）</td>
+</tr>
+<tr>
+<td>⑤ 零拷贝与数据派</td>
+<td>Cap'n Proto、FlatBuffers、Arrow Flight</td>
+<td>不替换 Protobuf；所有调用默认走通用 RPC 通道</td>
+</tr>
+<tr>
+<td>⑥ 事件与工作流派</td>
+<td>CloudEvents、NATS、Temporal、Restate</td>
+<td>重试状态机、补偿不进 RPC 内核</td>
+</tr>
+<tr>
+<td>⑦ Agent 与工具派</td>
+<td>MCP、A2A、OpenAI tools</td>
+<td>调用方扩展到 Agent，带来身份、预算、意图、审计语义</td>
+</tr>
+</tbody>
+</table></div>
+<p>四条收敛结论直接写入了设计：</p>
+<ol>
+<li><strong>契约要严格、传输要宽容</strong>（Connect/Buf）：<code>schema-hash</code> 在信封中强校验，但信封头是普通 HTTP 头，任何代理/网关都能透传。</li>
+<li><strong>治理要外置</strong>（xDS / Ambient / eBPF）：内核只有 Resolver、3 个均衡器、RetryBudget 与 LKG 缓存。</li>
+<li><strong>Agent 是新的调用方</strong>（MCP / A2A）：适配在边缘，语义在信封，预算在数据面执行。</li>
+<li><strong>重试与状态机上移</strong>（Temporal / Restate）：内核只做&quot;一次尝试&quot;，重试由 retry budget 约束，工作流交给工作流引擎。</li>
+</ol>
+<h2 id="doc-01-1-5-未来十年的变量与三个确定性">1.5 未来十年的变量与三个确定性</h2>
+<p>九个变量（HTTP/3、控制面、WASM、Serverless、Agent、零信任、OTel、FinOps、数据主权）中，Dubbox 认为只有三个是确定的：</p>
+<ol>
+<li><strong>传输收敛到 HTTP 语义</strong>——所以不新造线协议，只定义&quot;HTTP 上的怎么用&quot;。</li>
+<li><strong>治理收敛到控制面</strong>——所以 SDK 不做治理大脑，只做执行点，且控制面失联时 fail-static。</li>
+<li><strong>调用方扩展到 Agent</strong>——所以每次调用必须可解释：身份、预算、意图、委派、schema 哈希进入信封，数据面执行预算与深度上限。</li>
+</ol>
+<p>对不确定的变量（HTTP/3 细节、MCP/A2A 版本演进、WASM 标准），设计上选择&quot;隔离&quot;：HTTP/3 是可选独立 artifact，Agent 能力放在适配层，WASM 是可选模块——它们的变化不进入内核协议。</p>
+<h2 id="doc-01-1-6-由此推导出五条公理">1.6 由此推导出五条公理</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>公理</th>
+<th>内容</th>
+<th>来自哪里</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>AXIOM 01 Wire = HTTP 语义</strong></td>
+<td>不造线协议，只定义 Content-Type、路径、头、错误体的约定；代理能做的事 Dubbox 不重复做</td>
+<td>市场规律 + 未来确定性 1</td>
+</tr>
+<tr>
+<td><strong>AXIOM 02 Contract = Schema</strong></td>
+<td><code>.proto</code> 是唯一真源；反序列化只认 descriptor 声明类型；同一份 schema 派生 Stub、JSON 映射、MCP tools、A2A Card、审计文档</td>
+<td>安全教训（动态类型的 allowlist 漏洞面）+ 工具链规律</td>
+</tr>
+<tr>
+<td><strong>AXIOM 03 Policy = Out-of-process</strong></td>
+<td>SDK 只是执行点；路由、灰度、限流、熔断、授权、预算签发在控制面/网关；SDK 只缓存策略、执行 deadline 与 retry budget、做 3 个均衡算法</td>
+<td>云原生控制面路线 + L3 债务</td>
+</tr>
+<tr>
+<td><strong>AXIOM 04 Minimal mechanism, explicit assembly</strong></td>
+<td>≤ 12 个扩展点、typed config、构造器显式装配；无 classpath 扫描、无 <code>@Adaptive</code> 运行时代码生成、无字符串 key</td>
+<td>L2/L5 债务</td>
+</tr>
+<tr>
+<td><strong>AXIOM 05 Every call is accountable</strong></td>
+<td>每次调用有身份、截止时间、schema 哈希；写调用有幂等键；超预算/超深度直接拒绝；默认 mTLS、默认有 deadline</td>
+<td>零信任 + Agent 变量</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="doc-01-明确不做-non-goals">明确不做（Non-goals）</h3>
+<p>这份清单与功能清单同等重要：</p>
+<ul>
+<li>注册中心与配置中心（交给 K8s / xDS / 既有基础设施）</li>
+<li>控制台 / Admin / 服务目录 UI</li>
+<li>API 网关与业务路由</li>
+<li>工作流引擎、状态机、Saga 补偿</li>
+<li>自研传输层与自研序列化格式</li>
+<li>Java 8 / Spring 5 / javax / Netty 3 / fastjson 1</li>
+<li>泛化调用、动态脚本、服务端规则引擎</li>
+<li><code>dubbo://</code> 与 hessian2 兼容（交给独立 bridge）</li>
+<li>多协议并存（dubbo / rest / grpc / injvm 四套）</li>
+<li>内置 metrics registry / 自建可观测后端</li>
+<li>服务端 sticky session</li>
+<li>&quot;尽量兼容所有历史版本&quot;的默认政策</li>
+</ul>
+<h3 id="doc-01-轻-是可验收的预算-不是口号">「轻」是可验收的预算，不是口号</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>指标</th>
+<th>Dubbo 3.3 现状</th>
+<th>Dubbox 预算</th>
+<th>结果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>主代码行</td>
+<td>331,080</td>
+<td>≤ 20,000（内核）</td>
+<td>当前全仓 13,809 行 Java（含可选模块，11 模块）</td>
+</tr>
+<tr>
+<td>构建模块</td>
+<td>121 个 POM</td>
+<td>≤ 15 个</td>
+<td>11 个</td>
+</tr>
+<tr>
+<td>扩展点</td>
+<td>102 个 SPI</td>
+<td>≤ 12 个</td>
+<td>设计上限 12</td>
+</tr>
+<tr>
+<td>core 运行时传递依赖</td>
+<td>数十个</td>
+<td>0（仅 JDK）</td>
+<td>达成</td>
+</tr>
+<tr>
+<td>配置来源层数</td>
+<td>6 + 动态 + 3 层 Scope</td>
+<td>2 + 1</td>
+<td>设计达成</td>
+</tr>
+<tr>
+<td>冷启动到可服务</td>
+<td>秒级</td>
+<td>≤ 200 ms</td>
+<td>实测 2–3 ms（147）/ 进程内 30 ms（native-image）</td>
+</tr>
+<tr>
+<td>新增治理能力的内核代码</td>
+<td>数百至数千行</td>
+<td>0 行（在控制面）</td>
+<td>P1 治理全部在 core 执行点 + xDS 可选模块</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="doc-01-1-7-方法论-先证伪-再动工">1.7 方法论：先证伪，再动工</h2>
+<p>项目不是&quot;先写框架再找场景&quot;，而是<strong>先做 5 个不写框架代码也能做的最小实验</strong>（E1–E6），用真实测量校正设计，再进入实现阶段（P-1 → P0 → …）。原因很简单：白皮书里最贵的错误是&quot;看起来合理但未经测量的架构假设&quot;。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>实验</th>
+<th>验证的假设</th>
+<th>结论</th>
+<th>关键实测</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>E1 互通</strong></td>
+<td>信封头 + 路径规则可与 gRPC 生态兼容（ADR-02）</td>
+<td>✅ 通过 50/50</td>
+<td>gRPC / Connect / Connect+JSON / gRPC-Web 四种模式；6 类非法信封按约定错误码拒绝；<code>dubbox-*</code> 头对存量 gRPC 服务是普通 HTTP 头</td>
+</tr>
+<tr>
+<td><strong>E2 性能下限</strong></td>
+<td>零依赖 transport 不等于性能妥协（ADR-07）</td>
+<td>✅ 通过（保留并发吞吐观察项）</td>
+<td>首轮冷启动 48.8 ms vs 5.6 ms（8.65×）→ 定位为服务端 Nagle × Linux 40 ms 延迟 ACK，<code>TCP_NODELAY=true</code> 修复后 49.7 ms → 6.05–7.36 ms vs grpc 5.98–6.25 ms；8 路并发 p99 从 +22% 到 −3%（Java 21 虚拟线程）。NIO 事件循环对照实验否证&quot;阻塞 I/O 结构性&quot;假设，<strong>否决追加 NIO 预算</strong></td>
+</tr>
+<tr>
+<td><strong>E3 迁移</strong></td>
+<td>Dubbo 3.3 Triple 可零改码被信封头调用</td>
+<td>✅ 有条件通过 4/4</td>
+<td>connect-go 加 7 个 <code>dubbox-*</code> 头调用 Dubbo 3.3.8 Triple 返回 <code>hello,dubbo-3.3.8</code>；暴露 <code>ImplBase</code> REST 映射歧义、<code>await()</code> 阻塞、错误体无 <code>ErrorInfo</code>、JSON 状态码 500 与 gRPC 码分叉；单服务 63 jar / 30 MB / 240 MB RSS</td>
+</tr>
+<tr>
+<td><strong>E4 Agent 原生</strong></td>
+<td>schema 即 Agent 能力清单</td>
+<td>✅ 通过</td>
+<td>0 手写描述生成 3 个 MCP tool + A2A Card；本地 Qwen4-35B-A3B 真实完成工具调用；预算 <code>calls=3</code> 第 4 次起返回 <code>DUBBOX_BUDGET_EXHAUSTED</code>，模型正确理解并停止重试</td>
+</tr>
+<tr>
+<td><strong>E5 外置治理</strong></td>
+<td>治理可外置且控制面失联可 fail-static（ADR-03）</td>
+<td>✅ 通过</td>
+<td>delta xDS v1→v2 热更新；stale 版本被 NACK；<code>kill -9</code> 控制面后 60/60 判定仍按 v2（拒绝规则继续生效）；重启仅凭磁盘 LKG 恢复</td>
+</tr>
+<tr>
+<td><strong>E6 性能对照</strong></td>
+<td>同口径下 vs Dubbo 3.3 的真实位置</td>
+<td>同机同轮对照建立</td>
+<td>64 B：Dubbox（mTLS）vs Dubbo 3.3（明文）seq mean 45.6 vs 83.7 µs；启动 2–4 ms vs 441–454 ms（详见 04 文档）</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="doc-01-实验对设计的四处直接修正">实验对设计的四处直接修正</h3>
+<ol>
+<li><strong><code>TCP_NODELAY=true</code> 写入内核默认值表</strong>（E2：Java Socket 默认 Nagle 开启 × Linux 延迟 ACK，会让新建连接的首调用多等 ~40 ms；grpc-netty 默认开启）。</li>
+<li><strong>Java 基线定为两档</strong>：Java 17 为最低编译/运行基线，Java 21 为推荐运行时（虚拟线程带来并发 p50 −19%、吞吐 +16%）。</li>
+<li><strong>否决 NIO 事件循环追加预算</strong>：对照版增加 165 有效行，换来 p99 恶化 36%、p50/吞吐无改善——差距根源是内存池化/HPACK/写路径实现质量。</li>
+<li><strong>规范吸收实测结论</strong>：预算超限错误体必须带 <code>scope / limit / retry_after_ms / fix_hint</code>（E4）；迁移桥必须补全结构化错误（E3）；P0 延迟口径改为&quot;单路与 8 路并发 p99 均 ≤ grpc-java +10%（同轮对照）&quot;。</li>
+</ol>
+<h2 id="doc-01-1-8-风险与边界-什么时候不该用-dubbox">1.8 风险与边界：什么时候不该用 Dubbox</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>风险</th>
+<th>可能性/影响</th>
+<th>缓解手段</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>R1 生态冷启动</td>
+<td>高 / 高</td>
+<td>继承 gRPC wire（现有客户端/网关可用）；Dubbo 3.3 Triple 服务可直接被调用；体验对标 Connect；兼容 schema 工具链</td>
+</tr>
+<tr>
+<td>R2 依赖控制面</td>
+<td>中 / 中</td>
+<td>一行配置的静态模式（端点表 + 默认策略）；SDK 内只有只读 LKG 缓存；没有控制面也能跑，只是不能动态治理</td>
+</tr>
+<tr>
+<td>R3 多语言投入分散</td>
+<td>中 / 中</td>
+<td>先做 Java / Go / TS 三语言；规范 + 夹具先行；第三方扩展走 WASM 沙箱</td>
+</tr>
+<tr>
+<td>R4 Agent 标准仍在变</td>
+<td>中 / 中</td>
+<td>Agent 只做适配层，wire 本体不依赖 MCP/A2A 具体版本；信封语义是 Dubbox 自有</td>
+</tr>
+<tr>
+<td>R5 被&quot;兼容&quot;拉回老路</td>
+<td>高 / 高</td>
+<td>兼容窗口写进宪法；bridge 独立模块、允许被废弃；&quot;为兼容在核心里加分支&quot;的 PR 默认拒绝</td>
+</tr>
+<tr>
+<td>R6 治理与商业化</td>
+<td>中 / 中</td>
+<td>中立治理 + 公开 ADR + 删除配额；商业化放在控制面与企业支持</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Dubbox 不适合的场景</strong>：</p>
+<ol>
+<li>调用都在同一进程内——直接函数调用或共享内存库，不需要 RPC；</li>
+<li>需要强一致长事务与补偿——用工作流引擎（Temporal / Restate 等），Dubbox 只做其中一次尝试；</li>
+<li>极致 HPC、RDMA、共享内存——bRPC 类 C++ 栈或自研更合适；</li>
+<li>已经是纯 gRPC + 成熟控制面、没有 Agent 与迁移诉求——继续用 gRPC / Connect 即可。</li>
+</ol>
+<h2 id="doc-01-1-9-从白皮书到实现-路线的由来">1.9 从白皮书到实现：路线的由来</h2>
+<p>项目把&quot;落地&quot;设计成有硬门槛的阶段退出条件，不达标不晋级：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>阶段</th>
+<th>目标</th>
+<th>交付物（当前状态）</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>E1–E6 先行实验</td>
+<td>用最小程序证伪或校正设计假设</td>
+<td>✅ 4 项通过 / E3 有条件通过 / E2 根因修复后通过（<code>experiments/</code>）</td>
+</tr>
+<tr>
+<td><strong>P-1 规范</strong></td>
+<td>把 Dubbox/1 写到可互操作</td>
+<td>✅ 0.3：<code>spec/dubbox-1.md</code> + JSON Schema + conformance 夹具（22 用例 + 2 黄金帧，ALL PASS；见 <code>../spec/</code>）</td>
+</tr>
+<tr>
+<td><strong>P0 内核 Alpha</strong></td>
+<td>薄内核 + 三种形态 + 静态模式</td>
+<td>✅ 三模块，1,644 行起；实测 p99 优于 grpc-java（<code>../P0-RESULTS.md</code>）</td>
+</tr>
+<tr>
+<td><strong>P1 生产就绪</strong></td>
+<td>安全、可观测、外置治理闭环</td>
+<td>✅ mTLS/SPIFFE、LKG、RetryBudget、xDS 策略 + EDS、OTLP HTTP/gRPC、影子演练（<code>../P1-RESULTS.md</code>、<code>../P1.3-RESULTS.md</code>）</td>
+</tr>
+<tr>
+<td><strong>P2 生态</strong></td>
+<td>多语言与 Agent 闭环</td>
+<td>✅ TS/Go SDK、三语言 conformance、<code>dubbox-agent</code>（MCP/A2A）、schema registry、迁移桥（2.7）、WASM 原型（<code>../p2-results/P2-RESULTS.md</code>）</td>
+</tr>
+<tr>
+<td><strong>P3 内核深水区</strong></td>
+<td>大包、流控、全双工流式、gRPC 互操作</td>
+<td>✅ 交付并实测（含 256 KiB 内容未达标与后续归因，<code>../p3-results/</code>）</td>
+</tr>
+<tr>
+<td><strong>P4–P10 后续方向</strong></td>
+<td>跨机 RTT/TLS 公平、治理热路径、WASM 生产化、三语言差分 fuzz、冷启动/native-image、Dubbo 3.3 Triple 直连桥</td>
+<td>除主题 6（Envoy/Istio，环境阻塞）外均已有结果；详见 <code>../ROADMAP.md</code> 与 04/05 文档</td>
+</tr>
+</tbody>
+</table></div>
+<blockquote>
+<p>下一步、未闭环项与 147 pending 的完整清单见 <a href="#doc-05">05-verification-and-roadmap.md</a>。</p>
+</blockquote>
+
+</section>
+
+<section class="doc-section" id="doc-02" data-doc="doc-02">
+  <div class="doc-head">
+    <div class="doc-kicker">DOCUMENTATION SET · DOC 02</div>
+    <div class="doc-desc">三平面 · Dubbox/1 协议 · 信封与错误模型 · 治理外置 · 十条 ADR</div>
+  </div>
+  <h1 id="doc-02">02 · 设计与架构：每个决定背后的&quot;为什么&quot;</h1>
+<blockquote>
+<p>本篇到&quot;可评审&quot;的粒度：能画出平面、能列出模块与预算、能定义 wire 与信封，并能说清每个决定的<strong>出发点、放弃的选项、代价与撤回条件</strong>。<br />
+规范细节以 <code>../spec/dubbox-1.md</code> 为准；实现落点见 <a href="#doc-03">03-features-and-implementation.md</a>；实测依据见 <a href="#doc-04">04-performance-results.md</a>。</p>
+</blockquote>
+<h2 id="doc-02-2-1-总览-三平面架构">2.1 总览：三平面架构</h2>
+<pre><code>┌──────────────────────────── 契约面 · Schema Plane ────────────────────────────┐
+│  .proto（Editions）唯一真源 → schema registry / breaking / lint 门禁           │
+│  同一份 schema 派生：强类型 Stub · JSON 映射 · MCP tools · A2A Card · 审计文档   │
+│  schema-hash → 写入每次调用的信封                                               │
+└───────────────────────────────────┬───────────────────────────────────────────┘
+                                    │ descriptor / hash
+┌──────────────────────────── 数据面 · Dubbox SDK（薄内核）──────────────────────┐
+│  core ≤ 6,000 行：Client / Call / CallContext / Interceptor / 信封校验 /       │
+│                   一次尝试状态机 / 3 个均衡器 / RetryBudget / PolicyCache LKG  │
+│  codec-proto ≤ 3,000 行：Protobuf 编解码、schema-hash、JSON 映射              │
+│  transport-http ≤ 4,000 行：手写 H2 服务端 + JDK HttpClient 客户端            │
+│  内置不包含：注册中心 / 配置中心 / 路由规则 / 重试状态机 / 指标后端            │
+└───────────┬───────────────────────────────────────────────┬───────────────────┘
+            │ Resolver / PolicySource（只读，不在请求热路径） │ TelemetrySink
+┌───────────┴──────────── 控制面 · Control Plane（外置）──────┴───────────────────┐
+│  xDS delta（DubboxPolicy / ClusterLoadAssignment）· 策略引擎 · 预算签发         │
+│  断连时 SDK 按 LKG 策略 fail-static；控制面不承载业务逻辑                       │
+└────────────────────────────────────────────────────────────────────────────────┘
+┌──────────────────────── 对端 · 任何说 HTTP 语义的调用方 ───────────────────────┐
+│  Dubbox 服务 · gRPC 服务 · Connect 服务 · 浏览器 fetch · API 网关 · MCP/A2A Agent │
+│  互操作在 wire，契约在 schema；对端无需安装 Dubbox                              │
+└────────────────────────────────────────────────────────────────────────────────┘
+┌──────────────────────── 观测与审计面 · Observability &amp; Audit ──────────────────┐
+│  OpenTelemetry（W3C trace 透传、指标基数纪律） · Call Ledger（元数据 + 哈希）    │
+└────────────────────────────────────────────────────────────────────────────────┘
+</code></pre>
+<p>四条依赖规则（防止内核重新长成 Dubbo）：</p>
+<ol>
+<li><code>core</code> 只依赖抽象（<code>Transport</code> / <code>Codec</code> 接口），不知道实现；</li>
+<li>可选模块单向依赖 <code>core</code>，<code>core</code> 永不反向依赖；</li>
+<li>控制面只通过 <code>PolicySource</code> 与 <code>Resolver</code> 两个接口进入内核，且永远不在请求热路径上；</li>
+<li><code>agent</code> 模块只读 schema 与调用信封，不拦截热路径。</li>
+</ol>
+<p><strong>为什么是三平面而不是&quot;一个 SDK 全包&quot;？</strong><br />
+Dubbo 的经验是：一旦治理规则可以写在进程内，它就会不断进入进程内（Filter → Router → Cluster → 自定义 SPI），最终形成每服务一套的&quot;进程内控制面&quot;。把契约、机制、策略拆成三个平面，并在接口上切断反向依赖，才能让&quot;新增治理能力 = 控制面改策略，内核 0 行代码&quot;成为结构性事实而不是口头约定。</p>
+<h2 id="doc-02-2-2-模块与行数预算">2.2 模块与行数预算</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>模块（artifact）</th>
+<th>职责</th>
+<th>预算</th>
+<th>当前主代码（2026-12-25）</th>
+<th>依赖纪律</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>dubbox-core</code></td>
+<td>Client / Server / Call / CallContext / Interceptor / 信封校验 / 一次尝试状态机 / 治理执行点</td>
+<td>≤ 6,000</td>
+<td>2,788 行 / 49 文件</td>
+<td>仅 JDK，0 第三方运行时依赖</td>
+</tr>
+<tr>
+<td><code>dubbox-codec-proto</code></td>
+<td>Protobuf 编解码、schema-hash、JSON 映射</td>
+<td>≤ 3,000</td>
+<td>124 行 / 2 文件</td>
+<td>仅 <code>protobuf-java</code>（设计内唯一例外）</td>
+</tr>
+<tr>
+<td><code>dubbox-transport-http</code></td>
+<td>手写 HTTP/2 服务端（帧/HPACK/流控/流式）、JDK HttpClient 客户端、<code>GrpcH2Client</code></td>
+<td>≤ 4,000</td>
+<td>3,692 行 / 11 文件</td>
+<td>仅 JDK，不引入 Netty</td>
+</tr>
+<tr>
+<td><code>dubbox-resolver-xds</code></td>
+<td>delta xDS 客户端（<code>DubboxPolicy</code> 与 EDS <code>ClusterLoadAssignment</code>）</td>
+<td>≤ 3,000</td>
+<td>684 行 / 4 文件</td>
+<td>独立可选依赖（envoy proto / gRPC 仅在此模块）</td>
+</tr>
+<tr>
+<td><code>dubbox-telemetry-otel</code></td>
+<td>OTLP/HTTP JSON 指标导出</td>
+<td>≤ 1,500</td>
+<td>279 行 / 1 文件</td>
+<td>仅 JDK HttpClient</td>
+</tr>
+<tr>
+<td><code>dubbox-telemetry-otel-grpc</code></td>
+<td>OTLP/gRPC <code>:4317</code> + <code>CallRecord</code> → Span/Log 桥接</td>
+<td>≤ 1,500</td>
+<td>619 行 / 4 文件</td>
+<td>独立可选；唯一带 gRPC 依赖的模块</td>
+</tr>
+<tr>
+<td><code>dubbox-agent</code></td>
+<td>descriptor → MCP tools / A2A Agent Card、MCP stdio 与 Streamable HTTP、A2A 任务协议</td>
+<td>≤ 2,500</td>
+<td>2,142 行 / 7 文件</td>
+<td>只读 schema 与信封；无第三方依赖</td>
+</tr>
+<tr>
+<td><code>dubbox-schema-registry</code></td>
+<td>descriptor → <code>schema-hash</code> 注册、breaking 门禁、注释 lint、CLI</td>
+<td>独立可选</td>
+<td>621 行 / 3 文件</td>
+<td>零第三方依赖</td>
+</tr>
+<tr>
+<td><code>dubbox-bridge-dubbo</code></td>
+<td>Dubbox/1 JSON → Dubbo 2.7 泛化调用 <code>$invoke</code></td>
+<td>不计内核预算</td>
+<td>414 行 / 4 文件</td>
+<td>独立可选；允许被废弃</td>
+</tr>
+<tr>
+<td><code>dubbox-bridge-dubbo-triple</code></td>
+<td>直连 Dubbo 3.3 Triple（gRPC 兼容）桥 + JSON↔protobuf <code>DynamicMessage</code> + 错误矩阵</td>
+<td>不计内核预算</td>
+<td>1,067 行 / 7 文件</td>
+<td>主代码唯一新增依赖 <code>protobuf-java</code>；<strong>不依赖 Dubbo 客户端 / Netty</strong></td>
+</tr>
+<tr>
+<td><code>dubbox-wasm-interceptor</code></td>
+<td>零依赖 WASM 解析/解释器 + 策略拦截器</td>
+<td>独立可选</td>
+<td>1,379 行 / 2 文件</td>
+<td>零第三方依赖</td>
+</tr>
+<tr>
+<td><strong>合计</strong></td>
+<td><strong>11 个 Maven 模块</strong></td>
+<td>内核 ≤ 20,000</td>
+<td><strong>13,809 行 Java</strong></td>
+<td><code>core + codec + transport</code> = 6,604 行，预算内</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>为什么有预算而不是&quot;尽量精简&quot;？</strong><br />
+&quot;轻量级&quot;如果没有数字，就只是口号。Dubbox 把轻量写成 CI 可检查的预算表（单 PR ≤ 800 行、扩展点 ≤ 12、core 传递依赖 = 0、启动 ≤ 200 ms 等），超预算的 PR 要么拆分，要么回到归属表回答&quot;这件事该不该在内核里&quot;。</p>
+<h2 id="doc-02-2-3-协议-dubbox-1-一种-wire-三种形态">2.3 协议：Dubbox/1 —— 一种 wire，三种形态</h2>
+<p><strong>核心立场</strong>：Dubbox/1 不定义帧格式，只定义&quot;在 HTTP 上怎么用&quot;——<strong>路径规则、Content-Type、调用信封、错误体</strong>四件事。治理语义从私有协议字段移到标准 HTTP 头，使网关、代理、MCP Host 无需理解 Dubbox 内部即可读写同一个调用信封。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>形态</th>
+<th>路径</th>
+<th>Content-Type</th>
+<th>传输</th>
+<th>调用形状</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Binary（默认）</td>
+<td><code>POST /dubbox/{package}.{Service}/{Method}</code></td>
+<td><code>application/dubbox+proto</code></td>
+<td>HTTP/2、HTTP/3</td>
+<td>unary、bidi</td>
+</tr>
+<tr>
+<td>gRPC 兼容</td>
+<td><code>POST /{package}.{Service}/{Method}</code></td>
+<td><code>application/grpc</code>（含 <code>+proto</code> 变体）</td>
+<td>HTTP/2（h3 可选）</td>
+<td>unary + 四种流</td>
+</tr>
+<tr>
+<td>JSON 映射</td>
+<td><code>POST /{package}.{Service}/{Method}</code></td>
+<td><code>application/json</code></td>
+<td>HTTP/1.1、h2、h3</td>
+<td>unary、server-stream（SSE）</td>
+</tr>
+</tbody>
+</table></div>
+<p>规范性规则要点：</p>
+<ol>
+<li><code>{package}.{Service}</code> 为 proto fully-qualified service name，<code>{Method}</code> 为 PascalCase；服务端 MUST 以 descriptor 为路由唯一真源（不是扫描注册表）——E3 观察到 <code>ImplBase</code> + REST 生成器重复登记导致 JSON 全部 500，说明&quot;生成器以 descriptor 为唯一真源&quot;必须写进规范。</li>
+<li>三种形态共享同一套信封头与错误语义；编码差异 MUST NOT 改变错误语义（状态码不得分叉）。</li>
+<li>消息帧：Binary 与 gRPC 兼容形态使用 gRPC 帧封装（1 字节压缩标志 + 4 字节大端长度 + 消息字节）；JSON 形态 unary 不加帧前缀，server-stream 使用 SSE。</li>
+<li>默认上限：单消息 4 MiB（<code>DubboxPolicy.max_message_bytes</code>，超限见 §2.6）、单连接并发流 100（抗 DoS 默认值，不受策略放宽）。</li>
+<li>传输默认值：mTLS 开启（明文仅限 loopback + 显式 <code>plaintext-dev</code>）；TLS 1.3 起；<code>TCP_NODELAY=true</code> 固定开启、不可配置。</li>
+</ol>
+<p><strong>为什么走 HTTP 语义而不是新造二进制协议？</strong></p>
+<ul>
+<li>代理、网关、CDN、gRPC 生态天然可穿越；信封头是普通 HTTP 头，grpc-go / connect-go / gRPC-Web 客户端不加改造就能携带（E1 50/50 实测）。</li>
+<li>浏览器 <code>fetch</code> 可直接调用 JSON 形态；调试可以 curl，不需要专用 CLI。</li>
+<li>传输、流控、连接复用交给成熟的 HTTP/2 栈，Dubbox 只实现必要的服务端/客户端内核（手写 H2 服务端是为了零依赖，而不是为了发明协议）。</li>
+<li>放弃的选项：自研二进制协议（性能上限略高，但失去生态与可调试性）；仅支持 gRPC（失去 JSON 形态）。撤回条件：若 HTTP/3 生态长期碎片化且无法回落到 h2，重评传输策略（ADR-01）。</li>
+</ul>
+<h2 id="doc-02-2-4-调用信封-8-2-个头">2.4 调用信封：8 + 2 个头</h2>
+<p>信封头名一律小写，值为字符串。每个头都有明确的缺失/违例语义：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>头</th>
+<th>必填性</th>
+<th>语法</th>
+<th>违例处理（reason）</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>dubbox-version</code></td>
+<td>MUST</td>
+<td><code>1</code>（当前大版本）</td>
+<td>缺失 <code>DUBBOX_VERSION_REQUIRED</code>；不支持 <code>DUBBOX_VERSION_UNSUPPORTED</code></td>
+</tr>
+<tr>
+<td><code>dubbox-deadline</code></td>
+<td>MUST</td>
+<td>Unix 毫秒绝对时间，十进制</td>
+<td>缺失 <code>DUBBOX_DEADLINE_REQUIRED</code>；过期 <code>DUBBOX_DEADLINE_EXPIRED</code>；非整数 <code>DUBBOX_DEADLINE_INVALID</code></td>
+</tr>
+<tr>
+<td><code>dubbox-schema-hash</code></td>
+<td>MUST</td>
+<td>服务 descriptor 的 SHA-256 小写 hex（64 字符）</td>
+<td>缺失 <code>DUBBOX_SCHEMA_HASH_REQUIRED</code>；不一致 <code>DUBBOX_SCHEMA_MISMATCH</code>（<code>expected_hash</code>/<code>actual_hash</code>）</td>
+</tr>
+<tr>
+<td><code>dubbox-idempotency-key</code></td>
+<td>写方法 MUST</td>
+<td>非空字符串，建议 ≤128 字符</td>
+<td>缺失 <code>DUBBOX_IDEMPOTENCY_KEY_REQUIRED</code>；同键重复 MUST 幂等</td>
+</tr>
+<tr>
+<td><code>dubbox-budget</code></td>
+<td>Agent 调用 MUST</td>
+<td>见 §2.6 令牌文法</td>
+<td>缺失/验签失败/超限见 §2.6</td>
+</tr>
+<tr>
+<td><code>dubbox-principal</code></td>
+<td>MUST NOT 由客户端设置</td>
+<td>SPIFFE ID（<code>spiffe://…</code>）</td>
+<td>客户端自设 <code>DUBBOX_PRINCIPAL_CLIENT_SUPPLIED</code>；只认传输层（mTLS）注入值</td>
+</tr>
+<tr>
+<td><code>dubbox-tenant</code></td>
+<td>MAY</td>
+<td>非空字符串</td>
+<td>网关注入；不作为业务路由依据</td>
+</tr>
+<tr>
+<td><code>dubbox-intent</code></td>
+<td>MAY（Agent 建议必填）</td>
+<td>任务/意图 ID</td>
+<td>仅审计与策略</td>
+</tr>
+<tr>
+<td><code>dubbox-delegation</code></td>
+<td>MAY</td>
+<td>委派链摘要（Token Exchange / DPoP）</td>
+<td>仅审计</td>
+</tr>
+<tr>
+<td><code>dubbox-retry-budget</code></td>
+<td>MAY</td>
+<td>比例（默认 <code>10%</code>）</td>
+<td>SDK 本地令牌桶执行</td>
+</tr>
+</tbody>
+</table></div>
+<p>处理规则：</p>
+<ol>
+<li><strong>未知 <code>dubbox-*</code> 头 MUST 拒绝</strong>（<code>DUBBOX_UNKNOWN_HEADER</code>）——拼写错误静默变空语义是安全默认值的反面（E1 C5 实测拒绝路径）；非 <code>dubbox-</code> 前缀的未知头 MUST 忽略。</li>
+<li><code>dubbox-principal</code> 只由传输层写入；应用层自设 MUST 拒绝；缺省 mTLS 时该头 MUST 不存在。<strong>为什么？</strong> 身份头可伪造 = 授权可绕过；把它在 API 层面做成&quot;应用代码想设也设不了&quot;，比在运行时检查更可靠。</li>
+<li><code>traceparent</code> / <code>tracestate</code> 按 W3C Trace Context 透传，不另造追踪头。</li>
+<li>对 gRPC / Connect / gRPC-Web 客户端，信封头 MUST 表现为普通 HTTP 头（E1 证据）；存量服务端（如 Dubbo Triple）MAY 忽略全部 <code>dubbox-*</code> 头（迁移按端点能力声明，不混淆）。</li>
+</ol>
+<p><strong>为什么 deadline 必填而不是像 gRPC 那样默认无限等待？</strong><br />
+无限等待把故障传播成资源泄漏：调用方挂住、连接与流占满。Dubbox 把 deadline 设为信封必填项，缺失直接拒绝——把&quot;必须考虑超时&quot;从口头约定变成协议约束。服务端同时接受 gRPC 客户端只带的 <code>grpc-timeout</code>，并换算为绝对时间、与 <code>dubbox-deadline</code> 取更严格者，保证 gRPC 对端可用。</p>
+<h2 id="doc-02-2-5-错误模型-两层编码-面向人与模型的错误体">2.5 错误模型：两层编码 + 面向人与模型的错误体</h2>
+<p><strong>两层编码</strong>：</p>
+<ul>
+<li><strong>基础码</strong>：gRPC 状态码 0–16（trailer <code>grpc-status</code> / Connect code），保证 gRPC 生态兼容；</li>
+<li><strong>语义 reason</strong>：<code>google.rpc.ErrorInfo.reason</code> 携带 <code>DUBBOX_*</code> 字符串，<code>metadata</code> 携带机器可读字段；</li>
+<li><strong>每个错误 MUST 携带</strong>：<code>retryable</code>（bool）、<code>retry_after_ms</code>（int ≥ 0）、<code>fix_hint</code>（人/模型可读的下一步建议）。</li>
+</ul>
+<p><strong>为什么要有 <code>fix_hint</code> 与 <code>retryable</code>？</strong><br />
+E4 实测：本地 35B 级模型拿到 <code>DUBBOX_BUDGET_EXHAUSTED</code> + <code>retryable:false</code> + <code>fix_hint</code> 后，正确停止重试并解释限额；只给裸错误串时模型无法给出&quot;向谁申请、能否重试&quot;。错误体是给运维和模型看的 API，不只是给程序解析的状态码。</p>
+<h3 id="doc-02-grpc-基础码-http-映射-json-形态">gRPC 基础码 ↔ HTTP 映射（JSON 形态）</h3>
+<p>采用 Google 标准映射，<strong>禁止 JSON 路径另设 500 兜底</strong>（E3 反例：Dubbo 3.3 Triple 同一异常 gRPC 码 2 而 JSON 返回 HTTP 500 + <code>{&quot;status&quot;:&quot;500&quot;}</code>，同一错误语义分叉）：</p>
+<p><code>OK→200</code>；<code>CANCELLED→499</code>；<code>UNKNOWN→500</code>；<code>INVALID_ARGUMENT→400</code>；<code>DEADLINE_EXCEEDED→504</code>；<code>NOT_FOUND→404</code>；<code>ALREADY_EXISTS→409</code>；<code>PERMISSION_DENIED→403</code>；<code>RESOURCE_EXHAUSTED→429</code>；<code>FAILED_PRECONDITION→400</code>；<code>ABORTED→409</code>；<code>OUT_OF_RANGE→400</code>；<code>UNIMPLEMENTED→501</code>；<code>INTERNAL→500</code>；<code>UNAVAILABLE→503</code>；<code>DATA_LOSS→500</code>；<code>UNAUTHENTICATED→401</code>。</p>
+<h3 id="doc-02-dubbox-语义-reason-注册表-0-3-18-条">Dubbox 语义 reason 注册表（0.3，18 条）</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>reason</th>
+<th>基础 gRPC 码</th>
+<th>HTTP（JSON）</th>
+<th>metadata 必带</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>DUBBOX_VERSION_REQUIRED</code></td>
+<td><code>INVALID_ARGUMENT</code>(3)</td>
+<td>400</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>DUBBOX_VERSION_UNSUPPORTED</code></td>
+<td>3</td>
+<td>400</td>
+<td><code>version</code></td>
+</tr>
+<tr>
+<td><code>DUBBOX_DEADLINE_REQUIRED</code></td>
+<td>3</td>
+<td>400</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>DUBBOX_DEADLINE_INVALID</code></td>
+<td>3</td>
+<td>400</td>
+<td><code>value</code></td>
+</tr>
+<tr>
+<td><code>DUBBOX_DEADLINE_EXPIRED</code></td>
+<td><code>DEADLINE_EXCEEDED</code>(4)</td>
+<td>504</td>
+<td><code>deadline_ms</code></td>
+</tr>
+<tr>
+<td><code>DUBBOX_SCHEMA_HASH_REQUIRED</code></td>
+<td>3</td>
+<td>400</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>DUBBOX_SCHEMA_MISMATCH</code></td>
+<td>3</td>
+<td>400</td>
+<td><code>expected_hash</code>、<code>actual_hash</code></td>
+</tr>
+<tr>
+<td><code>DUBBOX_IDEMPOTENCY_KEY_REQUIRED</code></td>
+<td>3</td>
+<td>400</td>
+<td><code>method</code></td>
+</tr>
+<tr>
+<td><code>DUBBOX_UNKNOWN_HEADER</code></td>
+<td>3</td>
+<td>400</td>
+<td><code>header</code></td>
+</tr>
+<tr>
+<td><code>DUBBOX_PRINCIPAL_CLIENT_SUPPLIED</code></td>
+<td><code>PERMISSION_DENIED</code>(7)</td>
+<td>403</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>DUBBOX_POLICY_DENIED</code></td>
+<td>7</td>
+<td>403</td>
+<td><code>policy_id</code>、<code>fix_hint</code></td>
+</tr>
+<tr>
+<td><code>DUBBOX_BUDGET_EXHAUSTED</code></td>
+<td><code>RESOURCE_EXHAUSTED</code>(8)</td>
+<td>429</td>
+<td><code>scope</code>、<code>limit</code>、<code>retry_after_ms</code></td>
+</tr>
+<tr>
+<td><code>DUBBOX_UNKNOWN_METHOD</code></td>
+<td><code>NOT_FOUND</code>(5)</td>
+<td>404</td>
+<td><code>method</code></td>
+</tr>
+<tr>
+<td><code>DUBBOX_UNAVAILABLE</code></td>
+<td><code>UNAVAILABLE</code>(14)</td>
+<td>503</td>
+<td><code>method</code>（可选）</td>
+</tr>
+<tr>
+<td><code>DUBBOX_MESSAGE_TOO_LARGE</code></td>
+<td>8</td>
+<td>413</td>
+<td><code>limit_bytes</code>、<code>actual_bytes</code></td>
+</tr>
+<tr>
+<td><code>DUBBOX_RATE_LIMITED</code></td>
+<td>8</td>
+<td>429</td>
+<td><code>limit_qps</code>、<code>retry_after_ms</code></td>
+</tr>
+<tr>
+<td><code>DUBBOX_INTERNAL</code></td>
+<td><code>INTERNAL</code>(13)</td>
+<td>500</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>DUBBOX_BRIDGE_BAD_REQUEST</code></td>
+<td>3</td>
+<td>400</td>
+<td><code>backend</code>、<code>bridge</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>承载位置：</p>
+<ul>
+<li>gRPC/Connect 形态：错误经 trailers（或 trailers-only）承载；<strong>trailers-only 时 <code>grpc-status</code>/<code>grpc-message</code> 与 <code>ErrorInfo</code> 摘要 MUST 出现在响应头</strong>——E3 实测 Go 客户端只读 Trailer 会得到空值。</li>
+<li>JSON 形态：HTTP 状态码按映射，body 为错误体 JSON（<code>code / grpc / grpc_code / message / retryable / retry_after_ms / fix_hint / details</code>）。</li>
+<li>禁止裸错误串：任何形态 MUST 至少可解析出 <code>code</code>、<code>grpc</code>、<code>retryable</code>、<code>fix_hint</code>。</li>
+</ul>
+<p><strong>客户端容错读取（规范 §4.4.1，主题 9 差分 fuzz 增补）</strong>：线对端不一定干净。SDK MUST 归一化且不得抛未受检异常——<code>grpc-status</code> 缺失=成功、存在时必须是 1–3 位 ASCII 十进制且 ≤16 否则按 <code>unknown(2)</code>；<code>dubbox-error-code</code> 缺失/空 → <code>DUBBOX_INTERNAL</code>；<code>retryable</code> 仅严格小写 <code>true</code> 为真；<code>retry_after_ms</code> 非法 → 0；<code>grpc-message</code> 缺失/空 → <code>&quot;error&quot;</code>；同名多值 details 用 <code>&quot;, &quot;</code> 合并；HTTP 状态按映射 + <code>MESSAGE_TOO_LARGE</code>→413。<br />
+这条规则来自实测：1000 例固定种子差分 fuzz 中，修复前 Java 587 例偏差（449 例直接抛 <code>NumberFormatException</code>）、Go 434 例（其中 360 例把坏 <code>grpc-status</code> 当成功，fail-open）、TS 447 例；统一后 1000/1000 零差异（详见 04 文档 §4.12 与 <code>../p9-results/P9-RESULTS.md</code>）。</p>
+<h2 id="doc-02-2-6-预算令牌与策略限额">2.6 预算令牌与策略限额</h2>
+<h3 id="doc-02-预算令牌-dubbox-budget">预算令牌（<code>dubbox-budget</code>）</h3>
+<pre><code>dubbox-budget = &quot;v1&quot; &quot;;&quot; &quot;id=&quot; token-id &quot;;&quot; &quot;calls=&quot; 1*DIGIT &quot;;&quot; &quot;bytes=&quot; 1*DIGIT &quot;;&quot;
+                &quot;cost=&quot; 1*DIGIT &quot;;&quot; &quot;depth=&quot; 1*DIGIT &quot;;&quot; &quot;sig=&quot; 64*HEXDIG
+sig = HMAC-SHA256(控制面密钥, 前述字段规范序列化)
+</code></pre>
+<ol>
+<li><strong>签发只发生在控制面/网关；数据面（SDK/服务端）MUST 校验并扣减，MUST NOT 签发</strong>。为什么？如果 SDK 能签发，预算就不是预算，而是建议；把签发权上收到控制面，Agent 只能感知限额、不能绕过。</li>
+<li><code>calls / bytes / cost / depth</code> 任一超限 → <code>DUBBOX_BUDGET_EXHAUSTED</code>（429 / grpc 8），metadata 必带 <code>scope</code>、<code>limit</code>、<code>retry_after_ms</code>，<code>fix_hint</code> 必填；<code>retryable</code> 为 <code>false</code>（重试不会恢复预算），<code>retry_after_ms</code> 指向新令牌/配额窗口。</li>
+<li><code>depth</code> 在信封中逐跳递减，减至 0 后的再调用拒绝；跨服务环路检测属控制面职责（基于 trace 图），不塞进单进程 SDK。</li>
+<li>E4 实测中，<code>calls=3</code> 的令牌第 4–8 次调用稳定返回上述错误体，模型正确停止重试——这验证了&quot;预算在数据面执行 + 错误体面向模型&quot;的设计。</li>
+</ol>
+<h3 id="doc-02-策略限额的数据面执行语义-规范-0-3-4-5">策略限额的数据面执行语义（规范 0.3 §4.5）</h3>
+<p>控制面 <code>DubboxPolicy</code> 的两个限额字段从 0.3 起必须由数据面执行：</p>
+<ol>
+<li><strong><code>max_message_bytes</code></strong>（默认 4 MiB）：服务端在解码/调用 handler 之前检查请求体长度，超限 → <code>DUBBOX_MESSAGE_TOO_LARGE</code>（8 / 413 / <code>retryable=false</code>），metadata 必带 <code>limit_bytes</code>、<code>actual_bytes</code>，<code>fix_hint</code> 必填；客户端 SHOULD 发送前同口径预检（省一次往返）。</li>
+<li><strong><code>max_qps_per_principal</code></strong>（方法级 × 每 principal，0 = 不限）：令牌桶容量 = 配额、补充速率 = 配额/秒；超限 → <code>DUBBOX_RATE_LIMITED</code>（8 / 429 / <code>retryable=true</code>），metadata 带 <code>limit_qps</code>、<code>retry_after_ms</code>（补足 1 个令牌所需毫秒数，向上取整，≥1）。<strong>配额是拒绝而不是排队</strong>——不得阻塞调用等待令牌（阻塞会把限流变成雪崩）。</li>
+<li><strong>判定顺序（先廉价后昂贵）</strong>：信封校验 → 方法 <code>deny</code> → <code>max_message_bytes</code> → <code>max_qps_per_principal</code> → handler。不同错误对应不同客户端行为：<code>POLICY_DENIED</code> / <code>MESSAGE_TOO_LARGE</code> 不重试；<code>RATE_LIMITED</code> 是否重试取决于 <code>retryable</code> 与策略 <code>retryable_codes</code>（预算作者权）。</li>
+<li>限额只在装配 <code>PolicySource</code>（xDS / 静态缓存）时生效；计数键的 principal 只取传输层注入值，不可被 <code>dubbox-principal</code> 头伪造。</li>
+</ol>
+<p><strong>为什么把限额做成&quot;拒绝 + 明确 retry_after_ms&quot;而不是排队？</strong><br />
+排队会让调用方的 deadline 先到、错误码变成 <code>DEADLINE_EXCEEDED</code>，丢失&quot;被限流&quot;这一语义；拒绝 + <code>retry_after_ms</code> 让调用方（包括 Agent）能做出正确决策。</p>
+<h2 id="doc-02-2-7-契约层-schema-是产品">2.7 契约层：schema 是产品</h2>
+<p>Dubbox 不把 IDL 当作&quot;生成代码的输入&quot;，而是产品本身：一份 <code>.proto</code> 同时是接口定义、类型约束、文档、安全白名单、工具描述和审计依据。围绕它建立五道机制：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>机制</th>
+<th>产物</th>
+<th>为什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>强类型 Stub</td>
+<td>Java / Go / TS 编译期生成，无运行时代理、无反射调用</td>
+<td>删除&quot;动态类实例化&quot;攻击面：反序列化目标类型由 descriptor 静态决定，不存在 allowlist 匹配引擎</td>
+</tr>
+<tr>
+<td>JSON 映射</td>
+<td>同一 descriptor 派生字段名与 JSON 形态，curl / 浏览器可用</td>
+<td>不需要第二份手写 schema</td>
+</tr>
+<tr>
+<td>MCP tools</td>
+<td>每个 unary 方法 1 个 tool；<code>description</code> 来自 proto 注释；字段生成 JSON Schema</td>
+<td>能力描述与接口定义永不漂移；缺注释 lint 阻断</td>
+</tr>
+<tr>
+<td>A2A Agent Card</td>
+<td>服务能力、技能、输入输出与鉴权要求直接从服务定义派生</td>
+<td>同上</td>
+</tr>
+<tr>
+<td>审计与变更文档</td>
+<td>字段级 diff、数据分类视图、兼容性报告；registry 中的 <code>schema-hash</code> 进入 Call Ledger</td>
+<td>变更可追溯，防止字段号复用与静默破坏</td>
+</tr>
+</tbody>
+</table></div>
+<p>硬性约束：公共方法与字段必须有注释（lint 阻断）；数据分类用扩展注解标注；字段号永不复用；破坏性变更由 CI 阻断（<code>dubbox-schema-registry</code> 的 <code>verify</code>/<code>lint</code>/<code>check</code> 门禁，<code>spec/registry.json</code> 登记服务与 <code>schema-hash</code>）。</p>
+<p><strong>为什么用 <code>schema-hash</code> 强校验？</strong><br />
+E1 实测：客户端与服务端 descriptor 不一致时，若不做哈希校验，最可能的结果是&quot;能解析但语义错&quot;或&quot;序列化字段错位&quot;。<code>DUBBOX_SCHEMA_MISMATCH</code> 在调用开始前就失败（metadata 带 <code>expected_hash</code>/<code>actual_hash</code>），比运行期出现奇怪业务错误便宜得多。对 gRPC 存量和迁移桥端点，信封校验可按端点能力声明，不会阻断迁移。</p>
+<h2 id="doc-02-2-8-编程模型-只有五个概念">2.8 编程模型：只有五个概念</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>概念</th>
+<th>语义</th>
+<th>设计约束</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Client</code></td>
+<td>schema 生成的服务客户端</td>
+<td>builder 显式装配 transport / resolver / codec；无 classpath 扫描</td>
+</tr>
+<tr>
+<td><code>CallContext</code></td>
+<td>一次调用的信封：deadline、幂等键、租户、预算、授权元数据</td>
+<td>不可变；deadline 必填；设置 <code>principal</code> 或 <code>schema-hash</code> 的 API 不存在</td>
+</tr>
+<tr>
+<td><code>Call</code></td>
+<td>一次进行中的调用：结果、取消句柄、流式消息</td>
+<td>同步（虚拟线程）/ 异步二选一；取消幂等</td>
+</tr>
+<tr>
+<td><code>Interceptor</code></td>
+<td>客户端与服务端共用的钩子：发起前、收到响应、出错、流消息</td>
+<td>只能读写 CallContext 与元数据，不能改变语义（如不能改 deadline 之外的策略）</td>
+</tr>
+<tr>
+<td><code>Server</code></td>
+<td>从 schema 生成的服务端基类</td>
+<td>线程模型交给虚拟线程或事件循环；无 Spring 依赖、无注解扫描</td>
+</tr>
+</tbody>
+</table></div>
+<p>两个细节：</p>
+<ol>
+<li>写方法如果没有幂等键且未在 schema 中标注安全（<code>option (dubbox.safe) = true;</code>），调用在客户端就直接失败——把&quot;重试安全&quot;从口头约定变成类型约束。</li>
+<li><code>principal</code> 只由传输层写入，应用代码想设也设不了；<code>schema-hash</code> 只由 codegen 写入——把&quot;不该由业务决定的字段&quot;在 API 层面消灭。</li>
+</ol>
+<p>（当前实现状态：Java 客户端使用 <code>CallContext</code> / <code>GovernedClient</code> 的构造器装配与 <code>Interceptor</code> 链；<code>principal = spiffe://…</code> 由 mTLS 传输层注入；<code>schema-hash</code> 由 <code>SchemaHash</code> 计算，<code>GovernedClient</code>/<code>H2Server</code> 校验。具体落点见 03 文档。）</p>
+<h2 id="doc-02-2-9-治理外置-sdk-只做执行点">2.9 治理外置：SDK 只做执行点</h2>
+<p>Dubbo 的治理链是 <code>Cluster → Directory → RouterChain → LoadBalance → Filter</code>，每一环都是 SPI，可在进程内组合出任意行为。Dubbox 把这台&quot;进程内控制面&quot;整体删掉，换成一张极小的表：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>机制</th>
+<th>内核做什么</th>
+<th>控制面做什么</th>
+<th>内核明确不做</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Resolver</td>
+<td>缓存 <code>EndpointSet</code>（地址、区域、权重、健康），按 watch 增量更新</td>
+<td>计算端点集：拓扑、健康、区域、数据标签、schema 版本</td>
+<td>不计算端点、不做服务注册、不内嵌注册中心客户端</td>
+</tr>
+<tr>
+<td>Balancer</td>
+<td>仅 3 个内置：<code>pick_first</code>、<code>round_robin</code>、<code>ewma_least_loaded</code></td>
+<td>选择算法与参数</td>
+<td>不做灰度比例、区域亲和、业务标签路由</td>
+</tr>
+<tr>
+<td>Retry</td>
+<td>本地令牌桶 + 全抖动退避；仅对安全方法或带幂等键的调用生效</td>
+<td>给出 retry budget 比例与可重试状态码集合</td>
+<td>不做&quot;固定重试 N 次&quot;、默认不做 hedging、不重试非幂等写</td>
+</tr>
+<tr>
+<td>PolicyCache</td>
+<td>last-known-good 缓存；版本单调递增，回退版本直接拒绝</td>
+<td>通过 xDS delta 下发 <code>DubboxPolicy</code>（typed proto）</td>
+<td>不做规则引擎、不落盘业务逻辑、不热加载脚本</td>
+</tr>
+<tr>
+<td>无控制面模式</td>
+<td>静态文件：端点表 + 一份默认策略</td>
+<td>—</td>
+<td>不支持动态路由；想动态就接控制面，而不是往 SDK 里塞配置</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>重试预算语义</strong>（写死在一句话里）：客户端在 10 秒窗口内用于重试的调用数，不超过总调用数的 10%，且只对可重试状态码生效。它替代&quot;重试 3 次&quot;——后者在单点看似稳妥，在全链路故障时正是重试风暴的放大器。</p>
+<p><strong>为什么控制面失联要 fail-static 而不是 fail-open？</strong><br />
+E5 实测场景：<code>SIGKILL</code> 控制面后 3 秒窗口内 60/60 判定仍按 v2（放行 30 / 拒绝 30），重启后仅凭磁盘 LKG 恢复。如果失联就&quot;全允许&quot;，那攻击者只需打掉控制面即可绕过授权；如果失联就&quot;全拒绝&quot;，一次控制面抖动会变成全站故障。<strong>last-known-good + 版本严格递增 + stale NACK</strong> 是两者之间唯一可运营的平衡点。</p>
+<p><strong>为什么只保留 3 个均衡器？</strong><br />
+负载特征千差万别，但&quot;选择算法&quot;属于控制面可下发参数、内核只做<strong>执行点</strong>的范畴。每多一个均衡器 SPI，就多一条在进程内做流量治理的路径，最终会长回 Dubbo 的 Router/Cluster 链。3 个覆盖了&quot;单点直连 / 均匀轮转 / 慢节点感知&quot;的最小集合，其余靠控制面权重组。</p>
+<h2 id="doc-02-2-10-扩展模型-12-个-显式装配">2.10 扩展模型：≤ 12 个，显式装配</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>扩展点</th>
+<th>内置实现</th>
+<th>为什么必须可替换</th>
+<th>约束</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Transport</td>
+<td>http2（JDK 服务端手写 + JDK HttpClient 客户端）、http3（可选，规划中）</td>
+<td>环境不同：UDS、QUIC、测试用 in-process</td>
+<td>只搬字节与流，不懂业务</td>
+</tr>
+<tr>
+<td>Codec</td>
+<td>protobuf、json</td>
+<td>schema 演进与调试</td>
+<td>只 2 个内置；第三方 codec 需 ADR</td>
+</tr>
+<tr>
+<td>Resolver</td>
+<td>static、dns、xds</td>
+<td>端点来源不同</td>
+<td>只产出 <code>EndpointSet</code></td>
+</tr>
+<tr>
+<td>Balancer（3 个）</td>
+<td>pick_first、round_robin、ewma_least_loaded</td>
+<td>负载特征不同</td>
+<td>仅 3 个，新增需删旧</td>
+</tr>
+<tr>
+<td>Interceptor</td>
+<td>telemetry、authz-check、compression、wasm-policy</td>
+<td>横切关注点</td>
+<td>4 个钩子；不能改变策略语义</td>
+</tr>
+<tr>
+<td>CredentialProvider</td>
+<td>mTLS、JWT</td>
+<td>身份凭据来源</td>
+<td>只提供凭证，不决定授权</td>
+</tr>
+<tr>
+<td>PolicySource</td>
+<td>static、xds</td>
+<td>策略来源</td>
+<td>只读；不能写回</td>
+</tr>
+<tr>
+<td>TelemetrySink</td>
+<td>otel</td>
+<td>可观测后端</td>
+<td>只发射；不阻塞热路径</td>
+</tr>
+<tr>
+<td>SchemaProvider</td>
+<td>embedded descriptor、registry</td>
+<td>descriptor 来源</td>
+<td>只读；按 hash 校验</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li><strong>显式装配</strong>：所有扩展在 builder 上被显式传入；没有 <code>ServiceLoader</code> 自动发现、没有 classpath 扫描、没有隐式激活链。</li>
+<li><strong>无字符串 key</strong>：选哪个实现是类型，而不是 <code>url.getParameter(&quot;loadbalance&quot;)</code>。</li>
+<li><strong>无运行时代码生成</strong>：没有 <code>@Adaptive</code> 字节码生成、没有动态代理缓存，AOT / native-image 天然友好（P10 实测中未出现反射配置困难，主要瓶颈另有原因）。</li>
+<li><strong>每个扩展点自带一致性测试套件</strong>：新实现先过同一套 conformance 才能被装配。</li>
+<li><strong>预算红线</strong>：扩展点总数 ≤ 12；到上限时新增一个必须删除一个，并经 ADR 记录理由。</li>
+</ul>
+<h2 id="doc-02-2-11-配置与启动-两层-类型化-可追溯">2.11 配置与启动：两层，类型化，可追溯</h2>
+<ul>
+<li>只有两层来源：<strong>配置文件 + 环境变量</strong>（12-factor 覆盖）。动态策略不叫&quot;配置&quot;，它属于 <code>PolicySource</code>，不参与配置合并。</li>
+<li>未知键直接启动失败（不静默忽略）；默认值变更是破坏性变更，等同改 API，必须走大版本。</li>
+<li>来源可追溯：启动打印 effective config 表，每个键标注胜出来源（<code>file</code> / <code>env</code>）与是否默认值填充。</li>
+<li>启动不做事：不扫描 classpath、不阻塞 DNS、不预建连接池、不初始化指标注册表；目标 ≤ 200 ms 可服务。</li>
+<li>实测：147 上 2–3 ms 启动到 READY（对照 Dubbo 3.3 437–453 ms）；本机 JVM G1 进程内 93 ms / wall 142 ms、Serial 93.5 ms / wall 155 ms（见 04 文档 §4.11）。</li>
+</ul>
+<p><strong>为什么把配置限死在两层？</strong><br />
+6 层合并 + 动态配置 + 3 层 Scope 的直接副作用是&quot;没人能说清一个值最终为什么是这个值&quot;。两层 + 显式打印来源，是能把配置当作可运维对象的最小机制。</p>
+<h2 id="doc-02-2-12-安全默认值">2.12 安全默认值</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>默认值</th>
+<th>取值</th>
+<th>理由 / 实测依据</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>传输加密</td>
+<td>mTLS 默认开启；明文仅 loopback + 显式 <code>plaintext-dev</code></td>
+<td>&quot;默认安全&quot;而不是&quot;记得开 TLS&quot;；实测中 Dubbox 即使含 mTLS 仍比 Dubbo 明文快，性能不是借口</td>
+</tr>
+<tr>
+<td>身份注入</td>
+<td><code>dubbox-principal</code> 只由 TLS 层写入（SPIFFE SAN URI）；客户端自设 → 拒绝</td>
+<td>杜绝身份头伪造；与 SPIFFE 工作负载身份对齐</td>
+</tr>
+<tr>
+<td>反序列化</td>
+<td>仅 schema 声明类型；未知 <code>dubbox-*</code> 头拒绝</td>
+<td>不存在动态类实例化攻击面，不需要 allowlist 匹配引擎</td>
+</tr>
+<tr>
+<td>资源上限</td>
+<td>单消息 4 MiB、单连接 100 条并发流（策略可收紧）</td>
+<td>默认值本身就是第一道防 DoS 闸门</td>
+</tr>
+<tr>
+<td>TLS 算法</td>
+<td>TLS 1.3 起；套件可配置，为后量子 KEM 留敏捷切换路径</td>
+<td>密码学迁移是十年尺度工程；实测 AES-256-GCM 默认最好，ChaCha20 慢 ~2×，AES-128 无收益</td>
+</tr>
+<tr>
+<td>传输小包</td>
+<td><code>TCP_NODELAY=true</code> 固定开启、不可配置</td>
+<td>E2 实测冷启动 40 ms 根因：Java Socket 默认 Nagle × Linux 延迟 ACK；修复后冷首调 49.7 ms → 6.05–7.36 ms</td>
+</tr>
+<tr>
+<td>审计</td>
+<td>Call Ledger 记录元数据；payload 默认不落盘，只存分类与哈希</td>
+<td>可追溯但不过度收集；数据分类来自 schema 注解</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>为什么把 <code>TCP_NODELAY</code> 设为不可配置？</strong><br />
+它不是调优项，是正确性默认值：关闭会让任何&quot;新建连接 + 小包首调&quot;多等 40 ms（开发/测试/冷启动场景最敏感），而几乎没有场景需要 Nagle。grpc-netty 默认开启，零依赖 transport 必须对齐。</p>
+<h2 id="doc-02-2-13-可观测性-原生-otel-带基数纪律">2.13 可观测性：原生 OTel，带基数纪律</h2>
+<p>不内嵌 Prometheus 端点、不自建 registry。Dubbox 只按 OpenTelemetry 语义约定发射，导出后端由用户选择。核心指标集合刻意保持小：</p>
+<ul>
+<li><code>rpc.dubbox.client.duration</code>、<code>rpc.dubbox.server.duration</code>（直方图 / 导出端按 gauge 输出）</li>
+<li><code>rpc.dubbox.retry.budget.remaining</code>、<code>rpc.dubbox.budget.exhausted</code></li>
+<li><code>rpc.dubbox.policy.denied</code>、<code>rpc.dubbox.rate.limited</code>、<code>rpc.dubbox.message.too.large</code></li>
+</ul>
+<p>默认维度只含 service、method（受控集合）、status code、peer.zone；<strong>tenant、user、参数值默认不进指标标签</strong>——它们属于 Call Ledger，而不是时序库。日志结构化并与 trace 关联，默认 5% 采样（错误类指标 100% 保留，见 P5 优化）。</p>
+<p>实现分两层：</p>
+<ul>
+<li><code>dubbox-telemetry-otel</code>：OTLP/HTTP JSON（<code>/v1/metrics</code>，仅 JDK HttpClient，0 第三方依赖）；emit 入队无锁，后台 daemon 线程按 <code>flushIntervalMs</code> 批量导出，有界缓冲（默认 10,000 点）与失败计数，不重试、不反噬数据面。</li>
+<li><code>dubbox-telemetry-otel-grpc</code>：OTLP/gRPC <code>:4317</code> gauge + <code>CallRecord</code> → Span/Log 桥接（traceId 由 <code>request_sha256</code> 前 32 hex 派生、spanId 确定性派生，client/server 同 trace，log 与 span 关联）。147 上对真实 <code>otel/opentelemetry-collector-contrib:0.116.1</code> 端到端联调：20 指标点 / 4 spans / 4 logs，0 失败导出。</li>
+</ul>
+<p><strong>为什么基线指标只有这几个？</strong><br />
+P5 治理热路径实测显示：同步 telemetry sink 是 p99 主因（sequential +11~25%）。把指标集合做小、维度做受控、默认采样、异步批量导出，是让&quot;可观测&quot;不反噬延迟的前提。</p>
+<h2 id="doc-02-2-14-agent-原生-适配在边缘-语义在信封">2.14 Agent 原生：适配在边缘，语义在信封</h2>
+<p>Dubbox 不为 Agent 发明新协议，也不把 MCP / A2A 写进 wire 本体。只做三件事：</p>
+<ol>
+<li><strong>生成</strong>：编译/schema 发布时从同一份 descriptor 生成 MCP tools 与 A2A Agent Card；工具描述来自 proto 注释，lint 保证质量；能力描述与接口定义永不漂移。流式方法不自动变工具（避免把长连接/游标语义硬塞进一次 tool_call），而 A2A Card 用 <code>capabilities.streaming=true</code> 宣告能力。</li>
+<li><strong>执行</strong>：在数据面执行预算与深度——校验 <code>dubbox-budget</code> 签名与余额；超 <code>calls / bytes / cost / depth</code> 任一立即拒绝；预算令牌只由控制面/网关签发。</li>
+<li><strong>审计</strong>：Call Ledger 记录 principal、委派链摘要、intent、schema-hash、预算消耗、结果码；payload 只存分类与哈希，不存原文。</li>
+</ol>
+<ul>
+<li><strong>无状态优先</strong>：服务端无会话；流式用 h2/h3 流或 SSE；可恢复性靠请求里的显式游标，而不是靠负载均衡把同一客户端钉在同一实例上。</li>
+<li><strong>防循环</strong>：递归深度在信封中逐跳递减；跨服务环路检测属控制面（基于 trace 图下发熔断策略），不塞进进程内 SDK。</li>
+<li><strong>写方法幂等键由宿主生成</strong>：MCP 适配器为写方法生成 <code>dubbox-idempotency-key</code>，不暴露给模型，避免模型伪造/复用键。</li>
+</ul>
+<p><strong>为什么 Agent 适配不写进 wire？</strong><br />
+MCP / A2A 规范仍在快速演进（P2 实现期间 MCP 已从 stdio 到 Streamable HTTP）。把适配层放在可选模块 <code>dubbox-agent</code>，信封里的 <code>budget / intent / delegation</code> 是 Dubbox 自有语义，不随外部协议摆动；若未来 MCP 成为所有调用的唯一入口，可把适配层前置而不改内核（ADR-09 撤回条件）。</p>
+<h2 id="doc-02-2-15-多语言-规范先行-实现要薄">2.15 多语言：规范先行，实现要薄</h2>
+<ul>
+<li><strong>规范先行</strong>：<code>spec/dubbox-1.md</code> 是规范性文档，配一套与语言无关的 conformance 夹具（用例、黄金字节、头部校验、错误体、流控边界），任何实现必须全过。</li>
+<li><strong>首发三语言</strong>：Java 17（最低基线；推荐 Java 21 运行时启用虚拟线程）、Go（零第三方依赖，标准库 <code>crypto/tls</code> + <code>net/http</code> HTTP/2）、TypeScript（零依赖 <code>node:http2</code>）。</li>
+<li><strong>每语言 ≤ 2 人月维护成本</strong>是&quot;薄&quot;的度量；做不到说明规范里塞了不该塞的东西。</li>
+<li><strong>WASM 拦截器</strong>：第三方扩展以 wasm 模块在进程内沙箱运行（可选模块 <code>dubbox-wasm-interceptor</code>，零第三方依赖的解释器 + 燃料预算 + 只读宿主 ABI），解决&quot;扩展点不敢开放给第三方&quot;与&quot;开放后又不敢用&quot;的两难。</li>
+</ul>
+<p><strong>为什么三语言共用一套夹具而不是&quot;各自测各自的&quot;？</strong><br />
+P9 差分 fuzz 的实测说明了原因：三语言对畸形 trailer 头的行为此前完全不同（Java 抛异常、Go fail-open、TS NaN）。只有共享夹具 + 同输入差分，才能让&quot;同一份规范，任何语言行为一致&quot;成为可验证事实。</p>
+<h2 id="doc-02-2-16-与-dubbo-的关系-并存-桥接-迁移-不兼容">2.16 与 Dubbo 的关系：并存、桥接、迁移，不兼容</h2>
+<p>Dubbox 不承诺 <code>dubbo://</code> 与 hessian2 兼容——那等于把 L1/L5 两层债务原样继承。它与 Dubbo 的关系是&quot;同一条 HTTP 语义上的两代实现&quot;：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>步骤</th>
+<th>动作</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>STEP 01</td>
+<td>新服务先上 Dubbox</td>
+<td>新服务用 gRPC 兼容形态暴露；Dubbo 3.3 消费方通过 Triple 直接调用，无需改协议</td>
+</tr>
+<tr>
+<td>STEP 02</td>
+<td>存量 Dubbo 服务切 Triple</td>
+<td>Dubbo 3.3 服务切到 <code>tri</code>，即可被 Dubbox 客户端以 gRPC 兼容形态访问；信封头对旧服务是普通 HTTP 头（E1/E3 实测）</td>
+</tr>
+<tr>
+<td>STEP 03</td>
+<td>网关双跑对比</td>
+<td>入口按比例镜像流量到两套实现，对比结果码、延迟与 payload 哈希；差异进 Ledger</td>
+</tr>
+<tr>
+<td>STEP 04</td>
+<td>下线旧栈</td>
+<td>确认无 <code>dubbo://</code> 流量后移除 bridge 与旧协议配置</td>
+</tr>
+</tbody>
+</table></div>
+<p>两种桥（都在独立可选模块，不进入 core）：</p>
+<ul>
+<li><code>dubbox-bridge-dubbo</code>：JSON 请求 → Dubbo 2.7 <code>GenericService.$invoke</code>，后端异常补全为结构化错误体（timeout/transport → <code>DUBBOX_UNAVAILABLE</code> 14/503 retryable，biz → <code>DUBBOX_INTERNAL</code> 13/500），新增 <code>DUBBOX_BRIDGE_BAD_REQUEST</code>（3/400）。适合存量 2.7。</li>
+<li><code>dubbox-bridge-dubbo-triple</code>：直连 Dubbo 3.3 Triple（gRPC 兼容线格式）——schema 驱动 JSON↔protobuf <code>DynamicMessage</code> + h2c 轻量客户端 <code>GrpcH2Client</code> + 16 条结构化错误矩阵。<strong>不依赖 Dubbo 客户端 / Netty</strong>（唯一新增依赖 <code>protobuf-java</code>）——ROADMAP 原先预估需要 Dubbo 3.3 triple client（Netty 4.2），实测证明 gRPC 兼容线格式 + 自己的 H2 客户端即可直连。</li>
+</ul>
+<p><strong>E3 实测暴露的 Dubbo 3.3 迁移陷阱（文档必须保留的事实）</strong>：</p>
+<ol>
+<li><code>DubboBootstrap.await()</code> 是阻塞到停机的，<code>start().await()</code> 之后不会执行 READY 打印；</li>
+<li>继承 <code>GreeterImplBase</code> + REST 默认映射会触发 <code>AMBIGUOUS_MAPPING</code>（JSON 全部 HTTP 500），需按 Dubbo 3.3 stub 模式 <code>implements Greeter</code>；</li>
+<li>错误体是 trailers-only 的 <code>grpc-status/grpc-message</code>（放在响应头），且没有 <code>ErrorInfo</code> 结构化字段；</li>
+<li>同一异常 JSON 路径返回 HTTP 500 + <code>{&quot;status&quot;:&quot;500&quot;}</code>，与 gRPC 码分叉——迁移桥必须统一映射。</li>
+</ol>
+<h2 id="doc-02-2-17-十个关键决定-adr-摘要">2.17 十个关键决定（ADR 摘要）</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>编号</th>
+<th>决定</th>
+<th>放弃的选项</th>
+<th>代价</th>
+<th>撤回条件</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ADR-01</td>
+<td>不新造线协议，定义&quot;HTTP 上的用法&quot;，三种形态（Binary / gRPC / JSON）</td>
+<td>自研二进制协议；仅 gRPC</td>
+<td>头部与文本解析开销；依赖 HTTP 栈能力</td>
+<td>若 HTTP/3 生态长期碎片化且无法回落到 h2，重评</td>
+</tr>
+<tr>
+<td>ADR-02</td>
+<td>必须与 gRPC wire 双向互通</td>
+<td>&quot;更好的私有协议&quot;</td>
+<td>受 gRPC 语义约束（错误码、trailer）</td>
+<td>不撤回：继承生态的入场券</td>
+</tr>
+<tr>
+<td>ADR-03</td>
+<td>治理外置；内核无 Router / Cluster / Directory</td>
+<td>SDK 内置七层治理</td>
+<td>依赖控制面；小团队要接受静态模式</td>
+<td>若目标用户完全没有控制面且拒绝外部依赖，可讨论&quot;最小静态策略&quot;</td>
+</tr>
+<tr>
+<td>ADR-04</td>
+<td>禁止运行时代码生成、classpath 扫描、字符串 key 配置</td>
+<td>SPI + <code>@Adaptive</code> 动态装配</td>
+<td>失去&quot;改配置不重启换实现&quot;的便利</td>
+<td>不撤回：动态性由控制面承担</td>
+</tr>
+<tr>
+<td>ADR-05</td>
+<td>仅支持 Protobuf（Editions）+ JSON 映射</td>
+<td>hessian2 / 多序列化 SPI</td>
+<td>存量 hessian 服务不能直连</td>
+<td>若出现不可替代的行业标准编码，以适配器形态加入</td>
+</tr>
+<tr>
+<td>ADR-06</td>
+<td>默认 mTLS、默认有 deadline、写调用需幂等键才允许自动重试</td>
+<td>兼容旧默认（明文、无 deadline、重试 N 次）</td>
+<td>迁移初期成本；旧客户端需改造</td>
+<td>不撤回：A5 的底线</td>
+</tr>
+<tr>
+<td>ADR-07</td>
+<td>Java 17 最低基线；Java 21 推荐运行时（虚拟线程）；core 零运行时传递依赖；不依赖 Spring；<code>TCP_NODELAY=true</code></td>
+<td>Java 8；Spring 全家桶集成</td>
+<td>排除锁在 Java 8 的存量用户</td>
+<td>不撤回；Spring 集成以独立 optional 模块提供</td>
+</tr>
+<tr>
+<td>ADR-08</td>
+<td>扩展点上限 12，进一需删一；预算写进 CI</td>
+<td>开放 SPI 生态、来者不拒</td>
+<td>抑制第三方扩展早期热情</td>
+<td>允许用 ADR 提高上限，但必须有删除配额对冲</td>
+</tr>
+<tr>
+<td>ADR-09</td>
+<td>Agent 走适配层（生成 MCP/A2A 视图），不写入 wire</td>
+<td>把 MCP/A2A 直接作为 Dubbox 协议</td>
+<td>受 MCP/A2A 规范演进影响</td>
+<td>若 MCP 成为所有调用唯一入口，可把适配层前置</td>
+</tr>
+<tr>
+<td>ADR-10</td>
+<td>兼容窗口：wire 2 个大版本，API 1 个大版本；不承诺内部 SPI 兼容</td>
+<td>无限向后兼容</td>
+<td>每个大版本都有迁移工作</td>
+<td>不撤回：防止复利的唯一机制</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="doc-02-2-18-反臃肿宪法">2.18 反臃肿宪法</h2>
+<p><strong>预算与门禁</strong>（写入 CI / PR 规则）：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>规则</th>
+<th>阈值</th>
+<th>门禁</th>
+<th>违规处理</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>扩展点预算</td>
+<td>≤ 12</td>
+<td>扩展注册表计数进入 CI</td>
+<td>阻断合并；需 ADR 并删除一个旧扩展点</td>
+</tr>
+<tr>
+<td>内核代码行</td>
+<td>≤ 20,000</td>
+<td>cloc 门禁</td>
+<td>移出核心或拆分；不允许&quot;先合进来再说&quot;</td>
+</tr>
+<tr>
+<td>单 PR 规模</td>
+<td>≤ 800 行（不含测试）</td>
+<td>PR 检查</td>
+<td>要求拆分并附设计说明</td>
+</tr>
+<tr>
+<td>运行时依赖</td>
+<td>core 传递依赖 = 0</td>
+<td>maven-enforcer + jdeps 白名单</td>
+<td>阻断合并</td>
+</tr>
+<tr>
+<td>配置项数量</td>
+<td>≤ 40</td>
+<td>配置 schema 清单</td>
+<td>新增需设计评审</td>
+</tr>
+<tr>
+<td>兼容矩阵</td>
+<td>wire ≤ 2 大版本；API ≤ 1 大版本</td>
+<td>Release 检查单</td>
+<td>禁止新增&quot;兼容别名协议&quot;</td>
+</tr>
+<tr>
+<td>启动与包体</td>
+<td>启动 ≤ 200 ms；core jar ≤ 500 KB</td>
+<td>CI 基准</td>
+<td>回归即阻断发布</td>
+</tr>
+<tr>
+<td>删除配额</td>
+<td>每个大版本删除 ≥ 5% 公开 API 或代码</td>
+<td>版本 diff 统计</td>
+<td>未达标须在 Release note 说明</td>
+</tr>
+<tr>
+<td>新特性默认关闭</td>
+<td>默认值不变</td>
+<td>配置评审</td>
+<td>默认开启视为破坏性变更，走大版本</td>
+</tr>
+<tr>
+<td>无主模块日落</td>
+<td>90 天无维护</td>
+<td>模块清单巡检</td>
+<td>标记 deprecated，两个 minor 后移除</td>
+</tr>
+<tr>
+<td>依赖安全</td>
+<td>CVE 响应 ≤ 7 天</td>
+<td>SCA 扫描</td>
+<td>阻断发布</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>「进内核三问」</strong>（全部回答&quot;不能&quot;才有资格进内核评审）：</p>
+<ol>
+<li><strong>控制面能做吗？</strong>——策略、路由、灰度、限流、熔断、预算签发、全局环路检测。能 → 不进内核。</li>
+<li><strong>入口 / 网关能做吗？</strong>——鉴权终止、入口限流、外部协议转换、Agent 工具暴露、南北向缓存。能 → 不进网关。</li>
+<li><strong>调用方或工作流能做吗？</strong>——重试状态机、补偿、Saga、长事务、编排。能 → 不进内核。</li>
+</ol>
+<p><strong>删除机制</strong>：删除配额（每个大版本 ≥ 5%）；日落政策；禁止兼容别名长期双轨；ADR 公开归档（记录&quot;为什么当时不加&quot;）；禁止隐式激活。</p>
+<h2 id="doc-02-2-19-实测驱动的设计修正-实现阶段回写">2.19 实测驱动的设计修正（实现阶段回写）</h2>
+<p>设计不是一次成稿。以下是 P0–P10 实测后发现必须写回设计/规范的内容：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>来源</th>
+<th>实测发现</th>
+<th>对设计的修正</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>E2</td>
+<td>冷启动首调 49.7 ms 的根因是服务端 Nagle × Linux 40 ms 延迟 ACK；<code>TCP_NODELAY=true</code> 后 6.05–7.36 ms</td>
+<td>写入安全默认值表，固定不可配置</td>
+</tr>
+<tr>
+<td>E2</td>
+<td>并发 p50/吞吐差距经 NIO 对照否证与 I/O 模型有关（+165 行、p99 恶化 36%）</td>
+<td>否决 NIO 事件循环预算；差距归入内核优化（池化、HPACK、写路径合并）</td>
+</tr>
+<tr>
+<td>E2</td>
+<td>Java 17 基线达标；Java 21 虚拟线程并发 p50 −19%、吞吐 +16%</td>
+<td>Java 17 最低基线 + Java 21 推荐运行时</td>
+</tr>
+<tr>
+<td>E1</td>
+<td>未知 <code>dubbox-*</code> 头必须拒绝；<code>dubbox-principal</code> 客户端自设拒绝</td>
+<td>信封规则写入规范 §3 与 conformance 用例</td>
+</tr>
+<tr>
+<td>E3</td>
+<td>Dubbo 3.3 错误体无 <code>ErrorInfo</code>、JSON 状态码分叉、<code>ImplBase</code> 映射歧义</td>
+<td>规范 §4.1/§4.4/§7.2：统一状态码映射、trailers-only 摘要进响应头、禁止生成器重复登记</td>
+</tr>
+<tr>
+<td>E4</td>
+<td>预算超限必须带 <code>scope/limit/retry_after_ms/fix_hint</code> 且 <code>retryable=false</code></td>
+<td>写入规范 §4.2/§5 与 error-body JSON Schema</td>
+</tr>
+<tr>
+<td>P0.2</td>
+<td>服务端单连接 8 路并发 p99 348 µs 受 JDK HttpClient 单连接多路复用上限影响</td>
+<td>默认客户端连接池 <code>pool=4</code>（每连接 2 路并发），<code>-Ddubbox.http.pool</code> 可调；p99 282.1 µs</td>
+</tr>
+<tr>
+<td>P3 / E6 v2</td>
+<td>32 KiB 首调失败：unary 响应 &gt;16 KiB 未分帧（HTTP/2 默认 max frame 16384）</td>
+<td><code>H2Server</code> 按 16 KiB 分片、仅末帧 <code>END_STREAM</code>；<code>≤16 KiB</code> 保持单帧单写热路径</td>
+</tr>
+<tr>
+<td>P3</td>
+<td>256 KiB sequential mean 比 Dubbo 明文慢 8%：JFR 显示 60.1% TLS/crypto、23.5% JDK HttpClient，服务端自有代码 5.5%</td>
+<td>修正验收口径为&quot;同 TLS 同网络不高于 Dubbo 同轮&quot;；后续方向为 <code>H2TlsClient</code> 替换 JDK HttpClient</td>
+</tr>
+<tr>
+<td>P3</td>
+<td>gRPC-Java/Go 对 <code>content-length</code>、<code>grpc-status</code>、流控窗口的要求比 JDK HttpClient 严格</td>
+<td>请求 <code>content-type: application/grpc</code> 时回应同型 content-type + trailers(grpc-status)；实现连接/流级发送窗口与轮转调度</td>
+</tr>
+<tr>
+<td>P5</td>
+<td>同步 ledger / telemetry sink 是治理 p99 主因（sequential +11~25%）</td>
+<td>异步批量账本、采样遥测、惰性 SHA-256、ThreadLocal Builder、无锁 RetryBudget；<code>all-async</code> sequential p99 增量 ≤5%</td>
+</tr>
+<tr>
+<td>P7</td>
+<td>Dubbo 3.3 Triple 业务异常是 <code>grpc-status 2 UNKNOWN</code>，未知方法 12 UNIMPLEMENTED，trailers-only 头</td>
+<td>桥错误矩阵 16 条；<code>GrpcH2Client</code> h2c 客户端（不引入 Dubbo/Netty）</td>
+</tr>
+<tr>
+<td>P8</td>
+<td>恶意 WASM 模块可死循环</td>
+<td>每次 invoke 燃料预算（默认 100k 步）+ 调用深度 64；超限失败关闭 <code>DUBBOX_INTERNAL</code>；只读宿主 ABI</td>
+</tr>
+<tr>
+<td>P9</td>
+<td>畸形 trailer 头三语言行为完全不同（Java 449/1000 抛异常、Go fail-open）</td>
+<td>规范 §4.4.1 客户端容错读取 + 三语言统一 + wire fuzz CI 门禁</td>
+</tr>
+<tr>
+<td>P10</td>
+<td>native-image 大包退化 +330%（平台无 AES-GCM 硬件加速，<code>-XX:-UseAES</code> 对照 +4.1×）</td>
+<td><strong>负结论</strong>：mTLS + 大包场景不建议 native-image；jlink 只省体积</td>
+</tr>
+</tbody>
+</table></div>
+
+</section>
+
+<section class="doc-section" id="doc-03" data-doc="doc-03">
+  <div class="doc-head">
+    <div class="doc-kicker">DOCUMENTATION SET · DOC 03</div>
+    <div class="doc-desc">能力地图 · 模块落点 · 验证入口 · 已知边界</div>
+  </div>
+  <h1 id="doc-03">03 · 功能与实现地图</h1>
+<blockquote>
+<p>本篇回答&quot;现在有什么、在哪里、行为契约是什么、怎么验证、边界在哪&quot;。<br />
+行为规范以 <code>../spec/dubbox-1.md</code> 为准；实现数字取自 2026-12-25 的 <code>main</code>（HEAD <code>69cbc62</code>）。</p>
+</blockquote>
+<h2 id="doc-03-3-1-能力总览">3.1 能力总览</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>能力域</th>
+<th>主要模块</th>
+<th>状态</th>
+<th>验证入口</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Dubbox/1 协议规范 0.3</td>
+<td><code>spec/</code></td>
+<td>✅ 已交付</td>
+<td><code>python3 spec/conformance/validate.py</code>（22 用例 + 2 黄金帧 ALL PASS）</td>
+</tr>
+<tr>
+<td>薄内核（信封校验、调用、一次尝试状态机、错误模型）</td>
+<td><code>dubbox-core</code></td>
+<td>✅ 已交付</td>
+<td><code>EnvelopeValidatorTest</code>、<code>CallTest</code>、<code>BudgetTest</code></td>
+</tr>
+<tr>
+<td>Protobuf 编解码与 schema-hash</td>
+<td><code>dubbox-codec-proto</code></td>
+<td>✅ 已交付</td>
+<td><code>ProtoTest</code>、<code>SchemaHashTest</code></td>
+</tr>
+<tr>
+<td>HTTP/2 传输（服务端 + 客户端 + gRPC 兼容 + 流式 + 流控）</td>
+<td><code>dubbox-transport-http</code></td>
+<td>✅ 已交付</td>
+<td><code>ConformanceTest</code>、<code>StreamingIntegrationTest</code>、<code>DuplexStreamTest</code>、<code>FlowControlTest</code>、<code>GrpcCompatTest</code></td>
+</tr>
+<tr>
+<td>治理执行点（Resolver、3 均衡器、RetryBudget、PolicyCache LKG、QPS 限额、PolicyEngine SPI）</td>
+<td><code>dubbox-core/gov</code></td>
+<td>✅ 已交付</td>
+<td><code>BalancerTest</code>、<code>RetryBudgetTest</code>、<code>PolicyCacheTest</code>、<code>GovernedClientTest</code>、<code>QpsLimiterTest</code>、<code>PolicyEngineTest</code>、<code>LocalPolicyEngineTest</code></td>
+</tr>
+<tr>
+<td>xDS delta 客户端（策略 + EDS 端点）</td>
+<td><code>dubbox-resolver-xds</code></td>
+<td>✅ 已交付</td>
+<td><code>XdsPolicyClientTest</code>、<code>XdsEndpointClientTest</code> + E5/EDS 演练</td>
+</tr>
+<tr>
+<td>调用账本与遥测（JSONL、异步批量、采样、OTLP HTTP/gRPC）</td>
+<td><code>dubbox-core/gov</code>、<code>dubbox-telemetry-otel</code>、<code>dubbox-telemetry-otel-grpc</code></td>
+<td>✅ 已交付</td>
+<td><code>AsyncCallLedgerTest</code>、<code>AsyncSinksTest</code>、<code>OtlpHttpTelemetrySinkTest</code>、<code>OtlpGrpcTelemetryTest</code> + 147 真实 otelcol 联调</td>
+</tr>
+<tr>
+<td>mTLS / SPIFFE principal 注入</td>
+<td><code>dubbox-transport-http</code>、<code>dubbox-core/gov</code></td>
+<td>✅ 已交付</td>
+<td><code>GovernanceIntegrationTest</code></td>
+</tr>
+<tr>
+<td>流式（client-stream / server-stream / bidi / 全双工 / 取消 / deadline）</td>
+<td><code>dubbox-transport-http</code>、<code>dubbox-core</code>、Go/TS SDK</td>
+<td>✅ 已交付</td>
+<td><code>DuplexStreamTest</code>、conformance 4 个流式用例、Go/TS <code>ClientStream</code></td>
+</tr>
+<tr>
+<td>三语言 SDK 与一致性（Java / Go / TS）</td>
+<td><code>sdks/go</code>、<code>sdks/typescript</code>、Java 客户端</td>
+<td>✅ 已交付</td>
+<td>conformance 22 用例；Go 28 PASS + 1 SKIP、TS 33 pass + 1 skipped</td>
+</tr>
+<tr>
+<td>差分 fuzz 与 wire fuzz</td>
+<td><code>spec/conformance/wire_fuzz.py</code>、<code>scripts/fuzz.sh</code></td>
+<td>✅ 已交付</td>
+<td>CI 步骤 6/7；两套 1000 例差分 0 差异</td>
+</tr>
+<tr>
+<td>schema registry 与兼容性门禁</td>
+<td><code>dubbox-schema-registry</code>、<code>spec/registry.json</code></td>
+<td>✅ 已交付</td>
+<td><code>SchemaRegistryTest</code> 8 用例；<code>ci.sh</code> 步骤 3</td>
+</tr>
+<tr>
+<td>Agent 原生（MCP tools / A2A Card / MCP stdio / Streamable HTTP / A2A 任务协议）</td>
+<td><code>dubbox-agent</code></td>
+<td>✅ 已交付</td>
+<td><code>AgentViewsTest</code>、<code>McpServerTest</code>、<code>McpHttpServerTest</code>、<code>A2aServerTest</code>、<code>DescriptorSchemaTest</code>（共 37）</td>
+</tr>
+<tr>
+<td>迁移桥（Dubbo 2.7 泛化 / Dubbo 3.3 Triple 直连）</td>
+<td><code>dubbox-bridge-dubbo</code>、<code>dubbox-bridge-dubbo-triple</code></td>
+<td>✅ 已交付</td>
+<td>8 + 14 测试；真实 2.7.18 / 3.3.8 provider 直连</td>
+</tr>
+<tr>
+<td>WASM 策略沙箱</td>
+<td><code>dubbox-wasm-interceptor</code></td>
+<td>✅ 已交付（可选模块，未默认挂主路径）</td>
+<td><code>WasmExtendedTest</code> + <code>WasmInterceptorTest</code>（共 21）</td>
+</tr>
+<tr>
+<td>冷启动 / 体积 / native-image 实验</td>
+<td><code>experiments/e7-coldstart</code></td>
+<td>✅ 结论已出（含负结论）</td>
+<td><code>../p10-results/P10-RESULTS.md</code></td>
+</tr>
+<tr>
+<td>HTTP/3 形态</td>
+<td>—</td>
+<td>⏳ 设计保留，未实现</td>
+<td>规范标注 h3 可选</td>
+</tr>
+</tbody>
+</table></div>
+<blockquote>
+<p>说明：<code>dubbox-transport-http3</code> 在白皮书里是规划中的可选 artifact，当前仓库<strong>没有</strong>该模块；不要把规范中的 h3 描述当成已实现能力。</p>
+</blockquote>
+<h2 id="doc-03-3-2-内核结构-三模块-关键类">3.2 内核结构（三模块 + 关键类）</h2>
+<h3 id="doc-03-dubbox-core-2-788-行"><code>dubbox-core</code>（2,788 行）</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>类 / 包</th>
+<th>职责</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>EnvelopeValidator</code></td>
+<td>校验 8+2 个信封头，产出 <code>DubboxException</code> 对应的 <code>DUBBOX_*</code> reason；快路径（deadline / schema-hash 直取）</td>
+</tr>
+<tr>
+<td><code>CallContext</code> / <code>Call</code> / <code>Client</code> / <code>Server</code></td>
+<td>一次调用的上下文与状态机；deadline、幂等键、budget、tenant、intent；信封构造</td>
+</tr>
+<tr>
+<td><code>Budget</code></td>
+<td><code>dubbox-budget</code> v1 令牌解析、HMAC 验签、<code>calls/bytes/cost/depth</code> 扣减</td>
+</tr>
+<tr>
+<td><code>DubboxException</code></td>
+<td>两层错误模型（reason ↔ gRPC code ↔ HTTP 映射 + metadata + fix_hint）；两个限额工厂（<code>messageTooLarge</code> / <code>rateLimited</code>）</td>
+</tr>
+<tr>
+<td><code>DuplexStreamHandler</code> / <code>StreamHandler</code> / <code>StreamSink</code></td>
+<td>流式生命周期（<code>onStart/onMessage/onHalfClose/onCancel</code>）与出站接口（<code>send/end/endWithError/isCancelled</code>）</td>
+</tr>
+<tr>
+<td><code>Interceptor</code></td>
+<td>4 个钩子：<code>onRequest/onResponse/onError/onBudgetExhausted</code></td>
+</tr>
+<tr>
+<td><code>TelemetrySink</code></td>
+<td>只发射、不阻塞热路径的指标接口</td>
+</tr>
+<tr>
+<td><code>gov/GovernedClient</code></td>
+<td>客户端治理执行点：信封构建 → schema hash → 预检 <code>max_message_bytes</code> → PolicyEngine → resolver/balancer → transport；重试预算；ledger/telemetry；拦截器链</td>
+</tr>
+<tr>
+<td><code>gov/Resolver</code>、<code>StaticResolver</code>、<code>EndpointSet</code>、<code>Endpoint</code></td>
+<td>端点集抽象与静态解析</td>
+</tr>
+<tr>
+<td><code>gov/PickFirstBalancer</code>、<code>RoundRobinBalancer</code>、<code>EwmaLeastLoadedBalancer</code></td>
+<td>3 个内置均衡器</td>
+</tr>
+<tr>
+<td><code>gov/RetryBudget</code></td>
+<td>10×1 秒滑动窗口，<code>retries+1 ≤ calls × ratio</code>；无锁实现</td>
+</tr>
+<tr>
+<td><code>gov/PolicyCache</code>、<code>PolicySource</code>、<code>PolicySnapshot</code>、<code>MethodPolicy</code></td>
+<td>策略快照、版本单调、LKG 原子落盘/加载</td>
+</tr>
+<tr>
+<td><code>gov/QpsLimiter</code></td>
+<td>方法 × principal 令牌桶，拒绝不排队</td>
+</tr>
+<tr>
+<td><code>gov/PolicyEngine</code>、<code>SnapshotPolicyEngine</code>、<code>LocalYamlPolicyEngine</code>、<code>OpaPolicyEngine</code>、<code>CedarPolicyEngine</code>、<code>HttpPolicyEngine</code></td>
+<td>策略评估点 SPI 与本地 YAML / OPA / Cedar 适配；默认 fail-closed</td>
+</tr>
+<tr>
+<td><code>gov/CallRecord</code>、<code>CallLedger</code>、<code>JsonlCallLedger</code>、<code>AsyncCallLedger</code>、<code>AsyncJsonlCallLedger</code></td>
+<td>审计记录（元数据 + payload 哈希，不落原文）；异步批量账本</td>
+</tr>
+<tr>
+<td><code>gov/JsonlTelemetrySink</code>、<code>SamplingJsonlTelemetrySink</code></td>
+<td>指标发射（采样；错误类 100% 保留）</td>
+</tr>
+<tr>
+<td><code>gov/SpiffePrincipals</code></td>
+<td>从对端证书 SAN URI 取 <code>spiffe://…</code> 作为 principal</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="doc-03-dubbox-codec-proto-124-行"><code>dubbox-codec-proto</code>（124 行）</h3>
+<p>Protobuf 编解码（3 种形态共用消息模型）、<code>SchemaHash</code>（descriptor 的 SHA-256 小写 hex）、JSON 映射基础。依赖仅 <code>protobuf-java</code>。</p>
+<h3 id="doc-03-dubbox-transport-http-3-692-行"><code>dubbox-transport-http</code>（3,692 行）</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>类</th>
+<th>职责 / 关键实现</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>H2Server</code></td>
+<td>用 JDK <code>ServerSocket</code> + SSLEngine 手写 HTTP/2 服务端：帧解析、HPACK 解码、连接级/流级接收窗口、流状态机、deadline、RST_STREAM 取消、信封校验、策略限额、拦截器钩子、ledger/telemetry；<code>&gt;16 KiB</code> 响应分片直写；<code>≤16 KiB</code> 热路径 HEADERS+DATA 单次 write；gRPC 兼容 content-type 与 trailers</td>
+</tr>
+<tr>
+<td><code>Hpack</code> / <code>Huffman</code></td>
+<td>HPACK 编解码与 Huffman（12-bit 查表解码）；静态索引响应头（<code>content-length</code> 等）；每连接一个 Hpack 实例</td>
+</tr>
+<tr>
+<td><code>HttpClientTransport</code></td>
+<td>客户端：JDK <code>HttpClient</code> HTTP/2 + mTLS，按线程绑定连接池（默认 4，<code>-Ddubbox.http.pool</code>），prepared request 复用，自定义 <code>BodySubscriber&lt;byte[]&gt;</code> 按 content-length 精确分配；<code>parseGrpcStatus</code> / <code>wireError</code> 容错读取（规范 §4.4.1）</td>
+</tr>
+<tr>
+<td><code>GrpcH2Client</code></td>
+<td>轻量 gRPC 兼容 unary 客户端（h2c prior-knowledge、单连接多路复用、复用 <code>Hpack</code>、连接级发送窗口、1 GiB 流级接收窗口）；用于 3.3 Triple 桥，&gt;32 KiB 回落 JDK HttpClient</td>
+</tr>
+<tr>
+<td><code>ConformanceServer</code>、<code>KernelBench</code>、<code>GovernanceBench</code>、<code>GovernanceFlagBench</code>、<code>RawH2Client</code> 等</td>
+<td>一致性服务端与基准/测试脚手架（<code>RawH2Client</code> 是原始帧客户端，用于流控/线协议测试）</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="doc-03-3-3-协议规范与一致性资产-p-1">3.3 协议规范与一致性资产（P-1）</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>资产</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>spec/dubbox-1.md</code></td>
+<td>规范 0.3：范围、三种形态、8+2 信封头、两层错误模型与 18 条 reason 注册表、策略限额执行语义（§4.5）、预算令牌文法、幂等/重试/安全默认、gRPC/Connect 互操作与迁移桥要求、conformance 说明、变更记录</td>
+</tr>
+<tr>
+<td><code>spec/schema/envelope-headers.schema.json</code></td>
+<td>信封头集 JSON Schema（draft 2020-12）</td>
+</tr>
+<tr>
+<td><code>spec/schema/error-body.schema.json</code></td>
+<td>错误体 JSON Schema（reason ↔ 基础码 ↔ HTTP 联动）</td>
+</tr>
+<tr>
+<td><code>spec/conformance/cases.json</code></td>
+<td>22 个规范性用例：unary 成功、写+幂等重放、6 类信封违例、策略拒绝、预算超限重复、预算/策略限额（413 / 429）、bridge 坏请求、流式 4 用例（client-stream / full-duplex / cancel / deadline）、wire 控制字符拒绝（<code>wire_ctrl_char_rejected</code>）等</td>
+</tr>
+<tr>
+<td><code>spec/conformance/golden/</code></td>
+<td>2 个黄金帧：68 字节 unary gRPC 帧逐字节比对</td>
+</tr>
+<tr>
+<td><code>spec/conformance/validate.py</code></td>
+<td>夹具自检（含 <code>accept_stream</code>、<code>client_reject</code> 契约）</td>
+</tr>
+<tr>
+<td><code>spec/conformance/wire_fuzz.py</code> / <code>fuzz.py</code> / <code>fuzz_diff.py</code></td>
+<td>固定种子差分 fuzz 生成器 / 运行器 / 三语言 diff</td>
+</tr>
+<tr>
+<td><code>spec/registry.json</code></td>
+<td>schema registry：登记 <code>shop.v1.OrderService</code>、<code>inventory.v1.InventoryService</code> 的 <code>schema-hash</code> 与方法签名</td>
+</tr>
+<tr>
+<td><code>scripts/ci.sh</code></td>
+<td>7 步门禁：spec 夹具 → Java 全量测试 → registry 门禁 → Go conformance → TS conformance → wire fuzz → 信封差分 fuzz</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>规范先行的工作方式</strong>：任何语言实现都必须通过同一份 <code>cases.json</code>；规范改动必须同步夹具与 Schema，且以规范为准修订夹具。剩余退出条件&quot;未参与设计的工程师 1 天内写出互通 server&quot;仍待真实验证（见 05 文档）。</p>
+<h2 id="doc-03-3-4-治理与可观测-p1">3.4 治理与可观测（P1）</h2>
+<ul>
+<li><strong>mTLS + SPIFFE</strong>：服务端 <code>setNeedClientAuth(true)</code>，TLS 1.3 + ALPN h2；<code>SpiffePrincipals</code> 从对端证书 SAN URI 取 <code>spiffe://…</code>；应用层自设 <code>dubbox-principal</code> 被 <code>DUBBOX_PRINCIPAL_CLIENT_SUPPLIED</code> 拒绝；集成测试断言 handler 看到的 principal 与 Call Ledger 落值一致。</li>
+<li><strong>RetryBudget</strong>：<code>10 × 1s</code> 滑动窗口，默认 ratio 10%，策略可覆盖；仅对 <code>error.retryable() &amp;&amp; （安全方法或带幂等键的写） &amp;&amp; grpc 码在策略 retryableCodes</code> 重试；全抖动退避且受 deadline 约束。</li>
+<li><strong>PolicyCache LKG</strong>：版本严格递增、stale 拒绝计数；属性格式原子写盘；重启加载；损坏回落默认。</li>
+<li><strong>xDS delta 客户端</strong>（<code>dubbox-resolver-xds</code>）：
+<ul>
+<li>策略：ADS <code>DeltaAggregatedResources</code>，resource <code>default</code>，type <code>dubbox.policy.v1.DubboxPolicy</code>，ACK/NACK error_detail；实测 v1→v2 热更新、stale NACK、LKG 落盘/重启恢复、<code>kill -9</code> 控制面后 fail-static 与后台重连。</li>
+<li>端点：<code>type.googleapis.com/envoy.config.endpoint.v3.ClusterLoadAssignment</code> → <code>EndpointSet</code>（zone / 权重 / 健康映射），<code>removed_resources</code> 清空端点（下线语义，不保留 LKG），可直接驱动 <code>GovernedClient</code>。</li>
+</ul>
+</li>
+<li><strong>策略限额</strong>：<code>DUBBOX_MESSAGE_TOO_LARGE</code>（8/413）、<code>DUBBOX_RATE_LIMITED</code>（8/429）及判定顺序；客户端预检 + 服务端执行；<code>PolicyLimitsIntegrationTest</code> 实测 64 放行/65 拒、10 qps 第 11 拒（<code>retry_after_ms=100</code>）退避 150 ms 后恢复、指标发射。</li>
+<li><strong>Call Ledger</strong>：双端记录 method / principal / tenant / intent / delegation_sha256 / schema_hash / budget_id / attempts / endpoint / status / grpc_code / latency_us / request_bytes / request_sha256 / policy_id；<strong>不落 payload 原文</strong>。</li>
+<li><strong>OTel 指标</strong>：<code>rpc.dubbox.client.duration</code>、<code>rpc.dubbox.server.duration</code>、<code>rpc.dubbox.retry.budget.remaining</code>、<code>rpc.dubbox.budget.exhausted</code>、<code>rpc.dubbox.policy.denied</code>、<code>rpc.dubbox.rate.limited</code>、<code>rpc.dubbox.message.too.large</code>；属性 <code>rpc.method</code>、<code>status</code>、<code>rpc.grpc.status_code</code>；可选 OTLP/HTTP JSON 与 OTLP/gRPC 导出。</li>
+<li><strong>真实联调</strong>：147 上 <code>otel/opentelemetry-collector-contrib:0.116.1</code> 收到 20 指标点 / 4 spans / 4 logs，<code>metrics_failed_exports=0</code>、<code>traces_failed_exports=0</code>。</li>
+<li><strong>离线影子流量演练</strong>：<code>experiments/shadow-drill/</code> 主服务同步返回 + 同请求异步镜像到影子 Dubbox（启用 <code>max_message_bytes=256</code> + Ledger）；15 s × 100 QPS 实测 1,501 请求，主 1,501 成功，影子 1,469 成功 + 32 次 413（预期 2% 超限），0 不一致、0 镜像错误。</li>
+</ul>
+<h2 id="doc-03-3-5-流式-流控与大包-p3">3.5 流式、流控与大包（P3）</h2>
+<ul>
+<li><strong>大包响应路径</strong>：服务端 <code>&gt;16 KiB</code> 按 <code>hdr9 + body[off,n]</code> 分片直写（不再整包拷贝进临时缓冲），<code>≤16 KiB</code> 保持 HEADERS+DATA 单帧单 write；客户端自定义 <code>BodySubscriber&lt;byte[]&gt;</code> 首包按 <code>content-length</code> 精确分配、<code>onNext</code> 直接拷贝；<code>Hpack.responseHeaders(content-length)</code> 静态索引拼装。</li>
+<li><strong>HTTP/2 发送流控</strong>：连接级 + 流级窗口（初始 65535，<code>WINDOW_UPDATE</code> 增量，<code>SETTINGS_INITIAL_WINDOW_SIZE</code> 对已开流生效）；每流 <code>OutStream</code> 队列 + <code>ready</code> 轮转 + 惰性写线程（单次持锁 ≤8 帧 / 128 KiB）；流级背压水位 1 MiB；接收窗口初始 1 MiB 并按 DATA payload 记账补回。<code>FlowControlTest</code> 4 用例（流窗口为 0 后恢复、连接窗口跨流上限与恢复、轮转交错、小响应插队）。</li>
+<li><strong>全双工与取消/超时</strong>：<code>DuplexStreamHandler</code> 生命周期 + <code>StreamState</code> 状态机 + 入站事件队列；<code>RST_STREAM(CANCEL)</code> 标记取消、中断 handler、触发 <code>onCancel</code>、取消 deadline 定时器、回收流与出站队列；取消后 <code>send</code> 抛 <code>IOException</code>、不再写 trailers；<code>grpc-timeout</code>（H/M/S/m/u/n，1–8 位）与 <code>dubbox-deadline</code> 取更严格者，缺失时按 <code>grpc-timeout</code> 补齐 deadline；到期发 <code>DEADLINE_EXCEEDED(4)</code> trailers 并中断；服务端提前结束且客户端未半关闭时发 <code>RST_STREAM(NO_ERROR)</code>。</li>
+<li><strong>gRPC 兼容互操作</strong>：请求 <code>content-type</code> 以 <code>application/grpc</code> 开头时响应同型 content-type；unary 成功为 <code>HEADERS + DATA + trailers(grpc-status: 0)</code>；错误 trailers-only 亦带 gRPC content-type。真实 <strong>gRPC-Java 1.66.0</strong> 与 <strong>gRPC-Go 1.66.0</strong> 对 256 KiB / 1 MiB / 4 MiB × unary / client-stream / server-stream / full-duplex + 250 ms deadline 全部 PASS。</li>
+<li><strong>流式吞吐</strong>：与 grpc-java 1.66.0 同客户端同轮对照，4 KiB 93.8%、64 KiB 92.0%、1 MiB 102.8%（MB/s 中位）；取消资源释放实测 1.9–3 ms（验收 ≤100 ms）。</li>
+</ul>
+<h2 id="doc-03-3-6-多语言-sdk-与差分测试-p2-p9">3.6 多语言 SDK 与差分测试（P2 / P9）</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>语言</th>
+<th>位置</th>
+<th>依赖</th>
+<th>能力</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Java</td>
+<td><code>dubbox-core</code> / <code>dubbox-transport-http</code></td>
+<td>JDK（+ codec 的 protobuf-java）</td>
+<td>unary、流式服务端、GovernedClient 治理链、拦截器；<strong>Java 客户端暂无公开 streaming API</strong>（P3 已记录边界）</td>
+</tr>
+<tr>
+<td>Go</td>
+<td><code>sdks/go</code></td>
+<td>仅标准库（<code>crypto/tls</code> + <code>net/http</code> HTTP/2），<code>go.mod</code> 无 require</td>
+<td><code>Unary</code>、<code>Stream</code>、<code>NewStream/NewStreamContext</code>（<code>Send/CloseSend/Recv/Cancel/Close/GrpcCode</code>）；零依赖错误映射；<code>DUBBOX_CONFORMANCE_TARGET</code> 跨主机模式；<code>cmd/fuzzdiff</code></td>
+</tr>
+<tr>
+<td>TypeScript</td>
+<td><code>sdks/typescript</code></td>
+<td><code>node:http2</code>（零第三方）</td>
+<td><code>unary</code>、<code>stream</code>、<code>newStream</code>（<code>ClientStream.send/end/cancel/recv/response</code>）；跨主机开关；<code>tools/wire_diff.ts</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>三语言共同遵守的读取口径（规范 §4.4.1）：畸形 <code>grpc-status</code> → <code>unknown(2)</code>、非法 <code>retry_after_ms</code> → 0、<code>retryable</code> 严格小写 <code>true</code>、空 <code>dubbox-error-code</code> → <code>DUBBOX_INTERNAL</code>、空 <code>grpc-message</code> → <code>&quot;error&quot;</code>、details 同名多值合并、<code>MESSAGE_TOO_LARGE</code> → HTTP 413；<strong>不得抛未受检异常</strong>。</p>
+<p>差分测试资产（两套互补，均固定种子、可复现）：</p>
+<ol>
+<li><strong>信封差分 fuzz</strong>（<code>spec/conformance/fuzz.py</code> + <code>scripts/fuzz.sh</code>）：1000 例固定种子，<code>ok=645, error=355, diffs=0</code>；修复前发现 HTTP/2 头值控制字符/非 ASCII 三语言口径分叉（RFC 9113 §8.2.1 严格 ASCII：仅 <code>0x09</code> 与 <code>0x20–0x7e</code>），固化为 <code>cases.json</code> 第 22 用例 <code>wire_ctrl_char_rejected</code>。</li>
+<li><strong>wire 差分 fuzz</strong>（<code>spec/conformance/wire_fuzz.py</code>）：1000 例固定种子（20261224），修复前 Java 587/1000 偏差（449 例 <code>NumberFormatException</code>）、Go 434/1000（360 例 fail-open）、TS 447/1000；修复后 oracle 偏差 0、跨语言差异 0；H2Server 服务端 wire fuzz 200 条畸形连接不崩不挂。</li>
+</ol>
+<p>CI 门禁 6/7 步：PR 默认 50 例，nightly <code>WIRE_FUZZ_N=1000</code> / <code>DUBBOX_FUZZ_COUNT=1000</code>。</p>
+<h2 id="doc-03-3-7-schema-registry-与-agent-生态-p2">3.7 Schema registry 与 Agent 生态（P2）</h2>
+<h3 id="doc-03-dubbox-schema-registry-621-行"><code>dubbox-schema-registry</code>（621 行）</h3>
+<p>descriptor set → <code>schema-hash</code> 注册/校验；方法签名漂移检测；breaking 门禁（方法删除、streaming 变化、类型变化、字段删除/编号/名称/类型/repeated 变化、枚举值删除）；注释 lint（service / method / 字段必填）；<code>RegistryCli</code> 提供 <code>verify</code> / <code>lint</code> / <code>check</code> 子命令；零第三方依赖（复用 agent 的 descriptor 解析）。<code>spec/registry.json</code> 登记两个示例服务。边界：文件型 JSON，不含服务发现/签名/权限；<code>reserved</code>、oneof 语义、packed 编码变化未覆盖。</p>
+<h3 id="doc-03-dubbox-agent-2-142-行-预算-2-500"><code>dubbox-agent</code>（2,142 行，预算 ≤2,500）</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>组件</th>
+<th>职责</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>DescriptorSchema</code></td>
+<td><code>FileDescriptorSet</code> → service/method/field + <code>SourceCodeInfo</code> 注释（不依赖 protobuf-java）</td>
+</tr>
+<tr>
+<td><code>AgentViews</code></td>
+<td>每个 unary 方法生成 1 个 MCP tool；流式跳过并计数；注释 lint（缺注释阻断）；工具名 <code>shop_v1_OrderService_GetOrder</code>、<code>x-dubbox-method=/shop.v1.OrderService/GetOrder</code>、<code>x-dubbox-method-kind</code> 标注 read/write</td>
+</tr>
+<tr>
+<td><code>AgentGen</code> CLI</td>
+<td>descriptor → <code>mcp-tools.json</code> + <code>agent-card.json</code>（与 E4 Go 实验产物 canonical JSON 一致，仅多 <code>x-dubbox-method-kind</code>）</td>
+</tr>
+<tr>
+<td><code>McpServer</code></td>
+<td>MCP stdio JSON-RPC 2.0：<code>initialize</code> / <code>ping</code> / <code>tools/list</code> / <code>tools/call</code> → 内核信封调用；写方法由宿主生成 <code>dubbox-idempotency-key</code></td>
+</tr>
+<tr>
+<td><code>McpHttpServer</code></td>
+<td>MCP Streamable HTTP（2025-06-18）：POST JSON / SSE、<code>Mcp-Session-Id</code>、通知 202、GET 405、批量 400、DELETE 终止</td>
+</tr>
+<tr>
+<td><code>A2aServer</code></td>
+<td>A2A Agent Card、<code>message/send</code>、<code>message/stream</code>(SSE)、<code>tasks/get</code>、<code>tasks/cancel</code>、Task 状态机</td>
+</tr>
+<tr>
+<td><code>Json</code></td>
+<td>最小 JSON 解析与输出（pretty / compact / canonical）</td>
+</tr>
+</tbody>
+</table></div>
+<p>边界：只暴露 unary；参数映射仅标量 / 枚举 / repeated 标量（无嵌套 message、无 float/double）；枚举按声明顺序编号；不提供 MCP resources/prompts。</p>
+<h2 id="doc-03-3-8-迁移桥-p2-8-p7">3.8 迁移桥（P2.8 / P7）</h2>
+<h3 id="doc-03-dubbox-bridge-dubbo-2-7-泛化桥-414-行"><code>dubbox-bridge-dubbo</code>（2.7 泛化桥，414 行）</h3>
+<p>Dubbox/1 JSON 请求 → Dubbo 2.7.18 <code>GenericService.$invoke</code>；后端异常补全为结构化错误体（timeout/transport → <code>DUBBOX_UNAVAILABLE</code> 14/503 retryable，biz → <code>DUBBOX_INTERNAL</code> 13/500），桥端点非法请求 → <code>DUBBOX_BRIDGE_BAD_REQUEST</code>（3/400）。8 个测试，含真实 Dubbo 2.7.18 provider 直连。已知边界：只做 Dubbox→Dubbo 2.7 方向；若主机网卡地址异常（如变为 169.254.x.x）Dubbo 2.7 导出会超时，这是环境问题而非代码回归（已在 05 文档说明）。</p>
+<h3 id="doc-03-dubbox-bridge-dubbo-triple-3-3-直连桥-1-067-行"><code>dubbox-bridge-dubbo-triple</code>（3.3 直连桥，1,067 行）</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>文件</th>
+<th>职责</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>TripleBridge</code></td>
+<td><code>Handler</code>，挂 <code>H2Server.registerBridge</code>；JSON → protobuf <code>DynamicMessage</code>，调用下游 gRPC 兼容 Triple</td>
+</tr>
+<tr>
+<td><code>ProtoSchema</code></td>
+<td><code>.protoset</code> → <code>FileDescriptorSet</code> 服务/方法解析</td>
+</tr>
+<tr>
+<td><code>ProtoJson</code></td>
+<td>JSON ↔ <code>DynamicMessage</code>（标量 / bytes / int64 / repeated / map / enum；含无转义快路径）</td>
+</tr>
+<tr>
+<td><code>GrpcTripleClient</code> / <code>GrpcH2Client</code></td>
+<td>h2c 轻量客户端（use 内核 <code>GrpcH2Client</code>；https 回落 JDK HttpClient）</td>
+</tr>
+<tr>
+<td><code>TripleErrors</code></td>
+<td>16 条错误码矩阵（见下表）</td>
+</tr>
+<tr>
+<td><code>TripleBridgeServer</code></td>
+<td>CLI</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>错误矩阵（对真实 Dubbo 3.3.8 Triple 实测校准）</strong>：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>下游 grpc-status / 条件</th>
+<th>DUBBOX reason</th>
+<th>grpc / http</th>
+<th>retryable</th>
+<th>details.cause</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>3 INVALID_ARGUMENT</td>
+<td><code>DUBBOX_BRIDGE_BAD_REQUEST</code></td>
+<td>3 / 400</td>
+<td>false</td>
+<td>invalid_argument</td>
+</tr>
+<tr>
+<td>4 DEADLINE_EXCEEDED；本地 <code>grpc-timeout</code> 到期</td>
+<td><code>DUBBOX_UNAVAILABLE</code></td>
+<td>14 / 503</td>
+<td>true（100ms）</td>
+<td>timeout</td>
+</tr>
+<tr>
+<td>5 NOT_FOUND、12 UNIMPLEMENTED</td>
+<td><code>DUBBOX_UNKNOWN_METHOD</code></td>
+<td>5 / 404</td>
+<td>false</td>
+<td>unknown_method</td>
+</tr>
+<tr>
+<td>7 PERMISSION_DENIED、16 UNAUTHENTICATED</td>
+<td><code>DUBBOX_POLICY_DENIED</code></td>
+<td>7 / 403</td>
+<td>false</td>
+<td>denied / unauthenticated</td>
+</tr>
+<tr>
+<td>8 RESOURCE_EXHAUSTED</td>
+<td><code>DUBBOX_RATE_LIMITED</code></td>
+<td>8 / 429</td>
+<td>true（100ms）</td>
+<td>resource_exhausted</td>
+</tr>
+<tr>
+<td>2 UNKNOWN（Dubbo 3.3 业务异常）、13 INTERNAL</td>
+<td><code>DUBBOX_INTERNAL</code></td>
+<td>13 / 500</td>
+<td>false</td>
+<td>biz</td>
+</tr>
+<tr>
+<td>14 UNAVAILABLE、连接失败 / GOAWAY / RST_STREAM</td>
+<td><code>DUBBOX_UNAVAILABLE</code></td>
+<td>14 / 503</td>
+<td>true（100ms）</td>
+<td>transport</td>
+</tr>
+<tr>
+<td>1 CANCELLED</td>
+<td><code>DUBBOX_UNAVAILABLE</code></td>
+<td>14 / 503</td>
+<td>true（100ms）</td>
+<td>cancelled</td>
+</tr>
+<tr>
+<td>6/9/10/11/15 等未归类</td>
+<td><code>DUBBOX_INTERNAL</code></td>
+<td>13 / 500</td>
+<td>false</td>
+<td>grpc_<n></td>
+</tr>
+<tr>
+<td>坏响应（非 gRPC 帧 / 压缩标志）</td>
+<td><code>DUBBOX_INTERNAL</code></td>
+<td>13 / 500</td>
+<td>false</td>
+<td>bad_response</td>
+</tr>
+</tbody>
+</table></div>
+<p>已实测直连真实 Dubbo 3.3.8 Triple provider：echo、空消息、业务异常（grpc 2 UNKNOWN → <code>DUBBOX_INTERNAL</code>）、未知方法（12 → <code>DUBBOX_UNKNOWN_METHOD</code>）、mTLS H2Server 桥端到端。已知 Dubbo 3.3 行为：未知方法/未知服务均为 <code>12 UNIMPLEMENTED</code>；<code>grpc-message</code> 百分号编码；trailers-only 错误在响应头即可见。</p>
+<p>边界：<code>GrpcH2Client</code> 为原型级（仅明文 h2c、unary、单连接；单请求 &gt;32 KiB 回落 JDK HttpClient；响应单消息 &gt;1 GiB、CONTINUATION、压缩响应不支持）；JSON↔protobuf 为 proto3 常规字段子集（无 Any / oneof 特判 / proto2 group / 扩展）；未做反向桥（Dubbo→Dubbox）与注册中心发现；TLS 后端路径走 JDK HttpClient，未压测。</p>
+<h2 id="doc-03-3-9-wasm-策略沙箱-p2-9-p8-dubbox-wasm-interceptor-1-379-行">3.9 WASM 策略沙箱（P2.9 / P8，<code>dubbox-wasm-interceptor</code>，1,379 行）</h2>
+<ul>
+<li>零第三方依赖的解析/编译/栈式解释器；<strong>解析期一次预扫描</strong>建立跳转表（<code>blockEnd / ifFalseJump / elseJump / afterBlockType / blockArity</code>）并校验全部指令，不支持即拒绝（fail-closed）。</li>
+<li>指令集：<code>block/loop/if/else/br/br_if/br_table/return/call/select</code>、线性内存（data 段 + i32/i64 load/store + memory.size/grow，上限 256 页 = 16 MiB）、<code>i64</code>、<code>global</code>、符号扩展、无符号比较/乘除移位。</li>
+<li>宿主只读 ABI：<code>import &quot;dubbox&quot;</code> 提供 <code>method_len/method_byte</code>、<code>principal_len/principal_byte</code>、<code>header_count/header_len/header_byte</code>（按字节读、不拷贝进 guest 内存；越界 -1）；未知 import → 陷阱 → <code>DUBBOX_INTERNAL</code>。</li>
+<li>燃料预算：每次 invoke 重新计数，默认 100,000 步（可配），超限 <code>FuelExhaustedException</code> → <code>DUBBOX_INTERNAL</code>（失败关闭）；调用深度上限 64。</li>
+<li>缓存：<code>parseCached</code> 按模块 SHA-256 缓存解析产物（有界 64 条）。</li>
+<li>互操作：真实 Rust <code>wasm32-unknown-unknown</code> 策略模块 2 个（<code>policy_body.wasm</code> 322 B、<code>policy_host.wasm</code> 575 B，源码在 <code>experiments/wasm-policy/</code>）allow/deny + 宿主 ABI 判定通过。</li>
+<li>性能：单次判定 75.8 ns（合成）/ 93.2 ns（Rust 策略）/ 211.3 ns（宿主 ABI）——满足 &lt;1 µs。</li>
+<li>边界：不支持 f32/f64、table/<code>call_indirect</code>、SIMD/atomics、多值块、bulk-memory/reference-types、start 段（解析期拒绝）；线性内存/global 是模块实例状态，策略模块必须无状态；未测 TinyGo；<code>H2Server.interceptor(...)</code> 钩子已提供，但内核主路径<strong>尚未默认接入</strong>拦截器。</li>
+</ul>
+<h2 id="doc-03-3-10-测试矩阵与当前门禁状态">3.10 测试矩阵与当前门禁状态</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>层</th>
+<th>规模 / 状态（2026-12-25，HEAD <code>69cbc62</code>）</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>规范夹具</td>
+<td>22 用例 + 2 黄金帧，ALL PASS</td>
+</tr>
+<tr>
+<td>Java 单元/集成测试</td>
+<td><strong>218 / 218</strong>（11 个模块 <code>mvn -B test</code> BUILD SUCCESS；Java 17 与 Java 21 运行时均通过）</td>
+</tr>
+<tr>
+<td>Go SDK</td>
+<td><strong>28 PASS + 1 SKIP</strong>（fuzz 未设环境变量时 Skip）；conformance 与 4 个新增用例全绿</td>
+</tr>
+<tr>
+<td>TypeScript SDK</td>
+<td><strong>33 pass + 1 skipped</strong>；conformance + sdk + fuzz</td>
+</tr>
+<tr>
+<td>CI 门禁</td>
+<td><code>scripts/ci.sh</code> <strong>7/7 PASS</strong>（spec、Java、registry、Go、TS、wire fuzz、信封 fuzz）</td>
+</tr>
+<tr>
+<td>外部互操作</td>
+<td>gRPC-Java 1.66.0 / gRPC-Go 1.66.0 全 PASS；真实 Dubbo 3.3.8 Triple provider、Dubbo 2.7.18 provider 直连；真实 otelcol 0.116.1 端到端</td>
+</tr>
+<tr>
+<td>基准/实验</td>
+<td><code>experiments/</code> 各目录带 <code>run.sh</code> 与原始结果；数字见 04 文档</td>
+</tr>
+<tr>
+<td>当前 147 状态</td>
+<td>147 不可达；需 147 的验证项记 <code>pending</code>（清单见 05 文档 §5.5 与 <code>../p4-results/PENDING-147.md</code>）</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="doc-03-3-11-能力边界与已知未完成">3.11 能力边界与已知未完成</h2>
+<ol>
+<li><strong>HTTP/3</strong>：规范与白皮书保留 h3 形态，未实现独立 artifact。</li>
+<li><strong>Java 客户端流式 API</strong>：流式吞吐对照使用 gRPC-Java 客户端驱动两侧服务端；Dubbox Java 客户端尚无公开 streaming API（Go/TS 有 <code>ClientStream</code>）。</li>
+<li><strong>P-1 退出条件</strong>：&quot;未参与设计的工程师 1 天内依据规范写出互通 server&quot;尚未做真实人员验证。</li>
+<li><strong>真实 Envoy / Istio 控制面联调</strong>：仅用进程内/自写 Go 假控制面验证了 delta xDS 协议语义；真实 Istio 联调环境阻塞（无 Docker/k8s）。</li>
+<li><strong>3 个内部服务 2 周真实影子流量</strong>：只做了离线等效演练（1,501 请求 0 不一致）。</li>
+<li><strong>147 pending 项</strong>：TripleBridge 147 对照（P6）、native-image Linux/x86 复核（P7）、Go/TS 跨主机 conformance、E6 v2 刷新、流式吞吐复测等（见 05 文档）。</li>
+<li><strong>规范未定项</strong>：HTTP/3 信封头细节、<code>dubbox-budget</code> HMAC 参数（0.2 已定语法，控面规范待定）、预算令牌签发端点（属控制面规范）。</li>
+<li><strong>桥的方向</strong>：迁移桥只有 Dubbox→Dubbo 方向；Dubbo→Dubbox 反向未做。</li>
+<li><strong>可观测范围</strong>：OTLP HTTP/gRPC 指标与 CallRecord Span/Log 已有；未接真实 Prometheus 等后端，未做长稳压测。</li>
+<li><strong>无治理策略源时</strong>：<code>KernelBench</code> 走 <code>policySource == null</code> 路径，不解析额外信封字段/不做哈希/不写 JSON——性能数据代表&quot;裸内核&quot;，治理全开成本见 04 文档 §4.9。</li>
+</ol>
+
+</section>
+
+<section class="doc-section" id="doc-04" data-doc="doc-04">
+  <div class="doc-head">
+    <div class="doc-kicker">DOCUMENTATION SET · DOC 04</div>
+    <div class="doc-desc">基准口径 · 与 Dubbo 3.3.8 对比 · 全部实测 · 归因</div>
+  </div>
+  <h1 id="doc-04">04 · 性能测试结果：方法与全部实测（重点：对比 Dubbo 3.3.8）</h1>
+<blockquote>
+<p>本篇汇总从先行实验 E2 到 P10 的全部性能实测。<strong>每个数字都带口径</strong>（机器、JDK、TLS 状态、负载、轮次）。<br />
+特别提示：Dubbox 默认 mTLS，而早期对照的 Dubbo 3.3 是明文——这是<strong>对 Dubbox 不利的保守口径</strong>；后文 P4 用同 CA mTLS 与跨机 RTT 补齐了公平对照。<br />
+原始输出位置见各节引用；复现入口见 §4.14。</p>
+</blockquote>
+<h2 id="doc-04-4-1-基准原则与口径">4.1 基准原则与口径</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>原则</th>
+<th>做法</th>
+<th>为什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>同机同轮</td>
+<td>被测两端在<strong>同一台机器、同一轮次</strong>交替测量；对照（grpc-java / Dubbo 3.3）每轮同测</td>
+<td>消除轮次间机器噪声；p99 尾部对背景负载敏感（E2 首轮与次轮 grpc 并发 p99 差 ~20%）</td>
+</tr>
+<tr>
+<td>多轮中位</td>
+<td>3 轮取中位（个别标 8 轮 / 9 轮 / 2 pass 交替中位）</td>
+<td>p99 与小包绝对值波动大，单轮不可作结论</td>
+</tr>
+<tr>
+<td>写明运行时</td>
+<td>每个基准记录 JDK 发行版/版本与 <code>-XX:+PrintFlagsFinal</code> 的 <code>UseAES</code></td>
+<td>AES-GCM 硬件加速有无可让 256 KiB 差 <strong>13×</strong>（Zulu 17 <code>UseAES=false</code> 6.69 ms vs Java 25 0.52 ms）</td>
+</tr>
+<tr>
+<td>独立 JVM</td>
+<td>每个配置/变体启动独立进程（GovernanceBench 等）</td>
+<td>避免先跑的配置吃 JIT 预热</td>
+</tr>
+<tr>
+<td>预热充分</td>
+<td>KernelBench 预热 3000 次；GovernanceBench 同口径</td>
+<td>E2 实证 100 次预热不足以让 JDK HttpClient 路径 JIT 完全优化</td>
+</tr>
+<tr>
+<td>公平 TLS</td>
+<td>主对照用<strong>同 TLS</strong>（都 mTLS 或都明文）；&quot;mTLS vs 明文&quot;作为附注并明确标注</td>
+<td>P3 未达标归因 R1：口径不对称是 256 KiB 差距主因</td>
+</tr>
+<tr>
+<td>网络维度</td>
+<td>loopback（RTT≈0）+ <code>DelayProxy</code> 用户态延迟 + 147 <code>tc netem</code> 0.1/1/10 ms 额外 RTT</td>
+<td>零 RTT 同机差距在真实跨机高 RTT 下会被网络延迟稀释</td>
+</tr>
+<tr>
+<td>负载定义</td>
+<td>68 B protobuf 回显（wire ≈ 68 B）；sequential（单连接顺序）+ concurrent8（8 线程）；大包 payload 64 B / 4 KiB / 32 KiB / 256 KiB</td>
+<td>与 KernelBench / E6 同口径</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>吞吐口径提醒</strong>：P2.10 之前记录的 concurrent8 吞吐（Dubbox ~8.4k–9.0k rps vs grpc ~69k–73k rps）<strong>不可直接对比</strong>——两侧 bench 客户端并发模型不同（grpc 客户端 8 线程在途 ≈8；Dubbox KernelBench concurrent8 由 Little 定律 <code>rps × mean ≈ 1</code> 可知在途 ≈1，8 worker 经连接池轮转）。该阶段验收口径是 p99，不是吞吐。引用吞吐时必须同时说明客户端模型。</p>
+<h2 id="doc-04-4-2-测试环境">4.2 测试环境</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>环境</th>
+<th>配置</th>
+<th>用于</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>远程 Linux 测试机（147；早期 E2/P0/P1 报告称 bench-host）</td>
+<td>Linux x86_64，32 核，Java 21.0.13（默认）/ Java 17，Maven 3.8.7</td>
+<td>E2、P0、P1、E6、P2.10、P3、P4 147 段、P5 147 段</td>
+</tr>
+<tr>
+<td>本机 macOS</td>
+<td>Apple M4（8 核 / 16 GB），Zulu JDK 25.0.3（<code>UseAES=true</code>）/ Zulu JDK 17.0.19（<code>UseAES=false</code>）</td>
+<td>P4 本机段、P7、P8、P10、P3 本地归因</td>
+</tr>
+<tr>
+<td>Dubbo 对照版本</td>
+<td>E6 v1：本地 <code>3.3</code> 分支 <code>4a3c652f29</code>（3.3.8-SNAPSHOT）；E6 v2：<code>origin/3.3</code> <code>0d6665ec23</code>（+52 提交）；P4/P7：Maven Central <strong>3.3.8 release</strong>；P7 测试基线另含 Dubbo 2.7.18</td>
+<td>见各节</td>
+</tr>
+</tbody>
+</table></div>
+<blockquote>
+<p>147 在 2026-12-24 晚至 12-25 期间一度不可达；能在本机完成的实验已在本机完成，并在文中标注「本机」「待 147 复核」（清单 <code>../p4-results/PENDING-147.md</code>）。</p>
+</blockquote>
+<h2 id="doc-04-4-3-与-dubbo-3-3-8-的对比总览-核心">4.3 与 Dubbo 3.3.8 的对比总览（核心）</h2>
+<h3 id="doc-04-4-3-1-四次对照实验及其版本">4.3.1 四次对照实验及其版本</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>轮次</th>
+<th>时间 / 环境</th>
+<th>Dubbo 版本与状态</th>
+<th>Dubbox 状态</th>
+<th>结果落点</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>E6 v1</td>
+<td>2026-12-23，147 / Java 21.0.13</td>
+<td>3.3 分支 HEAD <code>4a3c652f29</code>（3.3.8-SNAPSHOT），Triple <strong>明文</strong></td>
+<td><code>main</code> @ <code>d14197a</code>，H2Server mTLS</td>
+<td><code>../experiments/e6-dubbo-perf/RESULTS.md</code> §1–§4</td>
+</tr>
+<tr>
+<td>E6 v2 + P3 复测</td>
+<td>2026-12-24，147 / Java 21.0.13</td>
+<td><code>origin/3.3</code> <code>0d6665ec23</code>，Triple <strong>明文</strong></td>
+<td>E6 v2 基线 → P3 分片直写/流控后</td>
+<td><code>../experiments/e6-dubbo-perf/RESULTS.md</code> §5；<code>../p3-results/P3-RESULTS.md</code></td>
+</tr>
+<tr>
+<td>P4 本机公平段</td>
+<td>2026-12-24，本机 M4 / Java 25.0.3</td>
+<td><strong>3.3.8 release</strong>；明文与 TLS 各一档</td>
+<td>mTLS</td>
+<td><code>../p4-results/P4-RESULTS.md</code> §1</td>
+</tr>
+<tr>
+<td>P4 147 公平段</td>
+<td>2026-12-25，147 / Java 21</td>
+<td>3.3.8 Triple，明文与同 CA mTLS 各一档</td>
+<td>同 CA mTLS</td>
+<td><code>../p4-results/P4-RESULTS.md</code> §4</td>
+</tr>
+<tr>
+<td>P7 错误/桥接实测</td>
+<td>2026-12-25，本机 M4 / Java 25.0.3</td>
+<td><strong>3.3.8 release</strong> Triple provider（对照 Dubbo 2.7.18 泛化桥）</td>
+<td><code>dubbox-bridge-dubbo-triple</code></td>
+<td><code>../p7-results/P7-RESULTS.md</code></td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="doc-04-4-3-2-e6-v1-64-b-端到端-147-3-轮中位">4.3.2 E6 v1：64 B 端到端（147，3 轮中位）</h3>
+<p>被测对象：Dubbox <code>H2Server</code>（JDK <code>ServerSocket</code> + TLS 1.3 mTLS，ALPN h2）+ <code>HttpClientTransport</code>（JDK HttpClient HTTP/2，默认 4 连接池）；Dubbo <code>DubboBootstrap</code> + <code>ProtocolConfig(TRIPLE)</code>（Netty 4.2 port-unification，明文）+ <code>ReferenceConfig</code> 直连 <code>tri://</code>（<code>retries=0</code>）。契约：<code>dubbox.bench.v1.Bench/Echo</code>（68 B 请求体回显）vs <code>EchoService/echo</code>（<code>EchoRequest{bytes payload=64B}</code>，wire ≈ 68 B）。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>指标</th>
+<th>Dubbox（mTLS）</th>
+<th>Dubbo 3.3（明文）</th>
+<th>差距（Dubbox 相对）</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>sequential mean</td>
+<td><strong>45.6 µs</strong>（45.6/49.0/45.3）</td>
+<td>83.7 µs（81.1/83.7/88.4）</td>
+<td><strong>−45.5%</strong>（快 1.84×）</td>
+</tr>
+<tr>
+<td>sequential p50</td>
+<td><strong>30.6 µs</strong></td>
+<td>53.3 µs</td>
+<td>−42.6%</td>
+</tr>
+<tr>
+<td>sequential p99</td>
+<td><strong>137.9 µs</strong></td>
+<td>317.1 µs</td>
+<td><strong>−56.5%</strong>（快 2.30×）</td>
+</tr>
+<tr>
+<td>concurrent8 mean</td>
+<td><strong>112.8 µs</strong></td>
+<td>158.1 µs</td>
+<td>−28.7%</td>
+</tr>
+<tr>
+<td>concurrent8 p50</td>
+<td><strong>93.8 µs</strong></td>
+<td>147.1 µs</td>
+<td>−36.2%</td>
+</tr>
+<tr>
+<td>concurrent8 p99</td>
+<td><strong>269.7 µs</strong></td>
+<td>403.3 µs</td>
+<td><strong>−33.1%</strong>（快 1.50×）</td>
+</tr>
+<tr>
+<td>sequential rps</td>
+<td><strong>21,919</strong></td>
+<td>11,943</td>
+<td>+83.5%</td>
+</tr>
+<tr>
+<td>concurrent8 rps</td>
+<td><strong>8,864</strong></td>
+<td>6,326</td>
+<td>+40.1%</td>
+</tr>
+<tr>
+<td>启动到 READY</td>
+<td><strong>2–4 ms</strong></td>
+<td>441–454 ms</td>
+<td><strong>约 150×</strong></td>
+</tr>
+</tbody>
+</table></div>
+<p>读法：<strong>Dubbox 在默认开启 mTLS（双向证书校验）的情况下，仍比 Dubbo 3.3 明文更快</strong>——因此这是对 Dubbox 不利的保守口径，差距是保守下限。两端均使用各自原生客户端（端到端栈），不是只测服务端 handler。</p>
+<h3 id="doc-04-4-3-3-e6-v2-四档-payload-147-3-轮中位-µs">4.3.3 E6 v2：四档 payload（147，3 轮中位，µs）</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>payload</th>
+<th>场景</th>
+<th>指标</th>
+<th>Dubbox（mTLS）</th>
+<th>Dubbo 3.3（明文）</th>
+<th>差距</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>64 B</td>
+<td>sequential</td>
+<td>mean / p99</td>
+<td><strong>48.8 / 145.5</strong></td>
+<td>87.5 / 336.1</td>
+<td>−44.2% / −56.7%</td>
+</tr>
+<tr>
+<td>64 B</td>
+<td>concurrent8</td>
+<td>mean / p99</td>
+<td><strong>109.1 / 284.1</strong></td>
+<td>173.0 / 432.0</td>
+<td>−36.9% / −34.2%</td>
+</tr>
+<tr>
+<td>4 KiB</td>
+<td>sequential</td>
+<td>mean / p99</td>
+<td><strong>53.8 / 147.2</strong></td>
+<td>86.8 / 349.7</td>
+<td>−38.0% / −57.9%</td>
+</tr>
+<tr>
+<td>4 KiB</td>
+<td>concurrent8</td>
+<td>mean / p99</td>
+<td><strong>123.9 / 323.3</strong></td>
+<td>152.5 / 407.6</td>
+<td>−18.8% / −20.7%</td>
+</tr>
+<tr>
+<td>32 KiB</td>
+<td>sequential</td>
+<td>mean / p99</td>
+<td><strong>100.4 / 190.4</strong></td>
+<td>116.9 / 387.3</td>
+<td>−14.1% / −50.8%</td>
+</tr>
+<tr>
+<td>32 KiB</td>
+<td>sequential</td>
+<td>p50</td>
+<td>90.1</td>
+<td><strong>80.4</strong></td>
+<td><strong>+12.1%（Dubbox 慢）</strong></td>
+</tr>
+<tr>
+<td>32 KiB</td>
+<td>concurrent8</td>
+<td>mean / p99</td>
+<td><strong>247.6 / 675.3</strong></td>
+<td>334.0 / 1039.8</td>
+<td>−25.9% / −35.1%</td>
+</tr>
+<tr>
+<td>256 KiB</td>
+<td>sequential</td>
+<td>mean / p50</td>
+<td>487.2 / 462.9</td>
+<td><strong>417.3 / 371.0</strong></td>
+<td><strong>+16.8% / +24.8%（Dubbox 慢）</strong></td>
+</tr>
+<tr>
+<td>256 KiB</td>
+<td>sequential</td>
+<td>p99</td>
+<td><strong>800.0</strong></td>
+<td>841.4</td>
+<td>−4.9%</td>
+</tr>
+<tr>
+<td>256 KiB</td>
+<td>concurrent8</td>
+<td>mean / p99</td>
+<td><strong>1270.9 / 2783.6</strong></td>
+<td>1348.4 / 3990.2</td>
+<td>−5.7% / −30.2%</td>
+</tr>
+</tbody>
+</table></div>
+<p>启动到 READY：Dubbox 2–3 ms vs Dubbo 437–453 ms（4 档 × 3 轮）。<br />
+与 E6 v1 相比两端同向 +5%~7%（同机同轮负载差异），相对差距无变化 → Dubbo 的 +52 个提交未改变本基准路径的相对性能。</p>
+<p><strong>本轮顺带修复的缺陷</strong>：32 KiB 首个调用即 <code>DUBBOX_UNAVAILABLE</code>——根因是 <code>H2Server.Writer.response()</code> 把响应体写成单个 DATA 帧，超过 HTTP/2 默认 max frame size 16384，JDK HttpClient 判 <code>FRAME_SIZE_ERROR</code> 断流。修复为按 16 KiB 分片、仅末帧 <code>END_STREAM</code>，<code>≤16 KiB</code> 保持单帧单 write 热路径；新增回归测试 <code>unaryResponseLargerThan16KiBIsFramed</code>。</p>
+<h3 id="doc-04-4-3-4-p3-复测-大包路径优化后-147-3-轮中位">4.3.4 P3 复测：大包路径优化后（147，3 轮中位）</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>payload</th>
+<th>场景</th>
+<th>指标</th>
+<th>Dubbox（mTLS）</th>
+<th>Dubbo 3.3（明文）</th>
+<th>差距</th>
+<th>对比 E6 v2</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>64 B</td>
+<td>sequential</td>
+<td>mean / p50 / p99</td>
+<td><strong>49.2 / 38.9 / 131.2</strong></td>
+<td>基线 87.5 / — / 336.1</td>
+<td>无回归</td>
+<td>mean +0.8%，p99 −9.8%</td>
+</tr>
+<tr>
+<td>64 B</td>
+<td>concurrent8</td>
+<td>mean / p50 / p99</td>
+<td><strong>115.0 / 94.0 / 289.1</strong></td>
+<td>基线 173.0 / — / 432.0</td>
+<td>无回归</td>
+<td>mean +5.4%，p99 +1.8%</td>
+</tr>
+<tr>
+<td>256 KiB</td>
+<td>sequential</td>
+<td>mean / p50 / p99</td>
+<td>451.7 / 421.0 / <strong>719.5</strong></td>
+<td><strong>418.1 / 373.6</strong> / 850.6</td>
+<td>+8.0% / +12.7% / <strong>−15.4%</strong></td>
+<td>mean −7.3%，p50 −9.0%，p99 −10.1%</td>
+</tr>
+<tr>
+<td>256 KiB</td>
+<td>concurrent8</td>
+<td>mean / p50 / p99</td>
+<td><strong>1157.5 / 1027.6 / 2510.9</strong></td>
+<td>1362.2 / 1206.8 / 4142.7</td>
+<td><strong>−15.0%</strong> / −14.9% / <strong>−39.4%</strong></td>
+<td>mean −8.9%，p99 −9.8%</td>
+</tr>
+<tr>
+<td>256 KiB</td>
+<td>sequential</td>
+<td>rps</td>
+<td>2,214</td>
+<td>2,391</td>
+<td>−7.4%</td>
+<td>—</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>结论</strong>：P3-1 把 256 KiB sequential mean 从 487.2 → 451.7 µs（−7.3%）、conc8 p99 −39.4%；但「256 KiB seq mean ≤417 µs」与「p99 ≤ −20%」两项未达成（见 §4.3.6 归因与 §4.7 公平口径翻盘）。</p>
+<h3 id="doc-04-4-3-5-同-tls-公平口径-p4-本机-147-跨机-rtt">4.3.5 同 TLS 公平口径：P4 本机 + 147 跨机 RTT</h3>
+<h4 id="doc-04-本机-loopback-m4-java-25-0-3-3-轮中位-seq-n-10000-conc8-n-8-300">本机 loopback（M4 / Java 25.0.3，3 轮中位，SEQ n=10000，CONC8 n=8×300）</h4>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>payload</th>
+<th>实现</th>
+<th>seq mean</th>
+<th>seq p50</th>
+<th>seq p99</th>
+<th>conc8 mean</th>
+<th>conc8 p99</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>64 B</td>
+<td><strong>Dubbox mTLS</strong></td>
+<td><strong>98.9</strong></td>
+<td>75.8</td>
+<td><strong>375.5</strong></td>
+<td><strong>543.2</strong></td>
+<td><strong>2028.6</strong></td>
+</tr>
+<tr>
+<td>64 B</td>
+<td>Dubbo 3.3.8 明文</td>
+<td>161.1</td>
+<td>103.6</td>
+<td>947.1</td>
+<td>716.9</td>
+<td>2706.6</td>
+</tr>
+<tr>
+<td>64 B</td>
+<td>Dubbo 3.3.8 TLS</td>
+<td>178.1</td>
+<td>112.9</td>
+<td>1077.5</td>
+<td>1089.4</td>
+<td>3481.5</td>
+</tr>
+<tr>
+<td>256 KiB</td>
+<td><strong>Dubbox mTLS</strong></td>
+<td><strong>517.1</strong></td>
+<td><strong>485.1</strong></td>
+<td><strong>1000.2</strong></td>
+<td><strong>2999.3</strong></td>
+<td><strong>9863.1</strong></td>
+</tr>
+<tr>
+<td>256 KiB</td>
+<td>Dubbo 3.3.8 明文</td>
+<td><strong>374.2</strong></td>
+<td><strong>303.7</strong></td>
+<td>1411.3</td>
+<td>4123.2</td>
+<td>10930.2</td>
+</tr>
+<tr>
+<td>256 KiB</td>
+<td>Dubbo 3.3.8 TLS</td>
+<td>657.2</td>
+<td>560.4</td>
+<td>1869.3</td>
+<td>6239.5</td>
+<td>15830.6</td>
+</tr>
+</tbody>
+</table></div>
+<p>读法：<strong>同 TLS 下 Dubbox 全面领先</strong>——64 B seq mean −44%（98.9 vs 178.1）、p99 −65%；256 KiB seq mean −21%（517.1 vs 657.2）、p99 −46%；256 KiB conc8 mean −52%、p99 −38%。对 Dubbo 明文，64 B 仍领先（98.9 vs 161.1），256 KiB seq mean 仍慢 38%（TLS 税，与 147 的 +8% 同方向，幅度因 CPU 的 TLS 成本占比不同）。</p>
+<h4 id="doc-04-147-tc-netem-同-ca-mtls-3-轮中位-216-行原始数据">147 <code>tc netem</code> + 同 CA mTLS（3 轮中位，216 行原始数据）</h4>
+<p>实验口径：147 本机 loopback + <code>tc netem</code> 注入单向延迟 <code>d</code>（额外 RTT = 2d）：<code>d = 0.05 / 0.5 / 5 ms</code> ⇒ 额外 RTT 0.1 / 1 / 10 ms；统一 CA <code>/root/dubbox-p3/certs-p4</code>（SAN 覆盖 <code>localhost</code>、<code>127.0.0.1</code>、<code>192.168.3.147</code>、<code>192.168.3.157</code>）；TLS 1.3 mTLS + ALPN h2；3 RTT × 3 payload × 3 实现 × 2 场景 × 3 轮。</p>
+<p><strong>RTT 0.1 ms（额外）— sequential（mean / p50 / p99，µs）</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>payload</th>
+<th>Dubbox mTLS</th>
+<th>Dubbo 明文</th>
+<th>Dubbo mTLS</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>64 B</td>
+<td><strong>208.2 / 189.0 / 359.4</strong></td>
+<td>362.1 / 329.8 / 729.7</td>
+<td>418.1 / 396.0 / 775.0</td>
+</tr>
+<tr>
+<td>4096 B</td>
+<td><strong>215.5 / 206.1 / 358.3</strong></td>
+<td>366.2 / 327.9 / 775.6</td>
+<td>462.1 / 433.0 / 819.0</td>
+</tr>
+<tr>
+<td>262144 B</td>
+<td><strong>594.4 / 553.4 / 991.7</strong></td>
+<td>658.4 / 605.9 / 1329.3</td>
+<td>871.2 / 806.2 / 1527.3</td>
+</tr>
+</tbody>
+</table></div>
+<p>同 TLS（Dubbox mTLS vs Dubbo mTLS）：256 KiB sequential mean <strong>−31.8%</strong>（594.4 vs 871.2）、p99 <strong>−35.1%</strong>（991.7 vs 1527.3）；64 B sequential mean <strong>−50.2%</strong>（208.2 vs 418.1）。相对 Dubbo 明文 256 KiB sequential mean 仍 <strong>−9.7%</strong>——P3「同 TLS 下大包已反超」结论在 147 上成立。concurrent8（摘要）：64 B mean/p99 432.3/841.4（Dubbox）vs 605.5/1359.8（明文）vs 803.2/2044.7（mTLS）；256 KiB 1720.6/4705.6 vs 2212.7/4661.6 vs 4064.0/10830.7。</p>
+<p><strong>RTT 1 ms（额外）— sequential（mean / p50 / p99，µs）</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>payload</th>
+<th>Dubbox mTLS</th>
+<th>Dubbo 明文</th>
+<th>Dubbo mTLS</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>64 B</td>
+<td><strong>1119.5 / 1089.9 / 1314.3</strong></td>
+<td>1337.4 / 1319.0 / 1764.7</td>
+<td>1399.5 / 1367.4 / 1844.2</td>
+</tr>
+<tr>
+<td>4096 B</td>
+<td><strong>1133.5 / 1114.7 / 1346.1</strong></td>
+<td>1364.5 / 1333.4 / 1942.7</td>
+<td>1516.4 / 1471.8 / 2185.7</td>
+</tr>
+<tr>
+<td>262144 B</td>
+<td><strong>1609.5 / 1547.1 / 2059.4</strong></td>
+<td>1742.1 / 1656.5 / 2740.0</td>
+<td>1970.8 / 1876.7 / 3231.9</td>
+</tr>
+</tbody>
+</table></div>
+<p>同 TLS：256 KiB sequential mean <strong>−18.3%</strong>（1609.5 vs 1970.8）、p99 <strong>−36.3%</strong>（2059.4 vs 3231.9）；256 KiB concurrent8 mean <strong>−47.3%</strong>（2778.3 vs 5272.7）。</p>
+<p><strong>RTT 10 ms（额外）— sequential（mean / p50 / p99，µs）</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>payload</th>
+<th>Dubbox mTLS</th>
+<th>Dubbo 明文</th>
+<th>Dubbo mTLS</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>64 B</td>
+<td><strong>10724.3 / 10693.4 / 11386.7</strong></td>
+<td>10824.5 / 10755.3 / 11676.4</td>
+<td>10897.9 / 10827.8 / 11764.0</td>
+</tr>
+<tr>
+<td>4096 B</td>
+<td><strong>10716.6 / 10684.2 / 11263.6</strong></td>
+<td>10830.0 / 10758.4 / 12056.5</td>
+<td>11039.9 / 10983.5 / 11920.7</td>
+</tr>
+<tr>
+<td>262144 B</td>
+<td><strong>10887.6 / 10841.9 / 11614.7</strong></td>
+<td>11241.3 / 11088.4 / 14019.3</td>
+<td>11531.8 / 11328.6 / 15018.5</td>
+</tr>
+</tbody>
+</table></div>
+<p>10 ms 档 sequential 三者 mean 收敛至 10.7–11.5 ms（额外 RTT 10 ms + 单次处理 ~0.7–1.5 ms），说明高 RTT 下框架差异被网络时延稀释；256 KiB sequential Dubbox 仍最优（p99 11.6 vs Dubbo mTLS 15.0 ms）。</p>
+<p><strong>观察项（必须如实记录）</strong>：10 ms RTT concurrent8 下 Dubbox p99 出现 67–134 ms 长尾（64 B 67,674.9 µs、4 KiB 67,225.2 µs、256 KiB 134,404.7 µs），p50 仅 10.3–11.4 ms；同轮 Dubbo 明文 p99 12.9–22.0 ms、Dubbo mTLS 12.3–33.5 ms。该尖刺与 payload 无关，指向 <code>tc netem</code> loopback 排队/调度或 JDK HttpClient 长 RTT 下的连接级队头阻塞/写线程调度；需真实跨机复核，暂不据此修改内核。</p>
+<h4 id="doc-04-归因-p4-4-5">归因（P4 §4.5）</h4>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>因素</th>
+<th>结论</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>TLS 成本</td>
+<td>Dubbo 开 mTLS 相对自身明文：0.1 ms RTT 256 KiB seq mean 658.4 → 871.2（+32.3%），64 B 362.1 → 418.1（+15.5%）；与 P3 JFR「客户端 JDK TLS 解密 ~33%」一致</td>
+</tr>
+<tr>
+<td>序列化 / framing</td>
+<td>0.1 ms RTT 下 64 B vs 4 KiB 的 Dubbox seq mean 仅 208.2 → 215.5 µs（+3.5%），协议开销稳定</td>
+</tr>
+<tr>
+<td>RTT 主导</td>
+<td>10 ms RTT 下三者 seq mean 收敛到 ~10.7–11.5 ms，框架内耗时占比 &lt; 15%</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="doc-04-4-3-6-为什么会有这个结果-归因链">4.3.6 为什么会有这个结果：归因链</h3>
+<p><strong>P3 主题 1 未达标归因</strong>（<code>../p3-results/P3-PERF-ANALYSIS.md</code>，JFR 1815 个 <code>jdk.ExecutionSample</code> + 本地拆层实验）：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>根因</th>
+<th>贡献（256 KiB seq，本机 Java 25 口径）</th>
+<th>证据</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>R1 对比口径不对称：Dubbox 走 mTLS，Dubbo 明文</td>
+<td>基准里的 &quot;+8%&quot; 完全落在 TLS 税里</td>
+<td>拆层：明文 Socket 回显 68.7 µs → TLS 1.3 mTLS SSLSocket 回显 289–391 µs（TLS 税 220–320 µs）</td>
+</tr>
+<tr>
+<td>R2 客户端 JDK HttpClient 传输栈开销（调度器/重启任务/流订阅包装/<code>ByteArrayPublisher</code> 拷贝）</td>
+<td>~25–35%</td>
+<td>本地拆层：KernelBench 500 µs 比 TLS 回显再 +130–230 µs；客户端线程栈 37.8% 在 <code>jdk.internal.net.http</code></td>
+</tr>
+<tr>
+<td>R3 TLS 1.3 AES-GCM（一次往返 4 趟加解密）</td>
+<td>~45–60%</td>
+<td>JFR：TLS/crypto 60.1%；拆层 TLS 税 220–320 µs</td>
+</tr>
+<tr>
+<td>R4 运行时 AES 硬件加速依赖（<code>UseAES=false</code> 时 0.09 GB/s）</td>
+<td>环境依赖，非代码</td>
+<td>Zulu 17 256 KiB 6.69 ms vs Java 25 0.52 ms（13×）</td>
+</tr>
+<tr>
+<td>R5 残余拷贝</td>
+<td>个位数 %</td>
+<td>JFR：<code>H2Server</code> 自有代码 5.5%（HPACK 仅 0.4%）</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>JFR 分类（Java 25 本地，256 KiB sequential + concurrent8）</strong>：TLS/crypto <strong>60.1%</strong>（<code>DecryptOp.doFinal</code> 396、<code>EncryptOp.doFinal</code> 195、<code>GCTR.doFinal</code> 128）；JDK HttpClient 内部 <strong>23.5%</strong>；JDK socket IO 5.5%；<code>H2Server</code> 自有代码 <strong>5.5%</strong>；其他 4.9%。只看客户端线程：TLS/crypto 53.6%、JDK HttpClient 内部 37.8%、其他 8.5%。</p>
+<p><strong>Dubbox 之所以还能领先，靠的是</strong>：单帧单 write、HPACK Huffman 查表与头缓存、响应头按 content-length 静态拼装、分片直写、按 content-length 精确分配客户端缓冲、默认 4 连接池、虚拟线程（Java 21）等实现质量；Dubbo 3.3 Triple 在 Netty 4.2 + 泛化/代理链路上的每调用开销更高（E6 结果可见，但未做逐项 JFR 分解，只能说明&quot;端到端更快&quot;，不能宣称&quot;每一项都快&quot;）。</p>
+<h3 id="doc-04-4-3-7-启动-依赖与体积-对比-dubbo-3-3-8">4.3.7 启动、依赖与体积（对比 Dubbo 3.3.8）</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>指标</th>
+<th>Dubbox</th>
+<th>Dubbo 3.3.8</th>
+<th>证据</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>启动到 READY</td>
+<td><strong>2–3 ms</strong>（147，4 档 × 3 轮）</td>
+<td><strong>437–453 ms</strong>（同机同轮）</td>
+<td>E6 v2</td>
+</tr>
+<tr>
+<td>单服务依赖体量</td>
+<td>内核仅 JDK（0 第三方运行时依赖）</td>
+<td><strong>63 个 jar / 30 MB</strong>（Dubbo 一个依赖带入 Netty 4.2 全家桶 40+ jar）</td>
+<td>E3（bench-host，JDK 17.0.21）</td>
+</tr>
+<tr>
+<td>空载常驻内存</td>
+<td>未测（E3 未测 Dubbox 空载 RSS；P10 本机 JVM G1 <code>-Xms64m -Xmx256m</code> RSS 148.8 MB，含 mTLS 服务与测量开销）</td>
+<td><strong>RSS ≈ 240 MB</strong></td>
+<td>E3</td>
+</tr>
+<tr>
+<td>服务端启动（进程内）</td>
+<td>2–3 ms</td>
+<td>≈ 0.5 s（<code>READY in_ms=481~509</code>）</td>
+<td>E3</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>为什么这很重要</strong>：启动 2–3 ms vs ~450 ms 差 ~150×，直接决定 Serverless / 冷启动 / sidecar 场景是否可行；依赖 63 jar / 30 MB / 240 MB RSS vs 零依赖内核，决定镜像体积、CVE 面与启动时间。</p>
+<h3 id="doc-04-4-3-8-一句话读法">4.3.8 一句话读法</h3>
+<ol>
+<li><strong>小包（64 B–32 KiB）</strong>：Dubbox 全面领先，且在「Dubbox 含 mTLS、Dubbo 明文」的保守口径下仍领先（64 B seq mean −44%~−46%，p99 −56%）。</li>
+<li><strong>大包（256 KiB）sequential 明文口径</strong>：Dubbox 在 E6 v2 / P3 的 mean 落后 +16.8% → +8.0%，p99 领先；<strong>同 TLS 口径下反超</strong>（147 0.1 ms RTT：−31.8%；本机：−21%）。差距的绝大部分是 TLS 税（JFR 60.1%），不是内核拷贝。</li>
+<li><strong>跨机高 RTT</strong>：RTT ≥ 1 ms 后 64 B 被网络延迟主导，三者差 2–5%；256 KiB Dubbox 在同 TLS 下仍领先；10 ms 时 sequential 收敛到 ~10.7–11.5 ms。</li>
+<li><strong>启动/体积/依赖</strong>：2–3 ms vs ~450 ms；零第三方依赖 vs 63 jar / 30 MB / 240 MB RSS。</li>
+<li><strong>未解观察项</strong>：10 ms netem concurrent8 Dubbox p99 67–134 ms 尖刺（待真实跨机复核）。</li>
+</ol>
+<h2 id="doc-04-4-4-内核自身性能演进-p0-p3">4.4 内核自身性能演进（P0 → P3）</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>阶段 / 时间</th>
+<th>环境与口径</th>
+<th>结果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>P0 内核 Alpha</strong>（2026-12-22）</td>
+<td>bench-host / Java 21 + G1GC 1g，对照 grpc-java 21 同轮 3 轮；3 模块 1,644 行、32 测试</td>
+<td>启动 2–3 ms；seq p50 34.7 vs grpc 40.7 µs；seq p99 <strong>141.2 vs 192.8 µs（−27%）</strong>；conc8 p99 <strong>282.1 vs 293.6 µs（−4%，默认 pool=4，9 轮合并中位 277.0）</strong>；Java 17 运行时 conc8 p99 238.2 µs</td>
+</tr>
+<tr>
+<td><strong>P0.2 连接池</strong></td>
+<td>同机同轮</td>
+<td><code>pool=1</code>：conc8 p99 348 µs（不达标，JDK HttpClient 单连接多路复用上限）；<code>pool=4</code>：282.1 µs；<code>pool=8</code>：232.6 µs。默认取 <strong>4</strong>（每连接 2 路复用，p99 达标且不过重）；<code>-Ddubbox.http.pool=1</code> 可回退纯单连接</td>
+</tr>
+<tr>
+<td><strong>P1 回归</strong>（2026-12-23）</td>
+<td>bench-host / Java 21 + G1GC 1g，3 轮中位，grpc-java 21 同轮</td>
+<td>seq p99 <strong>137.6 vs 189.3 µs（−27%）</strong>；conc8 p99 <strong>267.8 vs 332.7 µs（−19.5%）</strong>；启动 2 ms；治理钩子在 <code>ledger==NOOP &amp;&amp; telemetry==NOOP &amp;&amp; policySource==null</code> 时零额外解析</td>
+</tr>
+<tr>
+<td><strong>P2.10 回归</strong>（2026-12-24，147，8 轮）</td>
+<td>147 / Java 21 + G1GC，8 轮中位</td>
+<td>seq p99 <strong>140.3 µs</strong>、conc8 p99 <strong>265.45 µs</strong>；对比 P2.2（140.5 / 290.6）为 −0.1% / −8.6%，无回归</td>
+</tr>
+<tr>
+<td><strong>P3 复测</strong>（2026-12-24，147，3 轮）</td>
+<td>同上，含 P3-1/2/3</td>
+<td>64 B seq mean/p50/p99 <strong>49.2 / 38.9 / 131.2 µs</strong>；conc8 <strong>115.0 / 94.0 / 289.1 µs</strong>；256 KiB seq <strong>451.7 / 421.0 / 719.5 µs</strong>；conc8 <strong>1157.5 / 1027.6 / 2510.9 µs</strong></td>
+</tr>
+</tbody>
+</table></div>
+<blockquote>
+<p>口径说明：P0/P1/P2.10 的 p99（~140 µs）与 P3/E6 的 mean/p99（~49/131 µs）来自不同轮次与不同预热/样本配置，绝对值不可直接拼接；表中按各自原始报告记录。</p>
+</blockquote>
+<h3 id="doc-04-p0-1-p0-2-的关键修复-为什么能达标">P0.1 → P0.2 的关键修复（为什么能达标）</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>改动</th>
+<th>效果 / 说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>每连接一个 <code>Hpack</code>（per-stream 新建是 p99 尾延迟主因之一）</td>
+<td>seq p50 47.8 → 37.3 µs</td>
+</tr>
+<tr>
+<td>服务端 <code>EnvelopeValidator</code> 快路径 + <code>fromHeadersFast</code></td>
+<td>conc8 p99 537.8 → 387.6 µs</td>
+</tr>
+<tr>
+<td>预热 3000 次（100 次不足以让 HttpClient 路径 JIT 完全优化）</td>
+<td>seq p99 259 → 127 µs（主因）</td>
+</tr>
+<tr>
+<td>响应 HEADERS+DATA 合并进连接复用缓冲一次 write；控制帧复用帧头缓冲</td>
+<td>每响应 4 次同步 write → 1 次，单 TLS record</td>
+</tr>
+<tr>
+<td>HPACK 12-bit 查表 Huffman、游标/缓冲复用</td>
+<td>消除逐字符 <code>ByteArrayOutputStream</code> 同步写与每字符串 <code>int[]</code> 分配</td>
+</tr>
+<tr>
+<td>DATA 单帧 END_STREAM 直拷</td>
+<td>每请求少 2 次分配、1 次复制</td>
+</tr>
+<tr>
+<td>每连接路由表 <code>:path → (Handler, write)</code></td>
+<td>免每请求 <code>substring(&quot;/&quot;)</code> 与 CHM 查找</td>
+</tr>
+<tr>
+<td><code>HttpClientTransport</code> 预构建 <code>HttpRequest</code> 线程内缓存 + 按线程绑定连接池 <code>pool=4</code></td>
+<td>并发尾延迟 ~348 → ~282 µs；Java 17 下 238 µs</td>
+</tr>
+<tr>
+<td>修掉的真 bug</td>
+<td>连接状态跨连接共享、<code>bodies</code> 流表不清理（压测累积 24,000 条泄漏）、SETTINGS ACK/PING ACK/RST_STREAM/GOAWAY 缺失、SETTINGS 帧长度 8 字节（应为 6）、响应 HEADERS 误带 PRIORITY 标志、连接级窗口耗尽死锁、HPACK indexed-name 前缀</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="doc-04-4-5-e2-先行实验-冷启动根因与-nio-对照">4.5 E2 先行实验：冷启动根因与 NIO 对照</h2>
+<h3 id="doc-04-变体矩阵-bench-host-linux-x86_64-32-核-3-轮中位-同消息-68-b-protobuf-tl">变体矩阵（bench-host，Linux x86_64 32 核，3 轮中位，同消息 68 B protobuf + TLS 1.3 mTLS）</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>指标</th>
+<th>jdk17-base（首轮基线）</th>
+<th>jdk17-opt</th>
+<th>jdk21-opt-vt</th>
+<th>grpc17</th>
+<th>grpc21</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>服务端开关</td>
+<td>无</td>
+<td>nodelay,batchflush,window</td>
+<td>+vthread</td>
+<td>Netty</td>
+<td>Netty</td>
+</tr>
+<tr>
+<td>冷启动首调（中位）</td>
+<td>49.68 ms</td>
+<td><strong>7.36 ms（−85%）</strong></td>
+<td><strong>6.05 ms（−88%）</strong></td>
+<td>6.25 ms</td>
+<td>5.98 ms</td>
+</tr>
+<tr>
+<td>顺序 p50 / p99</td>
+<td>30.8 / 109.7 µs</td>
+<td>29.9 / 123.5 µs</td>
+<td>34.6 / 134.7 µs</td>
+<td>40.4 / 185.6 µs</td>
+<td>37.7 / 207.6 µs</td>
+</tr>
+<tr>
+<td>顺序吞吐</td>
+<td>25,412 rps</td>
+<td>24,477 rps</td>
+<td>22,321 rps</td>
+<td>18,797 rps</td>
+<td>17,726 rps</td>
+</tr>
+<tr>
+<td>8 路并发 p99</td>
+<td>365.9 µs</td>
+<td><strong>353.6 µs</strong></td>
+<td><strong>310.6 µs</strong></td>
+<td>326.1 µs</td>
+<td>320.1 µs</td>
+</tr>
+<tr>
+<td>8 路并发 p50 / 吞吐</td>
+<td>130.1 µs / 53,666 rps</td>
+<td>139.0 µs / 51,795 rps</td>
+<td><strong>105.3 µs / 62,205 rps</strong></td>
+<td>87.2 µs / 70,017 rps</td>
+<td>77.7 µs / 71,208 rps</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>冷启动 40 ms 根因</strong>：分段探针（裸 TCP connect 0.16 ms；裸 <code>SSLSocket</code> mTLS 握手 2.0–3.4 ms；HttpClient 首 send 89–139 ms）+ <code>-Djdk.internal.httpclient.debug=true</code> 时间线出现多个精确 39–41 ms 跳跃 → Java <code>Socket</code>/<code>SSLSocket</code> 默认 <code>TCP_NODELAY=false</code>（Nagle 开启），客户端拆多段写出，服务端 accept 的 SSLSocket 回包小段等 ACK，客户端应用层无数据可发 → 延迟 ACK 等满 40 ms。服务端 <code>setTcpNoDelay(true)</code> 后 49.7 ms → 6.05–7.36 ms。grpc-java/Netty 默认 <code>childOption(TCP_NODELAY, true)</code> 所以没有此问题。</p>
+<p><strong>NIO 事件循环对照（第二轮，否证&quot;阻塞 I/O 结构性&quot;假设）</strong>：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>变体</th>
+<th>冷启动</th>
+<th>顺序 p50 / p99</th>
+<th>8 路并发 p50 / p99 / 吞吐</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>阻塞 opt（17）</td>
+<td>6.5 ms</td>
+<td>31.2 / 124.2 µs</td>
+<td>120.9 / 302.1 µs / 58,282 rps</td>
+</tr>
+<tr>
+<td>阻塞 opt+vt（21）</td>
+<td><strong>5.8 ms</strong></td>
+<td>33.2 / 132.5 µs</td>
+<td><strong>97.5</strong> / 305.6 µs / <strong>66,787 rps</strong></td>
+</tr>
+<tr>
+<td><strong>NIO 事件循环（21）</strong></td>
+<td>6.8 ms</td>
+<td>30.5 / 138.3 µs</td>
+<td>101.9 / <strong>416.7 µs</strong> / 65,930 rps</td>
+</tr>
+<tr>
+<td>grpc（21）</td>
+<td>6.1 ms</td>
+<td>38.7 / 198.8 µs</td>
+<td>75.0 / 274.2 µs / 78,512 rps</td>
+</tr>
+</tbody>
+</table></div>
+<p>结论：NIO 版 +165 有效行（211 → 361），并发 p50 持平略差（101.9 vs 97.5 µs）、吞吐持平略差（65.9k vs 66.8k rps）、<strong>p99 恶化 36%</strong>（416.7 vs 305.6 µs）；与 grpc 的 p50/吞吐差距（+39% / −17%）没有缩小 → <strong>否决 NIO 追加预算</strong>，归入内核实现质量优化。</p>
+<h2 id="doc-04-4-6-p3-流式-流控-互操作与大包-147">4.6 P3：流式、流控、互操作与大包（147）</h2>
+<h3 id="doc-04-4-6-1-真实-grpc-对端互操作-147-mtls">4.6.1 真实 gRPC 对端互操作（147，mTLS）</h3>
+<p>同一 <code>InteropServer</code>（H2Server）由两种官方客户端驱动：</p>
+<ul>
+<li><strong>gRPC-Java 1.66.0</strong>（grpc-netty-shaded）：<code>ALL PASS grpc-java</code></li>
+<li><strong>gRPC-Go 1.66.0</strong>：<code>ALL PASS grpc-go</code></li>
+</ul>
+<p>覆盖：unary、client-stream（4 条聚合）、server-stream（3 条）、full-duplex（先回显后发下一条）× 256 KiB / 1 MiB / 4 MiB 全部 PASS；deadline（250 ms）→ <code>DEADLINE_EXCEEDED</code>（实测 252 / 250 ms）。</p>
+<h3 id="doc-04-4-6-2-流式吞吐-同-grpc-java-客户端驱动两侧服务端-3-轮中位">4.6.2 流式吞吐（同 gRPC-Java 客户端驱动两侧服务端，3 轮中位）</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>payload × 消息数</th>
+<th>Dubbox MB/s</th>
+<th>grpc-java MB/s</th>
+<th>比值</th>
+<th>验收（≥80%）</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>4 KiB × 50,000</td>
+<td>204.0</td>
+<td>217.4</td>
+<td><strong>93.8%</strong></td>
+<td>达标</td>
+</tr>
+<tr>
+<td>64 KiB × 5,000</td>
+<td>564.9</td>
+<td>613.7</td>
+<td><strong>92.0%</strong></td>
+<td>达标（优化前 78.6%）</td>
+</tr>
+<tr>
+<td>1 MiB × 300</td>
+<td>815.1</td>
+<td>793.1</td>
+<td><strong>102.8%</strong></td>
+<td>达标</td>
+</tr>
+</tbody>
+</table></div>
+<p>优化：handler 线程内联直写（<code>Writer.streamMessage</code>，5 字节前缀 + 消息体分片，免整包拷贝与写线程唤醒）+ 入站 <code>readDuplexData</code> 按「帧头 → 精确长度消息数组」直接读入（零中间拷贝）。取消资源释放：Java 断言 ≤100 ms（实测 ~1–3 ms）；Go/TS 经 <code>StreamStats</code> 观测 <strong>1.9–3 ms</strong>。<code>FlowControlTest</code> 4 用例（含连接窗口改「初始流窗口 0 + 单帧 SETTINGS 放开两条流」消除时序偶发失败，5/5 稳定）。</p>
+<h2 id="doc-04-4-7-p4-跨机-rtt-与-tls-公平基准">4.7 P4：跨机 RTT 与 TLS 公平基准</h2>
+<p>详见 §4.3.5。补充实验方法：</p>
+<ul>
+<li><strong>本机等效</strong>：<code>experiments/rtt-proxy/DelayProxy.java</code> 用户态 TCP 延迟代理（每方向有序队列，<code>due = 读到时刻 + RTT/2</code>；无 root 依赖）；Dubbo 3.3.8 加可选 TLS（<code>-De6.ssl=true -De6.certDir=&lt;dir&gt;</code>，<code>ProtocolConfig.setSslEnabled(true)</code> + <code>bootstrap.ssl(SslConfig)</code>，客户端 <code>ssl-enabled=true</code>）；<code>gen_certs.sh</code> 把本机 LAN IP 写入服务端 SAN（Dubbo 3.3 Triple 客户端 TLS 在本机按 LAN IP 校验 hostname，否则握手失败）。</li>
+<li><strong>147 实测</strong>：<code>tc netem</code> 注入单向延迟（额外 RTT = 2d），统一 CA mTLS；<code>experiments/e6-dubbo-perf/run-p4-rtt-tls.sh</code>；原始 216 行 JSONL <code>../p4-results/p4-rtt-tls.jsonl</code>，<code>analyze_p4.py</code> 按键去重后取 3 轮中位。</li>
+<li><strong>修复/观察</strong>：本机 <code>DelayProxy</code> 实测有效 RTT ≈ configured + 0.2–0.6 ms（两条 TCP 跳 + 线程调度），两方走同一代理，相对比较公平；147 10 ms netem concurrent8 p99 尖刺见 §4.3.5。</li>
+</ul>
+<h2 id="doc-04-4-8-p5-治理热路径开销-147-96-行开关矩阵">4.8 P5：治理热路径开销（147，96 行开关矩阵）</h2>
+<p>实验：<code>GovernanceFlagBench</code>，与 KernelBench 同口径（预热 3000 → sequential 20000 → concurrent8 8×3000），147 / Java 21 G1GC <code>-Xms1g -Xmx1g</code>，同一 mTLS 连接；8 档开关 × 2 payload（64 / 4096 B）× 2 场景 × 3 轮 = 96 行（<code>../p5-results/gov-bench.jsonl</code>）。</p>
+<h3 id="doc-04-147-逐项开关成本表-3-轮中位">147 逐项开关成本表（3 轮中位）</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>payload</th>
+<th>场景</th>
+<th>flags</th>
+<th>mean (µs)</th>
+<th>p50 (µs)</th>
+<th>p99 (µs)</th>
+<th>p99 增量</th>
+<th>rps</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>64</td>
+<td>sequential</td>
+<td>none</td>
+<td>51.6</td>
+<td>41.5</td>
+<td>153.0</td>
+<td>+0.0%</td>
+<td>19372</td>
+</tr>
+<tr>
+<td>64</td>
+<td>sequential</td>
+<td>gov-empty</td>
+<td>51.3</td>
+<td>44.0</td>
+<td>138.2</td>
+<td>−9.7%</td>
+<td>19501</td>
+</tr>
+<tr>
+<td>64</td>
+<td>sequential</td>
+<td>policy</td>
+<td>55.5</td>
+<td>42.2</td>
+<td>154.5</td>
+<td>+1.0%</td>
+<td>18027</td>
+</tr>
+<tr>
+<td>64</td>
+<td>sequential</td>
+<td>ledger</td>
+<td>62.3</td>
+<td>44.5</td>
+<td>190.8</td>
+<td>+24.7%</td>
+<td>16046</td>
+</tr>
+<tr>
+<td>64</td>
+<td>sequential</td>
+<td>telemetry</td>
+<td>59.6</td>
+<td>45.6</td>
+<td>176.0</td>
+<td>+15.0%</td>
+<td>16772</td>
+</tr>
+<tr>
+<td>64</td>
+<td>sequential</td>
+<td>interceptor</td>
+<td>53.5</td>
+<td>42.6</td>
+<td>153.7</td>
+<td>+0.5%</td>
+<td>18675</td>
+</tr>
+<tr>
+<td>64</td>
+<td>sequential</td>
+<td>all</td>
+<td>62.4</td>
+<td>48.5</td>
+<td>187.2</td>
+<td>+22.4%</td>
+<td>16013</td>
+</tr>
+<tr>
+<td>64</td>
+<td>sequential</td>
+<td><strong>all-async</strong></td>
+<td><strong>54.4</strong></td>
+<td><strong>42.7</strong></td>
+<td><strong>148.0</strong></td>
+<td><strong>−3.3%</strong></td>
+<td>18385</td>
+</tr>
+<tr>
+<td>64</td>
+<td>concurrent8</td>
+<td>none</td>
+<td>120.4</td>
+<td>102.4</td>
+<td>291.8</td>
+<td>+0.0%</td>
+<td>8306</td>
+</tr>
+<tr>
+<td>64</td>
+<td>concurrent8</td>
+<td>gov-empty</td>
+<td>119.4</td>
+<td>100.5</td>
+<td>302.9</td>
+<td>+3.8%</td>
+<td>8374</td>
+</tr>
+<tr>
+<td>64</td>
+<td>concurrent8</td>
+<td>policy</td>
+<td>121.3</td>
+<td>101.3</td>
+<td>304.2</td>
+<td>+4.2%</td>
+<td>8244</td>
+</tr>
+<tr>
+<td>64</td>
+<td>concurrent8</td>
+<td>ledger</td>
+<td>151.4</td>
+<td>132.5</td>
+<td>361.3</td>
+<td>+23.8%</td>
+<td>6606</td>
+</tr>
+<tr>
+<td>64</td>
+<td>concurrent8</td>
+<td>telemetry</td>
+<td>141.4</td>
+<td>122.2</td>
+<td>346.8</td>
+<td>+18.8%</td>
+<td>7074</td>
+</tr>
+<tr>
+<td>64</td>
+<td>concurrent8</td>
+<td>interceptor</td>
+<td>127.7</td>
+<td>111.0</td>
+<td>306.0</td>
+<td>+4.9%</td>
+<td>7831</td>
+</tr>
+<tr>
+<td>64</td>
+<td>concurrent8</td>
+<td>all</td>
+<td>156.4</td>
+<td>139.1</td>
+<td>369.5</td>
+<td>+26.6%</td>
+<td>6396</td>
+</tr>
+<tr>
+<td>64</td>
+<td>concurrent8</td>
+<td><strong>all-async</strong></td>
+<td><strong>133.1</strong></td>
+<td><strong>114.0</strong></td>
+<td><strong>322.3</strong></td>
+<td><strong>+10.5%</strong></td>
+<td>7512</td>
+</tr>
+<tr>
+<td>4096</td>
+<td>sequential</td>
+<td>none</td>
+<td>56.6</td>
+<td>37.4</td>
+<td>164.4</td>
+<td>+0.0%</td>
+<td>17680</td>
+</tr>
+<tr>
+<td>4096</td>
+<td>sequential</td>
+<td>gov-empty</td>
+<td>57.3</td>
+<td>44.0</td>
+<td>165.8</td>
+<td>+0.9%</td>
+<td>17463</td>
+</tr>
+<tr>
+<td>4096</td>
+<td>sequential</td>
+<td>policy</td>
+<td>60.1</td>
+<td>44.1</td>
+<td>168.0</td>
+<td>+2.2%</td>
+<td>16653</td>
+</tr>
+<tr>
+<td>4096</td>
+<td>sequential</td>
+<td>ledger</td>
+<td>66.3</td>
+<td>48.2</td>
+<td>191.0</td>
+<td>+16.2%</td>
+<td>15074</td>
+</tr>
+<tr>
+<td>4096</td>
+<td>sequential</td>
+<td>telemetry</td>
+<td>64.6</td>
+<td>46.6</td>
+<td>183.2</td>
+<td>+11.4%</td>
+<td>15481</td>
+</tr>
+<tr>
+<td>4096</td>
+<td>sequential</td>
+<td>interceptor</td>
+<td>58.6</td>
+<td>42.1</td>
+<td>168.5</td>
+<td>+2.5%</td>
+<td>17062</td>
+</tr>
+<tr>
+<td>4096</td>
+<td>sequential</td>
+<td>all</td>
+<td>71.3</td>
+<td>52.7</td>
+<td>194.5</td>
+<td>+18.3%</td>
+<td>14031</td>
+</tr>
+<tr>
+<td>4096</td>
+<td>sequential</td>
+<td><strong>all-async</strong></td>
+<td><strong>60.2</strong></td>
+<td><strong>48.8</strong></td>
+<td><strong>161.7</strong></td>
+<td><strong>−1.6%</strong></td>
+<td>16599</td>
+</tr>
+<tr>
+<td>4096</td>
+<td>concurrent8</td>
+<td>none</td>
+<td>129.3</td>
+<td>110.0</td>
+<td>318.0</td>
+<td>+0.0%</td>
+<td>7733</td>
+</tr>
+<tr>
+<td>4096</td>
+<td>concurrent8</td>
+<td>gov-empty</td>
+<td>126.6</td>
+<td>106.2</td>
+<td>341.9</td>
+<td>+7.5%</td>
+<td>7901</td>
+</tr>
+<tr>
+<td>4096</td>
+<td>concurrent8</td>
+<td>policy</td>
+<td>135.4</td>
+<td>112.0</td>
+<td>329.7</td>
+<td>+3.7%</td>
+<td>7387</td>
+</tr>
+<tr>
+<td>4096</td>
+<td>concurrent8</td>
+<td>ledger</td>
+<td>161.3</td>
+<td>143.6</td>
+<td>356.7</td>
+<td>+12.2%</td>
+<td>6200</td>
+</tr>
+<tr>
+<td>4096</td>
+<td>concurrent8</td>
+<td>telemetry</td>
+<td>149.6</td>
+<td>131.8</td>
+<td>340.7</td>
+<td>+7.1%</td>
+<td>6684</td>
+</tr>
+<tr>
+<td>4096</td>
+<td>concurrent8</td>
+<td>interceptor</td>
+<td>131.8</td>
+<td>111.6</td>
+<td>340.9</td>
+<td>+7.2%</td>
+<td>7588</td>
+</tr>
+<tr>
+<td>4096</td>
+<td>concurrent8</td>
+<td>all</td>
+<td>164.2</td>
+<td>139.3</td>
+<td>378.4</td>
+<td>+19.0%</td>
+<td>6090</td>
+</tr>
+<tr>
+<td>4096</td>
+<td>concurrent8</td>
+<td><strong>all-async</strong></td>
+<td><strong>139.5</strong></td>
+<td><strong>122.8</strong></td>
+<td><strong>331.5</strong></td>
+<td><strong>+4.2%</strong></td>
+<td>7168</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="doc-04-归因与优化">归因与优化</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>配置</th>
+<th>成本结论</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>policy</code>（PolicyCache 快照读 + 方法策略查表）</td>
+<td>≈ +1~2%，几乎零成本</td>
+</tr>
+<tr>
+<td><code>interceptor</code>（allow-all WASM：3×fnv1a + i32 解释执行）</td>
+<td>≈ +0.5~2.5%</td>
+</tr>
+<tr>
+<td><code>ledger</code> / <code>telemetry</code>（同步 sink，每条 synchronized write + flush，阻塞服务端读线程）</td>
+<td><strong>+11~25%</strong>，全开 p99 主因</td>
+</tr>
+<tr>
+<td><code>all-async</code>（异步批量账本 + 采样遥测 + 惰性 SHA-256 + 无锁 RetryBudget + ThreadLocal Builder + Map.of）</td>
+<td>sequential p99 增量 <strong>−3.3%（64 B）/ −1.6%（4096 B）</strong>，达 ≤5% 验收；mean 增量 +5.4% / +6.4%</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>本地首轮（P4 本机 M4 / Java 25，64 B sequential，3 轮中位）</strong>：<code>base</code> 71.5 µs；<code>cgov</code> +2.8% mean；<code>policy</code> +0.8%；<code>telemetry</code> +2.9%；<code>interceptor</code> +2.2%；<code>ledger</code> <strong>+16.9% mean / +28.2% p99</strong>（83.6 µs）；<code>all</code> +18.5%；<code>all-async</code> +14.0%（81.5 µs）。本地未达标是 64 B 绝对基线仅 ~72 µs，µs 级固定开销百分比被放大；147 的 8 档矩阵 + 优化后达标。<code>AsyncCallLedger</code> 把 ledger 增量从 ~+19 µs 压到 ~+6.6 µs（−65%）。</p>
+<p><strong>观察项</strong>：<code>all-async</code> 64 B concurrent8 p99 +10.5%（8 路下 <code>ArrayBlockingQueue</code> 锁竞争 + 后台写线程与请求线程争 CPU）；后续可用 MPSC 无锁队列收敛。<code>all</code>（同步 sink）不建议生产全开。</p>
+<h2 id="doc-04-4-9-p7-dubbo-3-3-triple-直连桥性能-本机-m4-jdk-25-2-pass-交替中位">4.9 P7：Dubbo 3.3 Triple 直连桥性能（本机 M4 / JDK 25，2 pass 交替中位）</h2>
+<p>契约：<code>echo(String payload)</code>（2.7）/ <code>echo(EchoRequest{string payload})</code>（3.3），payload 64 / 4096 / 16384 B；每 pass：预热 4000 → 3 轮 × 1000 次；2 pass 交替先后顺序（27→33、33→27），取稳态中位。原始数据 <code>../p7-results/handler-bench.jsonl</code>、<code>bridge-bench.jsonl</code>。</p>
+<p><strong>handler 级</strong>（只测 <code>Bridge.handle</code>，不含客户端→桥端点的共享 mTLS hop）：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>payload</th>
+<th>2.7 泛化桥 mean / p50 / p99 (µs)</th>
+<th>3.3 Triple 桥 mean / p50 / p99 (µs)</th>
+<th>mean 变化</th>
+<th>p50 变化</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>64 B</td>
+<td>76.3 / 60 / 301</td>
+<td>83.7 / 72 / 283</td>
+<td>3.3 慢 9.7%（噪声内）</td>
+<td>3.3 慢 20.0%</td>
+</tr>
+<tr>
+<td>4096 B</td>
+<td>99.7 / 97 / 123</td>
+<td>78.9 / 75 / 111</td>
+<td><strong>快 20.9%</strong></td>
+<td><strong>快 22.7%</strong></td>
+</tr>
+<tr>
+<td>16384 B</td>
+<td>222.2 / 217 / 249</td>
+<td>168.5 / 147 / 372</td>
+<td><strong>快 24.2%</strong></td>
+<td><strong>快 32.3%</strong></td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>16384 B 复测</strong>（5 轮 × 2 pass）：2.7 mean 中位 258.7 / p50 229.5 µs，3.3 mean 中位 191.3 / p50 158 µs → <strong>mean 快 26.1%、p50 快 31.2%</strong>；端到端（含共享 hop，<code>bridge-bench-16k.jsonl</code>）2.7 341–375 µs vs 3.3 251–267 µs → <strong>快 27.6%</strong>。</p>
+<p><strong>端到端</strong>（仅供参照）：64 B 2.7 175.2/140 vs 3.3 131.5/114（mean 快 24.9%，噪声大）；4 KiB 314.1/237 vs 279.5/210（mean 快 11.0%）。</p>
+<p><strong>归因</strong>：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>因素</th>
+<th>观察</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>payload 相关成本</td>
+<td>2.7 泛化 handler 41 → 100 → 222 µs（64 B → 4 KiB → 16 KiB），3.3 桥 42 → 79 → 168 µs；斜率约为 2.7 的 0.63（protobuf 紧凑编码 + schema 直写 vs hessian2 + 泛化转换）</td>
+</tr>
+<tr>
+<td>小包固定成本</td>
+<td>loopback 调度 / TCP / HTTP/2 与 dubbo 协议往返 ~35–40 µs 占主导；JSON 解析与 protobuf 编解码占比 &lt;5%</td>
+</tr>
+<tr>
+<td>客户端实现优化过程</td>
+<td>初版 <code>GrpcTripleClient</code> 用 JDK HttpClient：64 B 56 µs、16 KiB 169 µs（落后 2.7）；加入内核 <code>GrpcH2Client</code> 后 64 B 42 µs（−25%）、16 KiB 142 µs；<code>TripleJson</code> 无转义快路径后 16 KiB JSON parse 40→20 µs、write 26→18 µs</td>
+</tr>
+<tr>
+<td>2.7 侧为何不慢</td>
+<td>基准契约是单个 String 参数：<code>PojoUtils.realize</code> 对 String 无转换成本；若换嵌套 POJO/Map，泛化转换成本会更高（未测）</td>
+</tr>
+</tbody>
+</table></div>
+<p>验收：16 KiB p50 −32.3% / 复测 −31.2% 达标，mean −24.2% / −26.1% 未达「≥30%」；4 KiB −21%；64 B 持平。147 复核（Dubo 3.3.8-SNAPSHOT / JDK 21）pending（PENDING-147 P6）。</p>
+<h2 id="doc-04-4-10-p8-wasm-策略判定性能-本机-m4-zulu-jdk-25-0-3">4.10 P8：WASM 策略判定性能（本机 M4 / Zulu JDK 25.0.3）</h2>
+<p>预热 200k 次 → 测 1,000,000 次/项（<code>../p8-results/wasm-bench.txt</code>）：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>场景</th>
+<th>mean</th>
+<th>p50</th>
+<th>p99</th>
+<th>验收（&lt;1 µs）</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>合成常量放行（3× fnv1a + 解释器最短路径）</td>
+<td>75.8 ns</td>
+<td>83 ns</td>
+<td>125 ns</td>
+<td>✔</td>
+</tr>
+<tr>
+<td>Rust <code>policy_body.wasm</code> 放行（body=64 B）</td>
+<td>93.2 ns</td>
+<td>83 ns</td>
+<td>250 ns</td>
+<td>✔</td>
+</tr>
+<tr>
+<td>Rust <code>policy_host.wasm</code>（走宿主 ABI 导入）</td>
+<td>211.3 ns</td>
+<td>208 ns</td>
+<td>375 ns</td>
+<td>✔</td>
+</tr>
+</tbody>
+</table></div>
+<p>热路径要点：解析/编译一次完成（跳转表 + 指令校验），每次 invoke 只做 ThreadLocal scratch、3 次 FNV-1a、少量数组查表；宿主只读视图懒编码（不用 ABI 的模块完全不触发）。死循环模块由 100k 步燃料截断（<code>FuelExhaustedException</code> → <code>DUBBOX_INTERNAL</code>）。</p>
+<h2 id="doc-04-4-11-p10-冷启动-体积-内存与-native-image-本机-m4-zulu-25-graalvm-25-0-">4.11 P10：冷启动 / 体积 / 内存与 native-image（本机 M4 / Zulu 25 / GraalVM 25.0.4）</h2>
+<p>2 轮中位；<code>experiments/e7-coldstart/run.sh</code>；<code>-Xms64m -Xmx256m</code>（JVM），loopback mTLS；原始 <code>../p10-results/startup-matrix.jsonl</code>。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>形态</th>
+<th>ready wall (ms)</th>
+<th>ready 进程内 (ms)</th>
+<th>max RSS (MB)</th>
+<th>64 B mean / p99 (µs)</th>
+<th>256 KiB mean / p99 (µs)</th>
+<th>体积</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>JVM G1</td>
+<td>141.9</td>
+<td>93.0</td>
+<td>148.8</td>
+<td>102.1 / 346</td>
+<td>740.1 / 1756</td>
+<td>jar 202 KB + JDK</td>
+</tr>
+<tr>
+<td>JVM ZGC</td>
+<td>169.8</td>
+<td>104.0</td>
+<td>269.6</td>
+<td>102.3 / 379</td>
+<td>744.8 / 1781</td>
+<td>同上</td>
+</tr>
+<tr>
+<td>JVM Serial</td>
+<td>155.2</td>
+<td>93.5</td>
+<td>125.8</td>
+<td>108.4 / 376</td>
+<td>721.1 / 1859</td>
+<td>同上</td>
+</tr>
+<tr>
+<td>jlink 运行时（G1）</td>
+<td>185.9</td>
+<td>111.0</td>
+<td>152.9</td>
+<td>99.5 / 376</td>
+<td>728.5 / 1871</td>
+<td>镜像 32 MB（3 模块）</td>
+</tr>
+<tr>
+<td><strong>native-image</strong></td>
+<td><strong>47.8</strong></td>
+<td><strong>30.0</strong></td>
+<td><strong>99.1</strong></td>
+<td><strong>94.7 / 164</strong></td>
+<td><strong>7500.1 / 7872</strong></td>
+<td>可执行 30.9 MB（构建 43.6 s，峰值 2.47 GB RSS）</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>验收拆分</strong>：启动 &lt;50 ms ✔（进程内 30 ms；wall 39.3/56.2 ms 贴线）；p99 退化 ≤20% ◐——64 B p99 164 vs 346 µs（−53%，更好），<strong>256 KiB p99 7872 vs 1756 µs（+330%，不达标）</strong>。</p>
+<p><strong>归因</strong>：对照 JVM G1 加 <code>-XX:-UseAES</code>：256 KiB mean 735 → <strong>3010 µs（+4.1×）</strong>、64 B mean 102 → 193 µs；native-image 256 KiB 7.5 ms 方向一致 → 该 macOS aarch64 平台 native-image <strong>无 TLS AES-GCM 硬件加速</strong>（软件 AES），而 Dubbox 默认 mTLS，大包被 AEAD 拖慢。<strong>结论：mTLS 默认开 + 大包场景不建议 native-image</strong>；小包 + 启动敏感场景（CLI/边缘函数/sidecar 控制面）有明确收益（启动 −66%、RSS −33%、64 B p99 −53%）；jlink 只省体积（32 MB 镜像，启动/RSS/延迟与 JVM 无实质差异）。Linux/x86 复核 pending（PENDING-147 P7）。</p>
+<h2 id="doc-04-4-12-性能测试时间线与结论一览">4.12 性能测试时间线与结论一览</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>时间</th>
+<th>实验</th>
+<th>关键结论</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>2026-12-22</td>
+<td>E2 性能下限</td>
+<td>冷启动根因 Nagle×延迟ACK，<code>TCP_NODELAY</code> 后 6.05–7.36 ms 与 grpc 同量级；并发 p99 310.6 vs 320.1 µs；NIO 对照否决</td>
+</tr>
+<tr>
+<td>2026-12-22</td>
+<td>P0.2 内核 Alpha</td>
+<td>seq p99 141.2 vs grpc 192.8（−27%）；conc8 p99 282.1 vs 293.6（−4%）；默认 pool=4</td>
+</tr>
+<tr>
+<td>2026-12-23</td>
+<td>P1 回归</td>
+<td>seq p99 137.6 vs 189.3（−27%）；conc8 p99 267.8 vs 332.7（−19.5%）；无治理开销泄漏到裸内核路径</td>
+</tr>
+<tr>
+<td>2026-12-23</td>
+<td>E6 v1（vs Dubbo 3.3）</td>
+<td>64 B：45.6 vs 83.7 µs（−45.5%）；启动 2–4 ms vs 441–454 ms</td>
+</tr>
+<tr>
+<td>2026-12-24</td>
+<td>E6 v2（vs Dubbo 3.3）</td>
+<td>四档 payload：≤32 KiB 领先；256 KiB明文口径 mean +16.8%；修 &gt;16 KiB 未分帧缺陷</td>
+</tr>
+<tr>
+<td>2026-12-24</td>
+<td>P2.10 回归（147，8 轮）</td>
+<td>seq p99 140.3、conc8 p99 265.45，无回归</td>
+</tr>
+<tr>
+<td>2026-12-24</td>
+<td>P3（147）</td>
+<td>256 KiB seq mean 487.2→451.7（−7.3%），p99 −10.1%，conc8 p99 −39.4%；同 TLS 口径在 P4 闭环；流式吞吐 92–103% grpc-java</td>
+</tr>
+<tr>
+<td>2026-12-24</td>
+<td>P4 本机 / P5 本机</td>
+<td>同 TLS 下 Dubbox 64 B −44%、256 KiB −21%；同步 ledger +16.9% 是治理主因</td>
+</tr>
+<tr>
+<td>2026-12-25</td>
+<td>P4 147（netem × 同 CA mTLS）</td>
+<td>0.1 ms RTT 64 B −50.2%、256 KiB −31.8%；1 ms RTT 全面领先；10 ms 收敛；concurrent8 尖刺观察项</td>
+</tr>
+<tr>
+<td>2026-12-25</td>
+<td>P5 147（96 行矩阵）</td>
+<td><code>all-async</code> sequential p99 −3.3% / −1.6% 达 ≤5%；同步 sink 是 p99 主因；concurrent8 +10.5% 观察项</td>
+</tr>
+<tr>
+<td>2026-12-25</td>
+<td>P7 桥接（本机）</td>
+<td>16 KiB handler p50 −32.3% / mean −26.1%；4 KiB −21%；64 B 持平</td>
+</tr>
+<tr>
+<td>2026-12-25</td>
+<td>P8 WASM（本机）</td>
+<td>单次判定 75.8–211.3 ns（&lt;1 µs）</td>
+</tr>
+<tr>
+<td>2026-12-25</td>
+<td>P10 冷启动（本机）</td>
+<td>native-image 启动 30 ms / RSS 99 MB / 64 B p99 −53%，但 256 KiB p99 +330% → 大包场景不建议</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="doc-04-4-13-基准边界-观察项与待复核">4.13 基准边界、观察项与待复核</h2>
+<p><strong>必须一起引用的限定条件</strong>：</p>
+<ol>
+<li><strong>TLS 口径</strong>：E6 v1/v2/P3 的 Dubbo 侧是明文，Dubbox 侧是 mTLS；公平结论看 P4 同 TLS 数据。</li>
+<li><strong>运行时</strong>：147 Java 21.0.13（x86_64，<code>UseAES=true</code>）；本机 M4 Zulu 25.0.3（<code>UseAES=true</code>）与 Zulu 17.0.19（<code>UseAES=false</code>）。Zulu 17 的 256 KiB 6.69 ms 不可当作 Dubbox 能力结论。</li>
+<li><strong>网络</strong>：E2/E6/P3 为同机 loopback（RTT≈0）；P4 本机用 <code>DelayProxy</code>、147 用 <code>tc netem</code>；真实跨机（两台主机）尚未做。</li>
+<li><strong>噪声</strong>：本机为共享开发机，跨 pass 均值漂移可达 ±15%；单轮 p99 尾巴波动大（如 P4 本机 256 KiB Dubbo TLS seq mean 657/846/595），故取中位。147 10 ms netem concurrent8 p99 尖刺需真实跨机复核。</li>
+<li><strong>负载范围</strong>：主基准是 unary 回显（64 B–256 KiB）；流式吞吐另测（4 KiB/64 KiB/1 MiB）；未做带压缩、HTTP/1.1 回落、HTTP/3、NUMA/绑核/关 turbo 的 JMH 级微基准。</li>
+<li><strong>未完成复核</strong>：P6（TripleBridge 在 147 上 3.3.8-SNAPSHOT / JDK 21 对照）、P7（native-image Linux/x86 AES 加速）、P11（Go/TS 跨主机 conformance）、P12（E6 v2 四档在 P3/P4 之后刷新）、P13（流式吞吐与取消释放 147 复测）——147 恢复后按 <code>../p4-results/PENDING-147.md</code> 执行。</li>
+<li><strong>吞吐口径</strong>：见 §4.1 提醒；不要把 P2.10 之前的 rps 与 grpc 直接对比。</li>
+</ol>
+<p><strong>后续优化候选（已写入归因，尚未全部实施）</strong>：</p>
+<ul>
+<li><strong>B1 客户端传输层 <code>H2TlsClient</code></strong>：<code>SSLEngine</code> 直连 <code>SocketChannel</code>，<code>unwrap</code> 区间直接做 HTTP/2 帧解析（payload 只做一次拷贝），写侧 <code>wrap</code> 一次成 16 KiB TLS record，发送流控复用服务端那套；目标拿掉客户端线程 37.8% 的 JDK HttpClient 机制开销（预计 256 KiB seq 减 100–200 µs）。</li>
+<li><strong>C 服务端合并帧头 + 首段载荷为一次 TLS record 写</strong>（个位数 %）。</li>
+<li><strong>治理并发队列</strong>：<code>ArrayBlockingQueue</code> → MPSC 无锁队列，收敛 <code>all-async</code> concurrent8 p99 +10.5%。</li>
+<li><strong>10 ms concurrent8 尖刺</strong>：真实跨机环境复核后再决定是否改客户端连接调度。</li>
+</ul>
+<h2 id="doc-04-4-14-复现入口">4.14 复现入口</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>结果</th>
+<th>命令 / 脚本</th>
+<th>原始输出</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>E2 变体矩阵</td>
+<td><code>experiments/e2-perf/run.sh</code>（或 <code>remote_run.sh</code>）</td>
+<td><code>experiments/e2-perf/results/</code></td>
+</tr>
+<tr>
+<td>内核基准（64 B / 256 KiB）</td>
+<td><code>dev.dubbox.transport.KernelBench &lt;port&gt; server.pem server.key ca.pem [payload]</code></td>
+<td><code>../p0-results/</code>、<code>../p1-results/p1-bench-bench-host.txt</code>、<code>../p3-results/kb-final.txt</code></td>
+</tr>
+<tr>
+<td>与 Dubbo 3.3 对照（v1/v2）</td>
+<td><code>experiments/e6-dubbo-perf/</code>（<code>DubboTripleBenchServer/Client</code>）</td>
+<td><code>experiments/e6-dubbo-perf/results/147-*.txt</code></td>
+</tr>
+<tr>
+<td>P3 流式 / gRPC 互操作</td>
+<td><code>experiments/p3-grpc-interop/README.md</code></td>
+<td><code>../p3-results/interop-*.txt</code>、<code>stream-bench3.txt</code></td>
+</tr>
+<tr>
+<td>P4 RTT/TLS（本机）</td>
+<td><code>experiments/rtt-proxy/run-topic4.sh A|B</code></td>
+<td><code>../p4-results/p4.1-local-tls-rtt-*.txt</code></td>
+</tr>
+<tr>
+<td>P4 RTT/TLS（147 netem）</td>
+<td><code>experiments/e6-dubbo-perf/run-p4-rtt-tls.sh</code></td>
+<td><code>../p4-results/p4-rtt-tls.jsonl</code></td>
+</tr>
+<tr>
+<td>P5 治理热路径（本机）</td>
+<td><code>experiments/governance-bench/run.sh</code></td>
+<td><code>../p4-results/p4.2-governance-local-*.txt</code></td>
+</tr>
+<tr>
+<td>P5 治理热路径（147）</td>
+<td><code>experiments/e6-dubbo-perf/run-p5-governance.sh</code></td>
+<td><code>../p5-results/gov-bench.jsonl</code></td>
+</tr>
+<tr>
+<td>P7 桥接</td>
+<td><code>experiments/triple-bridge/run.sh &lt;outDir&gt; 1000 3 4000 &quot;64 4096 16384&quot;</code></td>
+<td><code>../p7-results/*.jsonl</code></td>
+</tr>
+<tr>
+<td>P8 WASM 判定</td>
+<td><code>experiments/wasm-policy/WasmBench.java</code></td>
+<td><code>../p8-results/wasm-bench.txt</code></td>
+</tr>
+<tr>
+<td>P10 冷启动矩阵</td>
+<td><code>experiments/e7-coldstart/run.sh results 2</code></td>
+<td><code>../p10-results/startup-matrix.jsonl</code></td>
+</tr>
+</tbody>
+</table></div>
+
+</section>
+
+<section class="doc-section" id="doc-05" data-doc="doc-05">
+  <div class="doc-head">
+    <div class="doc-kicker">DOCUMENTATION SET · DOC 05</div>
+    <div class="doc-desc">七层验证 · CI 门禁 · 147 pending · ROADMAP 状态</div>
+  </div>
+  <h1 id="doc-05">05 · 验证体系、阶段结论与后续路线</h1>
+<blockquote>
+<p>本篇回答&quot;这些结论有多可信、还差什么才能闭环、接下来先做什么&quot;。<br />
+状态基线：2026-12-25，<code>main</code> HEAD <code>69cbc62</code>。性能数字见 <a href="#doc-04">04-performance-results.md</a>。</p>
+</blockquote>
+<h2 id="doc-05-5-1-验证体系-七层">5.1 验证体系：七层</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>层</th>
+<th>资产</th>
+<th>证明什么</th>
+<th>当前状态</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>① 规范与夹具（P-1）</td>
+<td><code>spec/dubbox-1.md</code> + 2 个 JSON Schema + <code>cases.json</code>（22 用例）+ 2 黄金帧 + <code>validate.py</code></td>
+<td>规范可执行、错误模型/信封/限额契约一致</td>
+<td>✅ ALL PASS</td>
+</tr>
+<tr>
+<td>② Java 单元/集成测试</td>
+<td>11 个模块，218 个测试（<code>mvn -B test</code>）</td>
+<td>内核、传输、治理、SDK、桥、WASM 的行为正确性</td>
+<td>✅ 218/218，Java 17 / 21 均过；11 模块 BUILD SUCCESS</td>
+</tr>
+<tr>
+<td>③ 三语言 conformance</td>
+<td>Java / Go / TS 共用 <code>cases.json</code>；Go 28 PASS + 1 SKIP、TS 33 pass + 1 skipped</td>
+<td>同一规范在不同语言行为一致</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>④ 差分 fuzz / wire fuzz</td>
+<td><code>wire_fuzz.py</code>（wire 头集 1000 例）+ <code>fuzz.py</code>/<code>fuzz.sh</code>（信封 1000 例）+ H2Server 200 连接 wire fuzz</td>
+<td>畸形输入下三语言一致、SDK 不抛未受检异常、服务端不崩</td>
+<td>✅ 两套 1000 例 0 差异</td>
+</tr>
+<tr>
+<td>⑤ 性能基准</td>
+<td><code>experiments/</code>（E2/E6/P3/P4/P5/P7/P8/P10）+ 各 <code>RESULTS.md</code> + 原始输出</td>
+<td>性能预算与相对 Dubbo/grpc 的位置</td>
+<td>✅ 已测；部分 147 项 pending（见 §5.5）</td>
+</tr>
+<tr>
+<td>⑥ 真实外围联调</td>
+<td>grpc-java 1.66.0 / grpc-go 1.66.0；Dubbo 2.7.18 / 3.3.8 真实 provider；真实 otelcol 0.116.1；E5 Go 控制面 xDS</td>
+<td>不是&quot;只在自己进程里通&quot;</td>
+<td>✅ 已做（缺真实 Envoy/Istio）</td>
+</tr>
+<tr>
+<td>⑦ 离线影子演练</td>
+<td><code>experiments/shadow-drill/</code>（15 s × 100 QPS，1,501 请求，0 不一致）</td>
+<td>镜像对比、策略拒绝分类、Ledger 记录可用</td>
+<td>✅ 离线等效；真实 2 周流量未做</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="doc-05-门禁脚本-一条命令">门禁脚本（一条命令）</h3>
+<pre><code class="language-bash">./scripts/ci.sh            # 7 步门禁
+./scripts/ci.sh --allow-skip  # 缺 Go/Node/工具时记 SKIP 而非 FAIL
+</code></pre>
+<p><code>scripts/ci.sh</code> 步骤：</p>
+<ol>
+<li>spec 夹具自检（<code>spec/conformance/validate.py</code>）</li>
+<li>Java 全量测试（<code>mvn -B test</code>）</li>
+<li>schema registry 门禁：<code>verify</code> / <code>lint</code> / <code>check</code>（<code>spec/registry.json</code> ↔ descriptor）</li>
+<li>Go conformance（<code>sdks/go</code>）</li>
+<li>TS conformance（<code>sdks/typescript</code>）</li>
+<li>wire 差分 fuzz（<code>spec/conformance/wire_fuzz.py</code>；<code>WIRE_FUZZ_N</code> PR 默认 50 / nightly 1000）</li>
+<li>三语言信封差分 fuzz（<code>scripts/fuzz.sh</code>；<code>DUBBOX_FUZZ_COUNT</code> PR 默认 50 / nightly 1000）</li>
+</ol>
+<p>最新记录（合并 P7/P8/P10 后）：<strong>Java 218/218、Go 28 PASS + 1 SKIP、TS 33 pass + 1 skipped、spec 22 用例 + 2 黄金帧 ALL PASS、CI 7/7 PASS</strong>。</p>
+<h3 id="doc-05-差分测试为什么能抓住真问题">差分测试为什么能抓住真问题</h3>
+<ul>
+<li><strong>信封 fuzz（P9）</strong>：1000 例首轮发现 <code>fz-0867</code>/<code>fz-0922</code> 差异——Go <code>net/http</code> 拒绝头值 CR/LF，Java <code>HttpClient</code> 与 TS <code>node:http2</code> 未一致拒绝；进一步发现非 ASCII 头值三语言分叉。修复：统一 RFC 9113 §8.2.1 严格 ASCII（仅 <code>0x09</code> 与 <code>0x20–0x7e</code>），三语言在 <code>send</code> 前校验；固化 <code>cases.json</code> 第 22 用例 <code>wire_ctrl_char_rejected</code>。</li>
+<li><strong>wire fuzz（P5 §1–§7）</strong>：修复前 Java 587/1000 偏差（449 例 <code>NumberFormatException</code>）、Go 434/1000（360 例 fail-open，把坏 <code>grpc-status</code> 当成功）、TS 447/1000；修复后 1000/1000 oracle 偏差 0、跨语言差异 0。规范新增 §4.4.1 客户端容错读取；H2Server 200 条畸形连接 fuzz 不崩不挂（明文 prior-knowledge 形态；TLS 与流式畸形输入未覆盖）。</li>
+</ul>
+<h2 id="doc-05-5-2-阶段退出条件对照">5.2 阶段退出条件对照</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>阶段</th>
+<th>退出条件</th>
+<th>实测 / 状态</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>E1–E6 先行实验</strong></td>
+<td>用最小程序验证 5+1 个关键假设</td>
+<td>✅ E1 50/50、E2 通过（含根因修复）、E3 有条件通过、E4 通过、E5 通过、E6 建立对照</td>
+</tr>
+<tr>
+<td><strong>P-1 规范 0.3</strong></td>
+<td>规范 + Schema + 夹具可执行；未参与设计的工程师 1 天能写出互通 server</td>
+<td>规范/Schema/夹具 ✅（22 用例 + 2 黄金帧）；<strong>「1 天写出互通 server」待真实人员验证</strong></td>
+</tr>
+<tr>
+<td><strong>P0 内核 Alpha</strong></td>
+<td>内核 ≤20,000 行；core 0 运行时依赖；测试 ≤3 分钟；启动 ≤200 ms；单路与 8 路并发 p99 ≤ grpc-java +10%</td>
+<td>✅ 1,644 行；32 测试约 5 s；启动 2–3 ms；seq p99 141.2 vs 192.8 µs；conc8 p99 282.1 vs 293.6 µs（默认 pool=4）</td>
+</tr>
+<tr>
+<td><strong>P1 生产就绪</strong></td>
+<td>mTLS/SPIFFE、RetryBudget、PolicyCache LKG、Call Ledger、OTel、xDS delta + EDS、策略限额执行、OTLP 导出、影子演练；3 个内部服务 2 周影子流量</td>
+<td>除「2 周真实影子流量」外 ✅：xDS v1→v2→stale NACK→LKG 重启→kill -9 fail-static；EDS v1→v2→stale→removed；策略 413/429 边界实测；OTLP HTTP/gRPC + 真实 otelcol 联调；离线影子 1,501 请求 0 不一致。<strong>2 周真实流量未执行</strong>；真实 Envoy/Istio 未联调</td>
+</tr>
+<tr>
+<td><strong>P2 生态</strong></td>
+<td>三语言 conformance 全绿；agent（MCP/A2A）；schema registry + CI；流式；迁移桥；WASM 原型</td>
+<td>✅ TS/Go conformance 17→19→21 用例逐步全绿；<code>dubbox-agent</code> 37 测试；registry 8 测试 + CI；流式 4 个原 N/A 用例转绿；2.7 迁移桥 8 测试；WASM 原型</td>
+</tr>
+<tr>
+<td><strong>P3 内核深水区</strong></td>
+<td>主题 1/2/3 验收</td>
+<td>主题 2/3 全达标；<strong>主题 1 两项未达标</strong>（256 KiB seq mean 451.7 vs 418.1 µs +8.0%；p99 −15.4% 未达 −20%）→ 归因见 04 §4.3.6，随后由 P4 同 TLS 公平口径闭环（0.1 ms RTT 256 KiB seq −31.8% vs Dubbo mTLS）</td>
+</tr>
+<tr>
+<td><strong>P4 主题 4/5</strong></td>
+<td>RTT 曲线 + TLS 公平 + 逐因素归因；治理逐项成本 + 全开 p99 ≤5%</td>
+<td>✅ 147 netem + 同 CA mTLS 216 行；<code>all-async</code> sequential p99 −3.3% / −1.6% 达 ≤5%；<code>all-async</code> 64 B concurrent8 +10.5% 列为观察项</td>
+</tr>
+<tr>
+<td><strong>P5 主题 9</strong></td>
+<td>三语言 1000 例 0 差异；发现并修复真实缺陷；CI 新增 fuzz 门禁</td>
+<td>✅ 两套 fuzz 0 差异；修复 6+1 类真实缺陷；CI 步骤 6/7</td>
+</tr>
+<tr>
+<td><strong>P7 主题 7</strong></td>
+<td>真实 Dubbo 3.3.8 Triple provider 直连；错误码矩阵 100%；延迟相对 2.7 泛化下降 ≥30%</td>
+<td>✅ 直连通过；16 条错误矩阵 ✅；延迟 <strong>部分达成</strong>（16 KiB p50 −32.3% / 复测 −31.2%，mean −24.2% / −26.1%；4 KiB −21%；64 B 持平）；147 复核 pending</td>
+</tr>
+<tr>
+<td><strong>P8 主题 8</strong></td>
+<td>真实 Rust 策略模块互操作；单次判定 &lt;1 µs；死循环截断；新增 10+ 测试</td>
+<td>✅ 2 个 Rust 模块（322 B / 575 B）；75.8–211.3 ns；燃料 100k 步 + 深度 64；新增 14 测试（模块 21）</td>
+</tr>
+<tr>
+<td><strong>P10 主题 10</strong></td>
+<td>三形态对比；native-image 启动 &lt;50 ms 且 p99 退化 ≤20%</td>
+<td>三形态对比 ✅；启动 30 ms ✅；64 B p99 −53%，<strong>256 KiB p99 +330% 不达标</strong> → 负结论：mTLS + 大包不建议 native-image</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="doc-05-5-3-真实外围联调记录">5.3 真实外围联调记录</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>联调对象</th>
+<th>结果</th>
+<th>产物</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>gRPC 生态（E1）</td>
+<td>connect-go 客户端加信封头调用 grpc-go 与 connect-go 服务端，四种模式 50/50 断言</td>
+<td><code>../experiments/e1-interop/results/</code></td>
+</tr>
+<tr>
+<td>Dubbo 3.3.8 Triple（E3）</td>
+<td>connect-go 零改码加 7 个信封头调用成功；不带信封头同样可调；JSON 200；<code>fail</code> 返回 trailers-only grpc 2</td>
+<td><code>../experiments/e3-migration/results/</code></td>
+</tr>
+<tr>
+<td>Dubbo 3.3 控制面/策略（E5）</td>
+<td>delta xDS v1→v2 热更新、stale NACK、SIGKILL 后 60/60 fail-static、磁盘 LKG 重启恢复</td>
+<td><code>../experiments/e5-xds/results/</code></td>
+</tr>
+<tr>
+<td>本地 LLM（E4）</td>
+<td>bench-host Qwen4-35B-A3B 完成 MCP tools/call；预算超限被正确理解并停止重试</td>
+<td><code>../experiments/e4-agent/results/</code></td>
+</tr>
+<tr>
+<td>自写 Go xDS 控制面（P1.3）</td>
+<td>EDS v1 三端点 → v2 单端点 → stale NACK → removed 清空；驱动 <code>GovernedClient</code> 自动切端点</td>
+<td><code>../p1-results/eds-drill/</code>、<code>xds-drill/</code>、<code>xds-kill-drill/</code></td>
+</tr>
+<tr>
+<td>真实 otelcol 0.116.1（P1.5）</td>
+<td>收到 20 指标点 / 4 spans / 4 logs，<code>metrics_failed_exports=0</code>、<code>traces_failed_exports=0</code></td>
+<td><code>../p1-results/otlp-grpc-drill/</code></td>
+</tr>
+<tr>
+<td>gRPC-Java 1.66.0 / gRPC-Go 1.66.0（P3）</td>
+<td>256 KiB / 1 MiB / 4 MiB × 4 形态 + deadline 全 PASS</td>
+<td><code>../p3-results/interop-java.txt</code>、<code>interop-go.txt</code></td>
+</tr>
+<tr>
+<td>真实 Dubbo 3.3.8 Triple provider（P7）</td>
+<td>echo / 业务异常 / 未知方法 / mTLS 桥端点直连通过；16 条错误矩阵</td>
+<td><code>../p7-results/</code></td>
+</tr>
+<tr>
+<td>真实 Dubbo 2.7.18 provider（P2.8）</td>
+<td>JSON → <code>GenericService.$invoke</code> 直连 8 测试</td>
+<td><code>dubbox-bridge-dubbo</code> 测试</td>
+</tr>
+<tr>
+<td>离线影子演练</td>
+<td>15 s × 100 QPS，1,501 请求，主全成功，影子 1,469 OK + 32×413，0 不一致</td>
+<td><code>../p1-results/shadow-drill/summary.json</code></td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="doc-05-5-4-全量回归结果">5.4 全量回归结果</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>项</th>
+<th>结果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Java</td>
+<td>218 / 218，11 模块 BUILD SUCCESS（P7 新增 14、P8 新增 14 合并后）</td>
+</tr>
+<tr>
+<td>Go</td>
+<td>28 PASS + 1 SKIP</td>
+</tr>
+<tr>
+<td>TS</td>
+<td>33 pass + 1 skipped</td>
+</tr>
+<tr>
+<td>spec conformance</td>
+<td>22 用例 + 2 黄金帧 ALL PASS</td>
+</tr>
+<tr>
+<td>CI</td>
+<td><code>scripts/ci.sh</code> 7/7 PASS</td>
+</tr>
+<tr>
+<td>已知环境性失败</td>
+<td><code>dubbox-bridge-dubbo</code> 的 <code>DubboProviderDirectTest</code> 在主机网卡变为 169.254.30.74 时超时（Dubbo 2.7 导出到该地址）；改动前 HEAD 用 <code>git worktree</code> 同样复现，属环境问题，与本轮改动无关</td>
+</tr>
+<tr>
+<td>已知历史不稳定点</td>
+<td><code>XdsEndpointClientTest</code> 末两条 ACK/NACK 记录竞态断言已改 <code>await(...)</code>，连续 3 次通过；<code>FlowControlTest</code> 连接窗口用例改为「初始流窗口 0 + 单帧 SETTINGS 释放两条流」，5/5 稳定</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="doc-05-5-5-未闭环-阻塞与-147-pending">5.5 未闭环、阻塞与 147 pending</h2>
+<h3 id="doc-05-规则">规则</h3>
+<p><strong>147 上没跑的项一律记为 pending，不得当作已通过。</strong> 当前 147 不可达（2026-12-24 晚起 ping/ssh 超时）；能在本机完成的照常推进。</p>
+<h3 id="doc-05-清单-来源-p4-results-pending-147-md">清单（来源：<code>../p4-results/PENDING-147.md</code>）</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>#</th>
+<th>主题</th>
+<th>待验证项</th>
+<th>当前状态</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>P1</td>
+<td>主题 4</td>
+<td>RTT 扫描跨机核对（<code>tc netem</code>）</td>
+<td>✅ 已完成（2026-12-25，<code>../p4-results/P4-RESULTS.md</code> §4）</td>
+</tr>
+<tr>
+<td>P2</td>
+<td>主题 4 / 主题 1</td>
+<td>256 KiB / 64 B 同 TLS 公平对照在 147 复跑</td>
+<td>✅ 已完成（0.1 ms 256 KiB 594.4 vs 871.2；64 B 208.2 vs 418.1）</td>
+</tr>
+<tr>
+<td>P3</td>
+<td>主题 1</td>
+<td>P3 未达标项用 147 的 49 µs 基线重测</td>
+<td>待 147</td>
+</tr>
+<tr>
+<td>P4 / P5</td>
+<td>主题 5</td>
+<td>治理 8 档开关 147 矩阵 + 优化复测</td>
+<td>✅ 已完成（<code>../p5-results/P5-RESULTS.md</code> §8）</td>
+</tr>
+<tr>
+<td>P6</td>
+<td>主题 7</td>
+<td><code>TripleBridge</code> 与 147 上 Dubbo 3.3 分支 <code>3.3.8-SNAPSHOT</code>（JDK 21）实机对照</td>
+<td><strong>pending</strong>（本机 M4/JDK 25/3.3.8 release 已测：16 KiB p50 −32%、mean −26%）</td>
+</tr>
+<tr>
+<td>P7</td>
+<td>主题 10</td>
+<td>GraalVM native-image / jlink 在 147（Linux/x86）构建与度量</td>
+<td><strong>pending</strong>（本机 macOS aarch64 已测，大包 +330%）</td>
+</tr>
+<tr>
+<td>P8</td>
+<td>主题 6</td>
+<td>真实 Envoy/Istio 控制面联调（kind/k3s + Istio，自定义 xDS type URL）四项</td>
+<td><strong>阻塞</strong>：需 147 Docker/k8s 环境</td>
+</tr>
+<tr>
+<td>P9</td>
+<td>主题 6</td>
+<td>影子流量自动化接 nightly（3 服务、24h、差异率 0）</td>
+<td><strong>阻塞</strong>：需真实服务样本</td>
+</tr>
+<tr>
+<td>P10</td>
+<td>P1 退出条件</td>
+<td>3 个内部服务真实影子流量 2 周</td>
+<td><strong>未执行</strong>：需业务环境</td>
+</tr>
+<tr>
+<td>P11</td>
+<td>P2 遗留</td>
+<td>Go/TS 跨主机 conformance 在 147 复跑</td>
+<td><strong>pending</strong></td>
+</tr>
+<tr>
+<td>P12</td>
+<td>E6</td>
+<td>E6 v2 四档 payload 数表在 P3/P4 之后刷新（含 TLS 两档）</td>
+<td><strong>pending</strong></td>
+</tr>
+<tr>
+<td>P13</td>
+<td>P3-3</td>
+<td>流式吞吐与取消释放时延在 147 复测</td>
+<td><strong>pending</strong>（已有 147 P3 结果，此处为回归复核）</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="doc-05-其他未定项">其他未定项</h3>
+<ul>
+<li><strong>P-1 退出条件</strong>：&quot;未参与设计的工程师 1 天内依据规范写出互通 server&quot;待真实人员验证；</li>
+<li><strong>规范未定</strong>：HTTP/3 信封头细节；<code>dubbox-budget</code> HMAC 参数在 0.2 已定语法，控制面签发端点属控制面规范，未定；</li>
+<li><strong>P3 主题 1 原始验收</strong>：<code>256 KiB seq mean ≤417 µs</code> 与 <code>p99 ≤ −20%</code> 仍未按原验收口径达成（451.7 µs / −15.4%）；已按主题 4 修正为同 TLS 公平口径并反超（见 04 §4.3.5）；</li>
+<li><strong>主题 5 观察项</strong>：<code>all-async</code> 64 B concurrent8 p99 +10.5%；</li>
+<li><strong>主题 4 观察项</strong>：147 10 ms netem concurrent8 Dubbox p99 67–134 ms 尖刺，需真实跨机复核。</li>
+</ul>
+<h2 id="doc-05-5-6-roadmap-10-个主题状态">5.6 ROADMAP 10 个主题状态</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>#</th>
+<th>主题</th>
+<th>优先级</th>
+<th>状态</th>
+<th>一句话结果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>大包响应拷贝路径优化</td>
+<td>P0</td>
+<td><strong>已处理（两项未达标）</strong></td>
+<td>服务端分片直写 + 客户端精确分配；256 KiB seq mean 487.2→451.7（+8.0% vs Dubbo 明文）；p99 −15.4%；64 B 无回归；归因客户端 TLS + 口径不对称</td>
+</tr>
+<tr>
+<td>2</td>
+<td>HTTP/2 发送流控与多路复用公平性</td>
+<td>P0</td>
+<td><strong>已处理</strong></td>
+<td>连接/流级窗口 + 轮转调度；gRPC-Java/Go 1.66.0 对端全 PASS；<code>FlowControlTest</code> 4 用例</td>
+</tr>
+<tr>
+<td>3</td>
+<td>全双工流式与取消/超时语义</td>
+<td>P0</td>
+<td><strong>已处理</strong></td>
+<td><code>DuplexStreamHandler</code> + RST_STREAM(CANCEL)/grpc-timeout；cases 21；吞吐 92–103% grpc-java；取消释放 1.9–3 ms</td>
+</tr>
+<tr>
+<td>4</td>
+<td>跨机 RTT 与 TLS 公平基准</td>
+<td>P1</td>
+<td><strong>已处理</strong></td>
+<td>147 netem + 同 CA mTLS；同 TLS 下全面领先；10 ms concurrent8 尖刺观察项</td>
+</tr>
+<tr>
+<td>5</td>
+<td>治理热路径开销与策略评估点</td>
+<td>P1</td>
+<td><strong>已处理</strong></td>
+<td>147 96 行开关矩阵；<code>all-async</code> sequential p99 −3.3%/−1.6% 达 ≤5%；PolicyEngine SPI + 本地 YAML/OPA/Cedar</td>
+</tr>
+<tr>
+<td>6</td>
+<td>真实控制面（Envoy/Istio）与影子自动化</td>
+<td>P1</td>
+<td><strong>阻塞</strong></td>
+<td>仅离线等效演练与自写控制面；需 Docker/k8s 与真实流量</td>
+</tr>
+<tr>
+<td>7</td>
+<td>Dubbo 3.3 Triple 直连桥</td>
+<td>P1</td>
+<td><strong>已处理（部分达成）</strong></td>
+<td>新模块不依赖 Dubbo/Netty；真实 3.3.8 provider 直连；错误矩阵 16 条；16 KiB p50 −32% / mean −26%；147 pending</td>
+</tr>
+<tr>
+<td>8</td>
+<td>WASM 策略沙箱生产化</td>
+<td>P2</td>
+<td><strong>已处理</strong></td>
+<td>1240→1379 行零依赖；Rust 互操作；单次判定 76–211 ns；燃料/深度限制</td>
+</tr>
+<tr>
+<td>9</td>
+<td>三语言 SDK 差分测试与 wire fuzz</td>
+<td>P2</td>
+<td><strong>已处理</strong></td>
+<td>两套 1000 例 0 差异；修复 7 类真实缺陷；CI 步骤 6/7</td>
+</tr>
+<tr>
+<td>10</td>
+<td>冷启动 / 体积 / 内存与 native-image</td>
+<td>P2</td>
+<td><strong>已处理（负结论）</strong></td>
+<td>native-image 启动 30 ms / RSS 99 MB / 64 B p99 −53%，但 256 KiB p99 +330% → 大包场景不建议；jlink 只省体积</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="doc-05-5-7-下一步-147-恢复后的执行顺序">5.7 下一步：147 恢复后的执行顺序</h2>
+<ol>
+<li><strong>先补 pending 复核</strong>：P6（TripleBridge 147 对照）→ P7（native-image Linux/x86 AES 加速）→ P11（Go/TS 跨主机 conformance）→ P12（E6 v2 四档刷新）→ P13（流式吞吐复测）→ P3（256 KiB 基线复测）。</li>
+<li><strong>主题 6 解阻</strong>：在 147 上起 kind/k3s + Istio，注册自定义 xDS type URL，跑四项验收（v1→v2 热更新 / stale NACK / removed 清空 / 控制面 <code>kill -9</code> fail-static）；把 <code>experiments/shadow-drill/run.sh</code> 接 nightly。</li>
+<li><strong>按需推进的工程优化</strong>（已写入 <code>P3-PERF-ANALYSIS.md</code> §4，尚未全部实施）：
+<ul>
+<li>客户端 <code>H2TlsClient</code>（<code>SSLEngine</code> 直连 + 流式解析）替代 JDK HttpClient 传输层，主攻 256 KiB 差距；</li>
+<li>服务端帧头 + 首段载荷合并为一次 TLS record 写；</li>
+<li>治理异步账本队列 MPSC 无锁化，收敛 concurrent8 p99 +10.5%；</li>
+<li>真实跨机复核 10 ms RTT concurrent8 尖刺。</li>
+</ul>
+</li>
+<li><strong>验证剩余退出条件</strong>：真实人员 1 天写出互通 server（P-1 退出条件）；3 个内部服务 2 周真实影子流量（P1）。</li>
+<li><strong>文档同步</strong>：任何数字刷新后，更新对应 <code>*-RESULTS.md</code> 与 <code>docs/04-performance-results.md</code> 的口径/结论，保持&quot;数字必须带口径&quot;的约定。</li>
+</ol>
+<h2 id="doc-05-5-8-如何维护这套文档">5.8 如何维护这套文档</h2>
+<ul>
+<li><strong>单一事实来源</strong>：每次实验/阶段结束写对应 <code>P*-RESULTS.md</code> 或 <code>p*-results/*.md</code> 并保留原始输出；<code>docs/</code> 只做汇总与索引，不替代原始记录。</li>
+<li><strong>数字变更</strong>：先改结果文档与原始输出，再改 04 文档对应表格；引用处同步（README / ROADMAP / docs）。</li>
+<li><strong>状态口径</strong>：147 未跑的验证项一律写 <code>pending</code>；负结论与未达标项必须保留，不改写成&quot;达成&quot;。</li>
+<li><strong>验证命令</strong>：文档中每条可复现命令应来自对应 <code>RESULTS.md</code> 的「复现」节，不写未经执行的命令。</li>
+</ul>
+
+</section>
+      <div class="footer">
+        Dubbox 详细文档集 · HTML 版（由 <code>docs/*.md</code> 生成） · 基线 main HEAD 69cbc62 · 2026-12-25<br>
+        数字以仓库内各 <code>*-RESULTS.md</code> 与原始输出为准；147 未验证项均记为 pending。
+      </div>
+    </div>
+  </main>
+</div>
+<button class="totop" id="totop" title="返回顶部" aria-label="返回顶部">↑</button>
+<script>
+(function(){
+  var progress=document.getElementById('progress');
+  var totop=document.getElementById('totop');
+  function onScroll(){
+    var h=document.documentElement, b=document.body;
+    var max=(h.scrollHeight-h.clientHeight)||1;
+    progress.style.width=(Math.min(1,(h.scrollTop||b.scrollTop)/max)*100)+'%';
+    totop.classList.toggle('show',(h.scrollTop||b.scrollTop)>720);
+  }
+  window.addEventListener('scroll',onScroll,{passive:true}); onScroll();
+  totop.addEventListener('click',function(){window.scrollTo({top:0,behavior:'smooth'});});
+
+  var links=[].slice.call(document.querySelectorAll('#nav a[data-target]'));
+  var targets=links.map(function(a){return document.getElementById(a.getAttribute('data-target'));}).filter(Boolean);
+  function setActive(id){
+    links.forEach(function(a){a.classList.toggle('active', a.getAttribute('data-target')===id);});
+  }
+  if('IntersectionObserver' in window){
+    var io=new IntersectionObserver(function(entries){
+      entries.forEach(function(e){ if(e.isIntersecting) setActive(e.target.id); });
+    },{rootMargin:'-15% 0px -75% 0px',threshold:0});
+    targets.forEach(function(t){io.observe(t);});
+  }
+  var search=document.getElementById('navSearch');
+  search.addEventListener('input',function(){
+    var q=search.value.trim().toLowerCase();
+    [].slice.call(document.querySelectorAll('#nav .nav-doc')).forEach(function(doc){
+      var top=doc.querySelector('.nav-doc-link'); var txt=(top.textContent||'').toLowerCase();
+      var items=[].slice.call(doc.querySelectorAll('.nav-sub-link'));
+      var any= txt.indexOf(q)>=0;
+      items.forEach(function(a){
+        var hit= !q || any || (a.textContent||'').toLowerCase().indexOf(q)>=0;
+        a.style.display=hit?'':'none'; if(hit&&q) any=true;
+      });
+      var sub=doc.querySelector('.nav-sub'); if(sub) sub.style.display=(any&&q)?'':'';
+      doc.style.display=( !q || any || items.some(function(a){return a.style.display!=='none';}) )?'':'none';
+    });
+  });
+})();
+</script>
+</body>
+</html>

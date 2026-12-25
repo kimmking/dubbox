@@ -20,7 +20,7 @@ import javax.net.ssl.SSLContext;
  * cold_first_call（新连接含 TLS 握手）、sequential、concurrent8 三个场景。
  */
 public final class BenchClient {
-    static final String HASH = "f68924144f6a6112383e0e3287dfb9452a591fde4f20353684e325eebef359cc";
+    static final String HASH = "a4f44c04c3d9ec5208eb34f635373dc29bebf0ae76f1021011e656ddcb8b97ff";
     static final byte[] REQ = protobufMessage();
 
     // 一个 68 字节的 protobuf 消息：field1(seq=1) + field2(64 字节 payload)

@@ -19,11 +19,13 @@ import java.util.Map;
  * TooLarge（默认 4 MiB 上限校验）/ Budget（预算耗尽）/ Passthrough（透传后端 grpc 码）。</p>
  */
 public final class ConformanceServer {
-    private static final String HASH = "f68924144f6a6112383e0e3287dfb9452a591fde4f20353684e325eebef359cc";
+    private static final String HASH = "a4f44c04c3d9ec5208eb34f635373dc29bebf0ae76f1021011e656ddcb8b97ff";
 
     public static void main(String[] args) throws Exception {
         int port = Integer.parseInt(args[0]);
-        javax.net.ssl.SSLContext ctx = Pem.context(args[1], args[2], args[3]);
+        // plaintext-dev：仅 loopback 实验用的明文模式（spec §2 规则 6：明文仅限 loopback + 显式 plaintext-dev）
+        javax.net.ssl.SSLContext ctx = "plaintext-dev".equals(args[1])
+                ? null : Pem.context(args[1], args[2], args[3]);
 
         // 静态策略：默认快照（4 MiB 上限）+ Deny + RateLimit 两个方法级策略
         PolicyCache policy = new PolicyCache();

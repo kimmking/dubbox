@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Dubbox CI 门禁（一条命令跑完全部可执行门禁）：
 #   1) spec 夹具自检        python3 spec/conformance/validate.py
-#   2) Java 全量测试        mvn -B test（需 Java 17+）
-#   3) schema registry 门禁 verify / lint / check（spec/registry.json ↔ descriptor）
-#   4) Go conformance       go test ./...（sdks/go，读共享夹具）
-#   5) TS conformance       node --test test/conformance.test.ts（sdks/typescript，读共享夹具）
-#   6) wire 差分 fuzz        python3 spec/conformance/wire_fuzz.py run（WIRE_FUZZ_N 默认 50，nightly 1000）
-#   7) 三语言信封差分 fuzz   scripts/fuzz.sh（DUBBOX_FUZZ_COUNT 默认 50，nightly 1000）
+#   2) 规范↔实现符合性矩阵 python3 spec/conformance/compliance_check.py（主题 13）
+#   3) Java 全量测试        mvn -B test（需 Java 17+）
+#   4) schema registry 门禁 verify / lint / check（spec/registry.json ↔ descriptor）
+#   5) Go conformance       go test ./...（sdks/go，读共享夹具）
+#   6) TS conformance       node --test test/conformance.test.ts（sdks/typescript，读共享夹具）
+#   7) wire 差分 fuzz        python3 spec/conformance/wire_fuzz.py run（WIRE_FUZZ_N 默认 50，nightly 1000）
+#   8) 三语言信封差分 fuzz   scripts/fuzz.sh（DUBBOX_FUZZ_COUNT 默认 50，nightly 1000）
 #
 # 用法：scripts/ci.sh [--allow-skip]
 #   --allow-skip  工具缺失或版本不满足时记 SKIP 而不是 FAIL（本机缺 Go 1.25+/Node 时用）
@@ -85,6 +86,7 @@ fi
 # 1) spec 夹具自检
 if command -v python3 >/dev/null 2>&1; then
   step "spec fixture validate.py" python3 spec/conformance/validate.py
+  step "spec compliance matrix (compliance_check.py)" python3 spec/conformance/compliance_check.py
 else
   if [ "$ALLOW_SKIP" = 1 ]; then skip "spec fixture validate.py" "python3 不可用"; else FAIL=$((FAIL+1)); SUMMARY+=("FAIL  spec fixture validate.py  (python3 不可用)"); fi
 fi
@@ -99,8 +101,10 @@ reg_gate() {
   local J="$JAVA_HOME/bin/java"
   "$J" -cp "$CP_REG" dev.dubbox.registry.RegistryCli verify spec/registry.json dubbox-agent/src/test/resources/shop-orders.pb || return 1
   "$J" -cp "$CP_REG" dev.dubbox.registry.RegistryCli verify spec/registry.json dubbox-agent/src/test/resources/inventory.pb || return 1
+  "$J" -cp "$CP_REG" dev.dubbox.registry.RegistryCli verify spec/registry.json spec/conformance/echo.pb || return 1
   "$J" -cp "$CP_REG" dev.dubbox.registry.RegistryCli lint dubbox-agent/src/test/resources/shop-orders.pb || return 1
   "$J" -cp "$CP_REG" dev.dubbox.registry.RegistryCli lint dubbox-agent/src/test/resources/inventory.pb || return 1
+  "$J" -cp "$CP_REG" dev.dubbox.registry.RegistryCli lint spec/conformance/echo.pb || return 1
   "$J" -cp "$CP_REG" dev.dubbox.registry.RegistryCli check dubbox-agent/src/test/resources/shop-orders.pb dubbox-agent/src/test/resources/shop-orders.pb || return 1
 }
 step "schema registry gate (verify/lint/check)" reg_gate
