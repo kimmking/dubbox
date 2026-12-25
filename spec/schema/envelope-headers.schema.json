@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://dubbox.dev/schema/envelope-headers.schema.json",
   "title": "Dubbox/1 调用信封（HTTP 头集的 JSON 表示）",
-  "description": "校验一次 Dubbox/1 调用的请求头集。头名一律小写。未知 dubbox-* 头被拒绝（DUBBOX_UNKNOWN_HEADER）；非 dubbox- 前缀的未知头（如 traceparent）被忽略。写方法的 idempotency-key 必填性由 x-dubbox-method-kind 联动表达。",
+  "description": "校验一次 Dubbox/1 调用的请求头集。头名一律小写。未知 dubbox-* 头被拒绝（DUBBOX_UNKNOWN_HEADER）；非 dubbox- 前缀的未知头（如 traceparent）被忽略。写方法的 idempotency-key 必填性由 descriptor 注解声明（spec §6.1），夹具用 x-dubbox-method-kind 联动表达。",
   "type": "object",
   "properties": {
     "dubbox-version": {
@@ -27,38 +27,68 @@
     },
     "dubbox-budget": {
       "type": "string",
-      "pattern": "^v1;id=[^;]+;calls=[0-9]+;bytes=[0-9]+;cost=[0-9]+;depth=[0-9]+;sig=[0-9a-f]{64}$",
-      "description": "预算令牌 v1：calls/bytes/cost/depth + HMAC-SHA256 签名，控制面签发"
+      "pattern": "^v1;id=[^;]+;calls=[0-9]+;bytes=[0-9]+;cost=[0-9]+;depth=[0-9]+;exp=[0-9]+;kid=[A-Za-z0-9._-]{1,32};sig=[0-9a-f]{64}$",
+      "description": "预算令牌 v1（0.6，GA-16）：calls/bytes/cost/depth + exp(Unix 秒) + kid(密钥版本) + HMAC-SHA256 签名（覆盖 sig= 前全部 ASCII 字节），控制面签发，数据面按 kid 验签"
     },
     "dubbox-principal": {
       "type": "string",
       "pattern": "^spiffe://[^ ]+$",
       "description": "只允许传输层注入；客户端请求中出现即拒绝（由 forbidden-client-headers 表达）"
     },
-    "dubbox-tenant": { "type": "string", "minLength": 1 },
-    "dubbox-intent": { "type": "string", "minLength": 1 },
-    "dubbox-delegation": { "type": "string", "minLength": 1 },
+    "dubbox-tenant": {
+      "type": "string",
+      "minLength": 1
+    },
+    "dubbox-intent": {
+      "type": "string",
+      "minLength": 1
+    },
+    "dubbox-delegation": {
+      "type": "string",
+      "minLength": 1
+    },
     "dubbox-retry-budget": {
       "type": "string",
       "pattern": "^[0-9]{1,3}%$",
       "default": "10%"
     },
     "x-dubbox-method-kind": {
-      "description": "夹具辅助字段（不是 HTTP 头）：read | write。用于表达写方法必须带幂等键的依赖规则。",
+      "description": "夹具辅助字段（不是 HTTP 头，服务端 MUST 忽略，不得作为读写判定）：read | write。写方法的规范判据是 descriptor 方法前导注释的 `@dubbox: method-kind=write`（spec §6.1，GA-19）",
       "type": "string",
-      "enum": ["read", "write"]
+      "enum": [
+        "read",
+        "write"
+      ]
     }
   },
-  "required": ["dubbox-version", "dubbox-deadline"],
+  "required": [
+    "dubbox-version",
+    "dubbox-deadline"
+  ],
   "allOf": [
     {
-      "if": { "required": ["x-dubbox-method-kind"], "properties": { "x-dubbox-method-kind": { "const": "write" } } },
-      "then": { "required": ["dubbox-idempotency-key"] }
+      "if": {
+        "required": [
+          "x-dubbox-method-kind"
+        ],
+        "properties": {
+          "x-dubbox-method-kind": {
+            "const": "write"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "dubbox-idempotency-key"
+        ]
+      }
     }
   ],
   "additionalProperties": false,
   "patternProperties": {},
   "dependencies": {},
   "x-dubbox-note": "additionalProperties:false + properties 枚举即『未知 dubbox-* 拒绝』：任何 dubbox-* 键若不在上表则校验失败（DUBBOX_UNKNOWN_HEADER）。非 dubbox 头（traceparent、content-type 等）在夹具中放 x-other-headers 数组，不参与本 schema 校验。",
-  "x-dubbox-forbidden-client-headers": ["dubbox-principal"]
+  "x-dubbox-forbidden-client-headers": [
+    "dubbox-principal"
+  ]
 }

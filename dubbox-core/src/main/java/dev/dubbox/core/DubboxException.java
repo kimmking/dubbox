@@ -112,6 +112,24 @@ public final class DubboxException extends RuntimeException {
                 Map.of("scope", scope, "limit", Long.toString(limit), "retry_after_ms", Long.toString(retryAfterMs)));
     }
 
+    /** 预算令牌验签/过期/未知 kid/格式非法（spec 0.6 §5，GA-16）：3/400，不重试；details 带 cause（+ token_id）。 */
+    public static DubboxException budgetInvalid(String cause, String tokenId) {
+        Map<String, String> md = new LinkedHashMap<>();
+        md.put("cause", cause == null ? "malformed" : cause);
+        if (tokenId != null && !tokenId.isBlank()) md.put("token_id", tokenId);
+        return of("DUBBOX_BUDGET_INVALID", "invalid_argument", 3, 400, false, 0,
+                "Request a fresh dubbox-budget token from the control plane; do not edit or reuse expired tokens.", md);
+    }
+
+    /** 幂等键冲突：同一键携带不同 payload（spec 0.6 §6.1，GA-23）：6/409，不重试；details 带 method/key。 */
+    public static DubboxException idempotencyConflict(String method, String key) {
+        Map<String, String> md = new LinkedHashMap<>();
+        md.put("method", method == null ? "" : method);
+        md.put("key", key == null ? "" : key);
+        return of("DUBBOX_IDEMPOTENCY_CONFLICT", "already_exists", 6, 409, false, 0,
+                "Use a new dubbox-idempotency-key for a different request payload.", md);
+    }
+
     public static DubboxException unknownMethod(String method) {
         return of("DUBBOX_UNKNOWN_METHOD", "not_found", 5, 404, false, 0,
                 "Check the service name and method name against the published descriptor.", Map.of("method", method));

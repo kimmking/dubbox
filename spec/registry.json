@@ -2,25 +2,122 @@
   "format_version": 1,
   "services": {
     "dubbox.conformance.v1.Echo": {
-      "schema_hash": "a4f44c04c3d9ec5208eb34f635373dc29bebf0ae76f1021011e656ddcb8b97ff",
+      "schema_hash": "8a43d88a1947d5f1f8eb0ff58397337e8402c566eb69ed7992fb702fed7b24fc",
       "version": "1",
       "source_file": "dubbox/conformance/v1/echo.proto",
       "methods": [
-        {"name":"Echo","input":".dubbox.conformance.v1.EchoMessage","output":".dubbox.conformance.v1.EchoMessage","client_streaming":false,"server_streaming":false},
-        {"name":"Create","input":".dubbox.conformance.v1.EchoMessage","output":".dubbox.conformance.v1.EchoMessage","client_streaming":false,"server_streaming":false},
-        {"name":"Deny","input":".dubbox.conformance.v1.EchoMessage","output":".dubbox.conformance.v1.EchoMessage","client_streaming":false,"server_streaming":false},
-        {"name":"RateLimit","input":".dubbox.conformance.v1.EchoMessage","output":".dubbox.conformance.v1.EchoMessage","client_streaming":false,"server_streaming":false},
-        {"name":"TooLarge","input":".dubbox.conformance.v1.EchoMessage","output":".dubbox.conformance.v1.EchoMessage","client_streaming":false,"server_streaming":false},
-        {"name":"Budget","input":".dubbox.conformance.v1.EchoMessage","output":".dubbox.conformance.v1.EchoMessage","client_streaming":false,"server_streaming":false},
-        {"name":"Passthrough","input":".dubbox.conformance.v1.EchoMessage","output":".dubbox.conformance.v1.EchoMessage","client_streaming":false,"server_streaming":false},
-        {"name":"StreamStats","input":".dubbox.conformance.v1.EchoMessage","output":".dubbox.conformance.v1.EchoMessage","client_streaming":false,"server_streaming":false},
-        {"name":"BudgetCalls","input":".dubbox.conformance.v1.EchoMessage","output":".dubbox.conformance.v1.EchoMessage","client_streaming":false,"server_streaming":false},
-        {"name":"StreamN","input":".dubbox.conformance.v1.EchoMessage","output":".dubbox.conformance.v1.EchoMessage","client_streaming":false,"server_streaming":true},
-        {"name":"Hang","input":".dubbox.conformance.v1.EchoMessage","output":".dubbox.conformance.v1.EchoMessage","client_streaming":false,"server_streaming":true},
-        {"name":"Slow","input":".dubbox.conformance.v1.EchoMessage","output":".dubbox.conformance.v1.EchoMessage","client_streaming":false,"server_streaming":true},
-        {"name":"Collect","input":".dubbox.conformance.v1.EchoMessage","output":".dubbox.conformance.v1.EchoMessage","client_streaming":true,"server_streaming":false},
-        {"name":"Chat","input":".dubbox.conformance.v1.EchoMessage","output":".dubbox.conformance.v1.EchoMessage","client_streaming":true,"server_streaming":true},
-        {"name":"ChatDuplex","input":".dubbox.conformance.v1.EchoMessage","output":".dubbox.conformance.v1.EchoMessage","client_streaming":true,"server_streaming":true}
+        {
+          "name": "Echo",
+          "input": ".dubbox.conformance.v1.EchoMessage",
+          "output": ".dubbox.conformance.v1.EchoMessage",
+          "client_streaming": false,
+          "server_streaming": false
+        },
+        {
+          "name": "Create",
+          "input": ".dubbox.conformance.v1.EchoMessage",
+          "output": ".dubbox.conformance.v1.EchoMessage",
+          "client_streaming": false,
+          "server_streaming": false
+        },
+        {
+          "name": "IdempotentWrite",
+          "input": ".dubbox.conformance.v1.EchoMessage",
+          "output": ".dubbox.conformance.v1.EchoMessage",
+          "client_streaming": false,
+          "server_streaming": false
+        },
+        {
+          "name": "Deny",
+          "input": ".dubbox.conformance.v1.EchoMessage",
+          "output": ".dubbox.conformance.v1.EchoMessage",
+          "client_streaming": false,
+          "server_streaming": false
+        },
+        {
+          "name": "RateLimit",
+          "input": ".dubbox.conformance.v1.EchoMessage",
+          "output": ".dubbox.conformance.v1.EchoMessage",
+          "client_streaming": false,
+          "server_streaming": false
+        },
+        {
+          "name": "TooLarge",
+          "input": ".dubbox.conformance.v1.EchoMessage",
+          "output": ".dubbox.conformance.v1.EchoMessage",
+          "client_streaming": false,
+          "server_streaming": false
+        },
+        {
+          "name": "Budget",
+          "input": ".dubbox.conformance.v1.EchoMessage",
+          "output": ".dubbox.conformance.v1.EchoMessage",
+          "client_streaming": false,
+          "server_streaming": false
+        },
+        {
+          "name": "Passthrough",
+          "input": ".dubbox.conformance.v1.EchoMessage",
+          "output": ".dubbox.conformance.v1.EchoMessage",
+          "client_streaming": false,
+          "server_streaming": false
+        },
+        {
+          "name": "StreamStats",
+          "input": ".dubbox.conformance.v1.EchoMessage",
+          "output": ".dubbox.conformance.v1.EchoMessage",
+          "client_streaming": false,
+          "server_streaming": false
+        },
+        {
+          "name": "BudgetCalls",
+          "input": ".dubbox.conformance.v1.EchoMessage",
+          "output": ".dubbox.conformance.v1.EchoMessage",
+          "client_streaming": false,
+          "server_streaming": false
+        },
+        {
+          "name": "StreamN",
+          "input": ".dubbox.conformance.v1.EchoMessage",
+          "output": ".dubbox.conformance.v1.EchoMessage",
+          "client_streaming": false,
+          "server_streaming": true
+        },
+        {
+          "name": "Hang",
+          "input": ".dubbox.conformance.v1.EchoMessage",
+          "output": ".dubbox.conformance.v1.EchoMessage",
+          "client_streaming": false,
+          "server_streaming": true
+        },
+        {
+          "name": "Slow",
+          "input": ".dubbox.conformance.v1.EchoMessage",
+          "output": ".dubbox.conformance.v1.EchoMessage",
+          "client_streaming": false,
+          "server_streaming": true
+        },
+        {
+          "name": "Collect",
+          "input": ".dubbox.conformance.v1.EchoMessage",
+          "output": ".dubbox.conformance.v1.EchoMessage",
+          "client_streaming": true,
+          "server_streaming": false
+        },
+        {
+          "name": "Chat",
+          "input": ".dubbox.conformance.v1.EchoMessage",
+          "output": ".dubbox.conformance.v1.EchoMessage",
+          "client_streaming": true,
+          "server_streaming": true
+        },
+        {
+          "name": "ChatDuplex",
+          "input": ".dubbox.conformance.v1.EchoMessage",
+          "output": ".dubbox.conformance.v1.EchoMessage",
+          "client_streaming": true,
+          "server_streaming": true
+        }
       ]
     },
     "shop.v1.OrderService": {

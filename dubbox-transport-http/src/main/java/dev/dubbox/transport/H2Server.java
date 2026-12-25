@@ -97,6 +97,8 @@ public final class H2Server implements Server {
     private final Set<String> writeMethods = ConcurrentHashMap.newKeySet();
     private final Set<String> bridgeMethods = ConcurrentHashMap.newKeySet();
     private final PolicySource policySource;
+    // spec 0.6 §5（GA-16）：k1→密钥 集合；仅对携带 dubbox-budget 的请求按 kid 验签（fail-closed：未配置密钥=unknown_kid）。
+    private volatile Map<String, byte[]> budgetKeys;
     private final QpsLimiter qpsLimiter = new QpsLimiter(); // spec §4.5：max_qps_per_principal 令牌桶
     private final CallLedger ledger;
     private final TelemetrySink telemetry;
@@ -133,6 +135,21 @@ public final class H2Server implements Server {
         this.policySource = policySource;
         this.ledger = ledger;
         this.telemetry = telemetry;
+    }
+
+    /** 装配预算令牌验签密钥（spec 0.6 §5：{kid → 密钥字节}；未装配时携带 dubbox-budget 的请求一律 DUBBOX_BUDGET_INVALID/unknown_kid）。 */
+    public H2Server budgetKeys(Map<String, byte[]> keys) {
+        this.budgetKeys = keys == null ? null : Map.copyOf(keys);
+        return this;
+    }
+
+    /** 验签并检查 exp（不通过抛 DUBBOX_BUDGET_INVALID；无 dubbox-budget 头或桥端点跳过）。 */
+    private void verifyBudget(Map<String, String> h, long nowMs, boolean bridge) {
+        if (bridge) return;
+        String token = h.get("dubbox-budget");
+        if (token == null) return;
+        Map<String, byte[]> keys = budgetKeys;
+        dev.dubbox.core.Budget.parse(token, keys == null ? Map.of() : keys, nowMs / 1000L);
     }
 
     /** 装配拦截器（主题 5 热路径成本基线 / 主题 8 WASM 策略沙箱的接入点）。 */
@@ -758,8 +775,8 @@ public final class H2Server implements Server {
         }
 
         /** unary 响应：窗口足够走读线程内联单次写（热路径）；否则挂入流队列由写调度线程按窗口/轮转发。 */
-        void sendUnary(int streamId, byte[] body, boolean grpc) throws IOException {
-            byte[] headers = writer.responseHeaders(body.length, grpc);
+        void sendUnary(int streamId, byte[] body, boolean grpc, boolean replay) throws IOException {
+            byte[] headers = writer.responseHeaders(body.length, grpc, replay);
             synchronized (lock) {
                 if (closed) return;
                 int bl = body.length;
@@ -1067,9 +1084,11 @@ public final class H2Server implements Server {
             boolean async = false;
             try {
                 // 迁移桥端点（route.bridge）跳过信封校验：存量调用方不带信封头可通（spec §7.3）
+                long validateNow = System.currentTimeMillis();
                 if (!route.bridge()) {
-                    dev.dubbox.core.EnvelopeValidator.validate(h, method, route.write(), expectedSchemaHash, System.currentTimeMillis());
+                    dev.dubbox.core.EnvelopeValidator.validate(h, method, route.write(), expectedSchemaHash, validateNow);
                 }
+                verifyBudget(h, validateNow, route.bridge());
                 ctx = CallContext.fromWire(h, principal);
                 Interceptor ic = interceptor;
                 if (ic != null) {
@@ -1110,7 +1129,7 @@ public final class H2Server implements Server {
                         Response r = ic.onResponse(new Response(200, "ok", 0, Map.of(), respBody));
                         if (r != null && r.body() != null) respBody = r.body();
                     }
-                    sendUnary(streamId, respBody, grpc);
+                    sendUnary(streamId, respBody, grpc, ctx != null && ctx.idempotentReplay());
                 }
             } catch (DubboxException e) {
                 status = e.code();
@@ -1141,9 +1160,11 @@ public final class H2Server implements Server {
             CallContext ctx = null;
             boolean headersSent = false;
             try {
+                long validateNow = System.currentTimeMillis();
                 if (!route.bridge()) {
-                    dev.dubbox.core.EnvelopeValidator.validate(h, method, route.write(), expectedSchemaHash, System.currentTimeMillis());
+                    dev.dubbox.core.EnvelopeValidator.validate(h, method, route.write(), expectedSchemaHash, validateNow);
                 }
+                verifyBudget(h, validateNow, route.bridge());
                 ctx = CallContext.fromWire(h, principal);
                 String policyId = null;
                 if (policySource != null && !route.bridge()) {
@@ -1587,8 +1608,14 @@ public final class H2Server implements Server {
 
         Writer(OutputStream out) { this.out = out; }
 
+        /** 重放命中（spec 0.6 §6.1）：追加 dubbox-idempotent-replay: true（罕见路径不缓存，热路径零改动）。 */
+        byte[] responseHeadersWithReplay(int contentLength, boolean grpc) {
+            return Hpack.responseHeadersWithReplay(contentLength, grpc);
+        }
+
         /** 每连接缓存上一次的 unary 响应头块（基准/服务场景响应体长度稳定时零分配）。 */
-        byte[] responseHeaders(int contentLength, boolean grpc) {
+        byte[] responseHeaders(int contentLength, boolean grpc, boolean replay) {
+            if (replay) return responseHeadersWithReplay(contentLength, grpc);
             if (grpc) {
                 if (contentLength == cachedGrpcLength) return cachedGrpcHeaders;
                 byte[] h = Hpack.grpcResponseHeaders(contentLength);

@@ -28,7 +28,7 @@ public final class StreamBenchClient {
     private static final Metadata.Key<String> K_VER = Metadata.Key.of("dubbox-version", Metadata.ASCII_STRING_MARSHALLER);
     private static final Metadata.Key<String> K_DL = Metadata.Key.of("dubbox-deadline", Metadata.ASCII_STRING_MARSHALLER);
     private static final Metadata.Key<String> K_HASH = Metadata.Key.of("dubbox-schema-hash", Metadata.ASCII_STRING_MARSHALLER);
-    private static final String HASH = "a4f44c04c3d9ec5208eb34f635373dc29bebf0ae76f1021011e656ddcb8b97ff";
+    private static final String HASH = "8a43d88a1947d5f1f8eb0ff58397337e8402c566eb69ed7992fb702fed7b24fc";
 
     private static final MethodDescriptor.Marshaller<byte[]> RAW = new MethodDescriptor.Marshaller<>() {
         @Override

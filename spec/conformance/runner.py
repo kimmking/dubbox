@@ -4,7 +4,7 @@
 与语言无关的 conformance runner：只依赖 Python 标准库，内含一个最小 HTTP/2
 prior-knowledge 客户端（手写帧层 + literal-no-index 编码 + 完整 HPACK 解码：
 静态表 + 动态表（增量索引/驱逐/大小更新）+ RFC 7541 Appendix B Huffman +
-接收侧流控记账）。逐条执行 spec/conformance/cases.json 的 22 个规范性用例，
+接收侧流控记账）。逐条执行 spec/conformance/cases.json 的 28 个规范性用例（0.6），
 目标为「任意依据规范实现的服务端」（含 nghttp2/Node 这类默认 Huffman 编码、
 强制流控的实现）。用途：主题 12 洁净室验收、第三方实现互认、CI 参考实现冒烟。
 
@@ -12,13 +12,16 @@ prior-knowledge 客户端（手写帧层 + literal-no-index 编码 + 完整 HPAC
   - 只跑 gRPC binary 形态（Content-Type: application/grpc）；connect / connect_json /
     grpc_web 形态矩阵由实现各自的 GrpcCompat 类测试覆盖（GA-01）。
   - 客户端拒绝类用例（wire_ctrl_char_rejected）在 runner 内断言「检测到控制字符 → 不上线」。
-  - rate_limited_per_principal 的 retry_after_ms 头允许 1..20：令牌桶完全排空时精确 =20，
-    顺序打点期间可能观察到部分补充（GA-03）；fixture 的 details 仍按精确 20 断言。
+  - 0.6（GA-03）：rate_limited_per_principal 的顶层头与 details.retry_after_ms 必须同值且落在
+    1..ceil(1000/limit_qps)（50 qps → 1..20；空桶为 20），不再断言精确 20。
+  - 0.6（GA-21）：gRPC 兼容形态（application/grpc）成功与错误响应 :status 恒 200（expect_error 强制断言）。
+  - 0.6（GA-23）：idempotent_replay_ok 同键同 payload 第二次调用须带 dubbox-idempotent-replay: true；
+    idempotency_conflict 同键不同 payload 返回 DUBBOX_IDEMPOTENCY_CONFLICT(6/409)。
   - 0.5：所有 reject 用例已在 cases.json 携带 endpoint（GA-02 关闭），runner 不再猜测目标路径。
 
 用法：
   python3 runner.py --port 19588 [--bridge-port 19589] [--host 127.0.0.1] [--json out.json]
-退出码：0 = 22/22 PASS；1 = 有 FAIL；2 = 连接错误。
+退出码：0 = 28/28 PASS；1 = 有 FAIL；2 = 连接错误。
 """
 import argparse
 import json
@@ -442,6 +445,8 @@ def expect_error(conn, sid, exp):
     """按 expected_error 断言 trailers-only 错误（gRPC 形态承载位置 spec §4.4）。"""
     d = conn.dict_of(sid)
     problems = []
+    if d.get(":status") != "200":
+        problems.append(":status=%s want 200 (GA-21)" % d.get(":status"))
     if d.get("grpc-status") != str(exp["grpc_code"]):
         problems.append("grpc-status=%s want %s" % (d.get("grpc-status"), exp["grpc_code"]))
     if d.get("dubbox-error-code") != exp["code"]:
@@ -481,6 +486,8 @@ def run_case(conn, bridge, case, golden):
         sid = conn.open_stream(req["path"], headers)
         conn.send_message(sid, golden, end_stream=True)
         conn.wait_stream(sid, 10)
+        if conn.dict_of(sid).get(":status") != "200":
+            problems.append(":status=%s want 200 (GA-21)" % conn.dict_of(sid).get(":status"))
         if conn.grpc_status(sid) != "0":
             problems.append("grpc-status=%s" % conn.grpc_status(sid))
         if conn.messages_of(sid) != [golden]:
@@ -491,6 +498,18 @@ def run_case(conn, bridge, case, golden):
             conn.wait_stream(sid, 10)
             if conn.messages_of(sid) != [golden]:
                 problems.append("replay echo mismatch")
+        if cid == "idempotent_replay_ok":
+            if conn.dict_of(sid).get("dubbox-idempotent-replay") == "true":
+                problems.append("first call must not carry dubbox-idempotent-replay")
+            sid2 = conn.open_stream(req["path"], headers)
+            conn.send_message(sid2, golden, end_stream=True)
+            conn.wait_stream(sid2, 10)
+            if conn.grpc_status(sid2) != "0":
+                problems.append("replay grpc-status=%s" % conn.grpc_status(sid2))
+            if conn.messages_of(sid2) != [golden]:
+                problems.append("replay echo mismatch")
+            if conn.dict_of(sid2).get("dubbox-idempotent-replay") != "true":
+                problems.append("replay missing dubbox-idempotent-replay: true")
         return problems
 
     if kind == "accept_bridge":
@@ -536,10 +555,31 @@ def run_case(conn, bridge, case, golden):
                     break
             if saw is None:
                 return ["no DUBBOX_RATE_LIMITED after %d calls" % req.get("prime_calls", 55)]
-            problems = expect_error(conn, saw, err)
+            relaxed = dict(err)
+            relaxed["details"] = {k: v for k, v in (err.get("details") or {}).items()
+                                  if k != "retry_after_ms"}
+            problems = expect_error(conn, saw, relaxed)
             got = conn.dict_of(saw).get("dubbox-error-retry-after-ms")
-            if got is None or not (1 <= int(got) <= 20):
-                problems.append("retry-after-ms=%s want 1..20 (GA-03)" % got)
+            det = conn.error_details(saw).get("retry_after_ms")
+            try:
+                ok_range = got is not None and det is not None and int(got) == int(det) and 1 <= int(got) <= 20
+            except ValueError:
+                ok_range = False
+            if not ok_range:
+                problems.append("retry_after_ms header=%s details=%s want equal in 1..20 (GA-03)" % (got, det))
+            return problems
+        elif cid == "idempotency_conflict":
+            sid = conn.open_stream(path, headers)
+            conn.send_message(sid, golden, end_stream=True)
+            conn.wait_stream(sid, 10)
+            if conn.grpc_status(sid) != "0":
+                problems.append("first call expected ok got %s" % conn.grpc_status(sid))
+            sid2 = conn.open_stream(path, headers)
+            conn.send_message(sid2, b"\x08\x02\x12\x00", end_stream=True)
+            conn.wait_stream(sid2, 10)
+            if not conn.streams[sid2]["end"]:
+                problems.append("conflict stream not ended")
+            problems += expect_error(conn, sid2, err)
             return problems
         elif cid == "budget_calls_exhausted":
             before = (err.get("repeat") or {}).get("successes_before", 3)

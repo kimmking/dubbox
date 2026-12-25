@@ -22,16 +22,27 @@ public final class EnvelopeValidator {
      * @param write              是否写方法
      * @param expectedSchemaHash 服务端期望的 descriptor 哈希；{@code null} 表示不校验
      * @param nowMs              当前 Unix 毫秒
+     *
+     * <p>判定顺序（spec 0.6 §3 处理规则 5，GA-22）：客户端自设 principal → 未知 dubbox-* 头 →
+     * version → deadline（必填/非法/过期）→ schema-hash → 写方法幂等键。路由存在性（UNKNOWN_METHOD）、
+     * 预算令牌验签（BUDGET_INVALID）、策略 deny、max_message_bytes、max_qps_per_principal 由传输层按顺序在
+     * 本校验前后执行（见 spec §4.5 与 §3 规则 5）。同一调用只报第一个命中项。</p>
      */
     public static void validate(Map<String, String> headers, String method, boolean write,
                                 String expectedSchemaHash, long nowMs) {
-        // 快路径：先校验最热的两个字段（version + deadline），命中即快速失败；
-        // 未知头扫描放最后（绝大多数请求不命中，省一次 keySet 遍历的常数开销）。
-        // 2) version 必填且为 1
+        // 1) principal 客户端自设即拒绝（传输层注入的值由服务端单独写入，不走此校验）
+        if (headers.containsKey("dubbox-principal")) throw DubboxException.principalClientSupplied();
+        // 2) 未知 dubbox-* 头拒绝（非 dubbox- 前缀的未知头忽略）
+        for (String name : headers.keySet()) {
+            if (name.startsWith("dubbox-") && !KNOWN_HEADERS.contains(name)) {
+                throw DubboxException.unknownHeader(name);
+            }
+        }
+        // 3) version 必填且为 1
         String version = headers.get("dubbox-version");
         if (version == null) throw DubboxException.versionRequired();
         if (!"1".equals(version)) throw DubboxException.versionUnsupported(version);
-        // 3) deadline 必填、为整数、未过期
+        // 4) deadline 必填、为整数、未过期
         String dl = headers.get("dubbox-deadline");
         if (dl == null) throw DubboxException.deadlineRequired();
         long deadlineMs;
@@ -41,14 +52,6 @@ public final class EnvelopeValidator {
             throw DubboxException.deadlineInvalid(dl);
         }
         if (deadlineMs <= nowMs) throw DubboxException.deadlineExpired(deadlineMs);
-        // 1) 未知 dubbox-* 头拒绝（非 dubbox- 前缀的未知头忽略）
-        for (String name : headers.keySet()) {
-            if (name.startsWith("dubbox-") && !KNOWN_HEADERS.contains(name)) {
-                throw DubboxException.unknownHeader(name);
-            }
-        }
-        // 4) principal 客户端自设即拒绝（传输层注入的值由服务端单独写入，不走此校验）
-        if (headers.containsKey("dubbox-principal")) throw DubboxException.principalClientSupplied();
         // 5) schema-hash 必填且与服务端期望一致
         String hash = headers.get("dubbox-schema-hash");
         if (hash == null) throw DubboxException.schemaHashRequired();

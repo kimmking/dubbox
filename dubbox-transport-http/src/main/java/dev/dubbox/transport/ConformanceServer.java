@@ -19,7 +19,7 @@ import java.util.Map;
  * TooLarge（默认 4 MiB 上限校验）/ Budget（预算耗尽）/ Passthrough（透传后端 grpc 码）。</p>
  */
 public final class ConformanceServer {
-    private static final String HASH = "a4f44c04c3d9ec5208eb34f635373dc29bebf0ae76f1021011e656ddcb8b97ff";
+    private static final String HASH = "8a43d88a1947d5f1f8eb0ff58397337e8402c566eb69ed7992fb702fed7b24fc";
 
     public static void main(String[] args) throws Exception {
         int port = Integer.parseInt(args[0]);
@@ -35,8 +35,25 @@ public final class ConformanceServer {
                 .build());
 
         H2Server server = new H2Server(port, HASH, ctx, policy, null, null);
+        // 0.6 §5（GA-16）：一致性夹具固定测试密钥（与 spec/conformance/golden/budget-vectors.json 同值；仅测试用）
+        byte[] testBudgetKey = java.util.HexFormat.of().parseHex(
+                "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f");
+        server.budgetKeys(Map.of("k1", testBudgetKey));
         server.register("dubbox.conformance.v1.Echo/Echo", (c, b) -> b);
         server.registerWrite("dubbox.conformance.v1.Echo/Create", (c, b) -> b);
+        // 0.6 §6.1（GA-23）：幂等重放演示端点（单实例进程内存储，TTL 24h）
+        dev.dubbox.core.IdempotencyStore idempotency = new dev.dubbox.core.IdempotencyStore();
+        server.registerWrite("dubbox.conformance.v1.Echo/IdempotentWrite", (c, b) -> {
+            String m = "dubbox.conformance.v1.Echo/IdempotentWrite";
+            String key = c == null ? null : c.idempotencyKey();
+            if (key == null || key.isBlank()) throw DubboxException.idempotencyKeyRequired(m);
+            String p = c.principal() == null ? "" : c.principal();
+            String t = c.tenant() == null ? "" : c.tenant();
+            dev.dubbox.core.IdempotencyStore.Result r = idempotency.execute(
+                    p + "|" + t + "|" + m + "|" + key, m, key, b, () -> b);
+            if (r.replayed() && c != null) c.markIdempotentReplay();
+            return r.body();
+        });
         server.register("dubbox.conformance.v1.Echo/Deny", (c, b) -> b); // 策略在 handler 前拒绝，路由仍需存在
         server.register("dubbox.conformance.v1.Echo/RateLimit", (c, b) -> b);
         server.register("dubbox.conformance.v1.Echo/TooLarge", (c, b) -> b);

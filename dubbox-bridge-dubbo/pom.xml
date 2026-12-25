@@ -23,8 +23,9 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
-                    <!-- Dubbo 2.7 的 javassist 代理生成在 JDK 17+ 需要 opens java.lang -->
-                    <argLine>--add-opens java.base/java.lang=ALL-UNNAMED --add-opens java.base/java.util=ALL-UNNAMED --add-opens java.base/java.lang.reflect=ALL-UNNAMED --add-opens java.base/java.net=ALL-UNNAMED --add-opens java.base/java.math=ALL-UNNAMED</argLine>
+                    <!-- Dubbo 2.7 的 javassist 代理生成在 JDK 17+ 需要 opens java.lang；
+                         显式清空 JDK 代理系统属性：本机系统代理（127.0.0.1:7897）会劫持 Dubbo NettyClient 的 loopback 直连 -->
+                    <argLine>--add-opens java.base/java.lang=ALL-UNNAMED --add-opens java.base/java.util=ALL-UNNAMED --add-opens java.base/java.lang.reflect=ALL-UNNAMED --add-opens java.base/java.net=ALL-UNNAMED --add-opens java.base/java.math=ALL-UNNAMED -Dhttp.proxyHost= -Dhttp.proxyPort= -Dhttps.proxyHost= -Dhttps.proxyPort= -DsocksProxyHost= -DsocksProxyPort=</argLine>
                 </configuration>
             </plugin>
         </plugins>

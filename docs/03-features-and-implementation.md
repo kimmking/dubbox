@@ -1,13 +1,13 @@
 # 03 · 功能与实现地图
 
 > 本篇回答"现在有什么、在哪里、行为契约是什么、怎么验证、边界在哪"。  
-> 行为规范以 `../spec/dubbox-1.md` 为准；实现数字取自 2026-12-26 的 `main`（HEAD `940e99b`）。
+> 行为规范以 `../spec/dubbox-1.md` 为准；实现数字取自 2026-12-26 的 `main`（spec 0.6 修订后）。
 
 ## 3.1 能力总览
 
 | 能力域 | 主要模块 | 状态 | 验证入口 |
 |---|---|---|---|
-| Dubbox/1 协议规范 0.5 | `spec/` | ✅ 已交付 | `validate.py`（22 用例 + 2 黄金帧 ALL PASS）+ `compliance_check.py`（36/36 covered） |
+| Dubbox/1 协议规范 0.6 | `spec/` | ✅ 已交付 | `validate.py`（28 用例 + 2 黄金帧 + 4 预算向量 ALL PASS）+ `compliance_check.py`（48/48 covered）；`runner.py` 28/28 |
 | 规范↔实现符合性矩阵 | `spec/compliance.json`、`spec/conformance/compliance_check.py` | ✅ 已交付 | `compliance_check.py --list`；`scripts/ci.sh` 步骤 2 |
 | 规范洁净室复现（中立执行器 22/22） | `spec/conformance/{echo.proto,echo.pb,runner.py}`、`experiments/p12-cleanroom/` | ✅ 已交付（隔离代理；真人复验待做） | `experiments/p12-cleanroom/run.sh`、`SPEC-GAPS.md`（25 条） |
 | 薄内核（信封校验、调用、一次尝试状态机、错误模型） | `dubbox-core` | ✅ 已交付 | `EnvelopeValidatorTest`、`CallTest`、`BudgetTest` |
@@ -19,9 +19,9 @@
 | 调用账本与遥测（JSONL、异步批量、采样、OTLP HTTP/gRPC） | `dubbox-core/gov`、`dubbox-telemetry-otel`、`dubbox-telemetry-otel-grpc` | ✅ 已交付 | `AsyncCallLedgerTest`、`AsyncSinksTest`、`OtlpHttpTelemetrySinkTest`、`OtlpGrpcTelemetryTest` + bench-host 真实 otelcol 联调 |
 | mTLS / SPIFFE principal 注入 | `dubbox-transport-http`、`dubbox-core/gov` | ✅ 已交付 | `GovernanceIntegrationTest` |
 | 流式（client-stream / server-stream / bidi / 全双工 / 取消 / deadline） | `dubbox-transport-http`、`dubbox-core`、Go/TS SDK | ✅ 已交付 | `DuplexStreamTest`、conformance 4 个流式用例、Go/TS `ClientStream` |
-| 三语言 SDK 与一致性（Java / Go / TS） | `sdks/go`、`sdks/typescript`、Java 客户端 | ✅ 已交付 | conformance 22 用例；Go 28 PASS + 1 SKIP、TS 33 pass + 1 skipped |
+| 三语言 SDK 与一致性（Java / Go / TS） | `sdks/go`、`sdks/typescript`、Java 客户端 | ✅ 已交付 | conformance 28 用例；Go 32 PASS + 1 SKIP、TS 37 pass + 1 skipped |
 | 差分 fuzz 与 wire fuzz | `spec/conformance/wire_fuzz.py`、`scripts/fuzz.sh` | ✅ 已交付 | CI 步骤 7/8；两套 1000 例差分 0 差异 |
-| schema registry 与兼容性门禁 | `dubbox-schema-registry`、`spec/registry.json` | ✅ 已交付 | `SchemaRegistryTest` 8 用例；`ci.sh` 步骤 3 |
+| schema registry 与兼容性门禁 | `dubbox-schema-registry`、`spec/registry.json` | ✅ 已交付 | `SchemaRegistryTest` 9 用例；`ci.sh` 步骤 3 |
 | Agent 原生（MCP tools / A2A Card / MCP stdio / Streamable HTTP / A2A 任务协议） | `dubbox-agent` | ✅ 已交付 | `AgentViewsTest`、`McpServerTest`、`McpHttpServerTest`、`A2aServerTest`、`DescriptorSchemaTest`（共 37） |
 | 迁移桥（Dubbo 2.7 泛化 / Dubbo 3.3 Triple 直连） | `dubbox-bridge-dubbo`、`dubbox-bridge-dubbo-triple` | ✅ 已交付 | 8 + 14 测试；真实 2.7.18 / 3.3.8 provider 直连 |
 | WASM 策略沙箱 | `dubbox-wasm-interceptor` | ✅ 已交付（可选模块，未默认挂主路径） | `WasmExtendedTest` + `WasmInterceptorTest`（共 21） |
@@ -72,16 +72,16 @@ Protobuf 编解码（3 种形态共用消息模型）、`SchemaHash`（descripto
 
 | 资产 | 内容 |
 |---|---|
-| `spec/dubbox-1.md` | 规范 0.5：范围、三种形态、8+2 信封头、两层错误模型与 18 条 reason 注册表、策略限额执行语义（§4.5）、§2 抗 DoS 默认限额（0.4）、§8 洁净室契约（Echo proto/descriptor + 中立执行器，0.5）、固定 schema-hash 口径（整份 FileDescriptorSet 字节 SHA-256）、预算令牌文法、幂等/重试/安全默认、gRPC/Connect 互操作与迁移桥要求、conformance 说明、变更记录 |
+| `spec/dubbox-1.md` | 规范 0.6：范围、三种形态、信封头与固定判定优先级（§3 规则 5）、两层错误模型与 21 条 reason 注册表、策略限额执行语义（§4.5，含 GA-03 统一容差）、§2 抗 DoS 默认限额（0.4）、§5 预算令牌 `v1;…;exp=…;kid=…;sig=HMAC-SHA256`（±30s、fail-closed、`DUBBOX_BUDGET_INVALID`）、§6.1 幂等重放契约（`dubbox-idempotent-replay`、`DUBBOX_IDEMPOTENCY_CONFLICT`）、写方法注解 `@dubbox: method-kind=write`、固定 schema-hash 口径（整份 FileDescriptorSet 字节 SHA-256）、§8 覆盖边界与验证锚点、资料性附录 A HTTP/3、gRPC/Connect 互操作与迁移桥要求、变更记录 |
 | `spec/schema/envelope-headers.schema.json` | 信封头集 JSON Schema（draft 2020-12） |
 | `spec/schema/error-body.schema.json` | 错误体 JSON Schema（reason ↔ 基础码 ↔ HTTP 联动） |
-| `spec/conformance/cases.json` | 22 个规范性用例：unary 成功、写+幂等重放、6 类信封违例、策略拒绝、预算超限重复、预算/策略限额（413 / 429）、bridge 坏请求、流式 4 用例（client-stream / full-duplex / cancel / deadline）、wire 控制字符拒绝（`wire_ctrl_char_rejected`）等；0.5 补齐执行器字段（`endpoint` / `body_bytes` / `prime_calls` / `repeat_calls` / `grpc_timeout` / `stats_endpoint`） |
-| `spec/conformance/proto/dubbox/conformance/v1/echo.proto` + `echo.pb` + `build_echo.sh` | 唯一规范契约 descriptor set（`echo.pb` 5640 B，schema-hash `a4f44c04…`，已登记 `registry.json`） |
-| `spec/conformance/golden/` | 2 个黄金帧：68 字节 unary gRPC 帧逐字节比对 |
-| `spec/conformance/validate.py` | 夹具自检（含 `accept_stream`、`client_reject` 契约；需 `jsonschema`） |
-| `spec/conformance/runner.py` | 仅 Python 标准库的中立执行器（HTTP/2 + HPACK/Huffman + 流控），对 Java 参考实现与洁净室 Node server 各 22/22 PASS |
-| `spec/compliance.json` + `spec/conformance/compliance_check.py` | 规范↔实现符合性矩阵（36 条，覆盖规范全部 33 行 MUST/MUST NOT；P12 后 36/36 covered）与门禁脚本 |
-| `spec/conformance/wire_fuzz.py` / `fuzz.py` / `fuzz_diff.py` | 固定种子差分 fuzz 生成器 / 运行器 / 三语言 diff |
+| `spec/conformance/cases.json` | 28 个规范性用例：unary 成功、写+幂等重放、6 类信封违例、策略拒绝、预算超限重复、预算/策略限额（413 / 429）、bridge 坏请求、流式 4 用例（client-stream / full-duplex / cancel / deadline）、wire 控制字符拒绝（`wire_ctrl_char_rejected`），0.6 新增判定优先级 2 例、预算验签/过期 2 例、幂等重放/冲突 2 例（`idempotent_replay_ok` / `idempotency_conflict`）；0.5 补齐执行器字段，0.6 对齐预算令牌新文法与 `IdempotentWrite` |
+| `spec/conformance/proto/dubbox/conformance/v1/echo.proto` + `echo.pb` + `build_echo.sh` | 唯一规范契约 descriptor set（`echo.pb` 6,425 B，schema-hash `8a43d88a…`，已登记 `registry.json`）；0.6 新增 `IdempotentWrite` 与 `@dubbox: method-kind=write` 注解 |
+| `spec/conformance/golden/` | 2 个黄金帧（68 字节 unary gRPC 帧逐字节比对）+ `budget-vectors.json`（0.6：固定测试密钥 `kid=k1` 的 valid / expired / bad_signature / unknown_kid 向量） |
+| `spec/conformance/validate.py` | 夹具自检（含 `accept_stream`、`client_reject` 契约与 0.6 预算令牌向量重算；需 `jsonschema`） |
+| `spec/conformance/runner.py` | 仅 Python 标准库的中立执行器（HTTP/2 + HPACK/Huffman + 流控），对 Java 参考实现 **28/28 PASS**（0.6 新增优先级、预算负向量、幂等重放/冲突）；0.5 时点对洁净室 Node server 22/22 |
+| `spec/compliance.json` + `spec/conformance/compliance_check.py` | 规范↔实现符合性矩阵（48 条，覆盖规范全部 41 行 MUST/MUST NOT；spec 0.6 后 48/48 covered，新增 C37–C48）与门禁脚本 |
+| `spec/conformance/wire_fuzz.py` / `fuzz.py` / `fuzz_diff.py` | 固定种子差分 fuzz 生成器 / 运行器 / 三语言 diff；0.6 起 fuzz 合法 `dubbox-budget` 使用固定测试密钥签发并含 `budget_invalid` 变异 |
 | `spec/registry.json` | schema registry：登记 `shop.v1.OrderService`、`inventory.v1.InventoryService` 与 Echo 服务的 `schema-hash` 与方法签名 |
 | `scripts/ci.sh` | 8 步门禁：spec 夹具 → 符合性矩阵 → Java 全量测试 → registry 门禁 → Go conformance → TS conformance → wire fuzz → 信封差分 fuzz |
 
@@ -197,11 +197,11 @@ Dubbox/1 JSON 请求 → Dubbo 2.7.18 `GenericService.$invoke`；后端异常补
 
 | 层 | 规模 / 状态（2026-12-26，HEAD `940e99b`） |
 |---|---|
-| 规范夹具 | 22 用例 + 2 黄金帧，ALL PASS；符合性矩阵 36/36 covered PASS |
+| 规范夹具 | 28 用例 + 2 黄金帧 + 4 预算向量，ALL PASS；符合性矩阵 48/48 covered PASS；`runner.py` 28/28 PASS |
 | 洁净室 | 隔离代理 Node 标准库 server `runner.py` **22/22 PASS**；Java 参考实现同 runner 22/22 PASS；`SPEC-GAPS.md` 25 条 |
-| Java 单元/集成测试 | **230 / 230**（11 个 Maven 子模块 + 根 POM，`mvn -B test` 全 BUILD SUCCESS；Zulu JDK 25.0.3 实跑） |
-| Go SDK | **28 PASS + 1 SKIP**（fuzz 未设环境变量时 Skip）；conformance 与 4 个新增用例全绿 |
-| TypeScript SDK | **33 pass + 1 skipped**（conformance 24 + sdk 9 + fuzz skip 1；`node --test test/*.test.ts`） |
+| Java 单元/集成测试 | **244 / 244**（11 个 Maven 子模块 + 根 POM，`mvn -B test` 全 BUILD SUCCESS；Zulu JDK 25.0.3 实跑） |
+| Go SDK | **32 PASS + 1 SKIP**（fuzz 未设环境变量时 Skip）；conformance 含 0.6 新增 6 用例全绿 |
+| TypeScript SDK | **37 pass + 1 skipped**（conformance 28 + sdk 9 + fuzz skip 1；`node --test test/*.test.ts`） |
 | CI 门禁 | `scripts/ci.sh` **8/8 PASS**（spec validate、compliance 矩阵、Java、registry、Go、TS、wire fuzz、信封 fuzz） |
 | 外部互操作 | gRPC-Java 1.66.0 / gRPC-Go 1.66.0 全 PASS；真实 Dubbo 3.3.8 Triple provider、Dubbo 2.7.18 provider 直连；真实 otelcol 0.116.1 端到端 |
 | 基准/实验 | `experiments/` 各目录带 `run.sh` 与原始结果；数字见 04 文档 |
@@ -215,32 +215,32 @@ Dubbox/1 JSON 请求 → Dubbo 2.7.18 `GenericService.$invoke`；后端异常补
 4. **真实 Envoy / Istio 控制面联调**：仅用进程内/自写 Go 假控制面验证了 delta xDS 协议语义；真实 Istio 联调环境阻塞（无 Docker/k8s）。
 5. **3 个内部服务 2 周真实影子流量**：只做了离线等效演练（1,501 请求 0 不一致）。
 6. **bench-host pending 项**：TripleBridge 对照（P6）、native-image Linux/x86 复核（P7）、Go/TS 跨主机 conformance、E6 v2 刷新、流式吞吐复测等（见 05 文档）。
-7. **规范未定/待设计决策**：HTTP/3 信封头细节、`dubbox-budget` HMAC 参数与签发端点（GA-16，主题 16）、写方法注解缺失与 `x-dubbox-method-kind` 夹具头（GA-19）、gRPC 错误 `:status`（GA-21）、多违规判定优先级（GA-22）、幂等重放缓存作用域/TTL/冲突语义（GA-23）；另有覆盖边界 GA-01/GA-25 与限流 header 容差 GA-03（见 `../experiments/p12-cleanroom/SPEC-GAPS.md`）。
+7. **规范未定/待实现**：spec 0.6 已关闭 GA-16（预算令牌验签/`kid`/`exp`/30s 与向量）、GA-19（`@dubbox: method-kind=write`）、GA-21（`:status 200`）、GA-22（优先级）、GA-23（幂等重放契约）、GA-03（限流容差）、GA-01/GA-25（§8 覆盖边界与锚点）；仍待：控制面预算令牌签发端点/密钥轮换实现（主题 16 后续）、HTTP/3 传输实现（附录 A 仅资料性）、GA-24 真人洁净室复验排期（见 `../experiments/p12-cleanroom/SPEC-GAPS.md`）。
 8. **桥的方向**：迁移桥只有 Dubbox→Dubbo 方向；Dubbo→Dubbox 反向未做。
 9. **可观测范围**：OTLP HTTP/gRPC 指标与 CallRecord Span/Log 已有；未接真实 Prometheus 等后端，未做长稳压测。
 10. **无治理策略源时**：`KernelBench` 走 `policySource == null` 路径，不解析额外信封字段/不做哈希/不写 JSON——性能数据代表"裸内核"，治理全开成本见 04 文档 §4.9。
 11. **HTTP/2 抗 DoS 残余边界**：全双工入站队列按条数（256）不按字节；丢弃流仍会补窗；HPACK 动态表固定 4096 不随对端 SETTINGS 调整（F6）；连接数/进程级总线程数由部署侧承担、未压测（见 `../p11-results/P11-RESULTS.md` §2.2）。
 
-## 3.12 模块与代码规模统计（2026-12-26，HEAD `940e99b`）
+## 3.12 模块与代码规模统计（2026-12-26，spec 0.6 修订后）
 
-> 口径：行数按 `wc -l`（含空行与注释）；Java 主代码 = 各模块 `src/main/java/**/*.java`，测试 = `src/test/java/**/*.java`；测试用例数取 `mvn -B test` 的 Surefire 统计（230，非 `@Test` 文本出现次数）。实验代码统计扩展名 `*.java/*.go/*.py/*.sh/*.mjs/*.rs`，排除 `build/`、`target/`、`node_modules/`。
+> 口径：行数按 `wc -l`（含空行与注释）；Java 主代码 = 各模块 `src/main/java/**/*.java`，测试 = `src/test/java/**/*.java`；测试用例数取 `mvn -B test` 的 Surefire 统计（244，非 `@Test` 文本出现次数）。实验代码统计扩展名 `*.java/*.go/*.py/*.sh/*.mjs/*.rs`，排除 `build/`、`target/`、`node_modules/`。
 
 ### 3.12.1 Maven 模块（11 个子模块 + 根聚合 POM，共 12 个 `pom.xml`）
 
 | 模块 | 主代码行 / 文件 | 测试行 / 文件 | 测试用例 | 备注 |
 |---|---:|---:|---:|---|
-| `dubbox-core` | 2,788 / 49 | 995 / 12 | 57 | 薄内核 + 治理执行点，仅 JDK |
+| `dubbox-core` | 3,018 / 50 | 1,207 / 13 | 70 | 薄内核 + 治理执行点 + 幂等存储，仅 JDK |
 | `dubbox-codec-proto` | 124 / 2 | 50 / 2 | 5 | 唯一设计内依赖 protobuf-java |
-| `dubbox-transport-http` | 3,959 / 11 | 2,599 / 14 | 68 | H2 服务端/客户端/流控/抗 DoS |
+| `dubbox-transport-http` | 4,019 / 11 | 2,602 / 14 | 68 | H2 服务端/客户端/流控/抗 DoS/预算验签与幂等响应头 |
 | `dubbox-resolver-xds` | 684 / 4 | 339 / 2 | 3 | delta xDS 策略 + EDS |
 | `dubbox-telemetry-otel` | 279 / 1 | 177 / 1 | 4 | OTLP/HTTP JSON |
 | `dubbox-telemetry-otel-grpc` | 619 / 4 | 271 / 1 | 5 | OTLP/gRPC + Span/Log |
 | `dubbox-agent` | 2,142 / 7 | 1,011 / 6 | 37 | MCP / A2A |
-| `dubbox-schema-registry` | 621 / 3 | 228 / 1 | 8 | registry / breaking / lint |
+| `dubbox-schema-registry` | 656 / 3 | 260 / 1 | 9 | registry / breaking / lint / 写方法注解 |
 | `dubbox-bridge-dubbo` | 414 / 4 | 240 / 2 | 8 | Dubbo 2.7 泛化桥 |
 | `dubbox-bridge-dubbo-triple` | 1,067 / 7 | 603 / 5 | 14 | Dubbo 3.3 Triple 直连桥 |
 | `dubbox-wasm-interceptor` | 1,379 / 2 | 697 / 2 | 21 | 零依赖 WASM 解释器 |
-| **合计** | **14,076 / 94** | **7,210 / 48** | **230** | 内核三模块（core + codec-proto + transport-http）= **6,871 行**（预算 ≤ 20,000） |
+| **合计** | **14,401 / 95** | **7,457 / 49** | **244** | 内核三模块（core + codec-proto + transport-http）= **7,161 行**（预算 ≤ 20,000） |
 
 ### 3.12.2 其他资产
 
@@ -256,15 +256,15 @@ Dubbox/1 JSON 请求 → Dubbo 2.7.18 `GenericService.$invoke`；后端异常补
 ### 3.12.3 复核命令
 
 ```bash
-# 模块主代码 / 测试行数与文件数（合计 94 / 14,076、48 / 7,210）
+# 模块主代码 / 测试行数与文件数（合计 95 / 14,401、49 / 7,457）
 find dubbox-*/src/main/java -name '*.java' | wc -l
 find dubbox-*/src/main/java -name '*.java' | xargs wc -l | tail -1
 find dubbox-*/src/test/java -name '*.java' | wc -l
 find dubbox-*/src/test/java -name '*.java' | xargs wc -l | tail -1
 
-# 模块数（11 个子模块 + 根 POM = 12）与测试用例数（230）
+# 模块数（11 个子模块 + 根 POM = 12）与测试用例数（244）
 find . -maxdepth 2 -name pom.xml | wc -l
-JAVA_HOME="$HOME/.jenv/versions/25.0.3" mvn -B test   # Surefire: Java 230/230
+JAVA_HOME="$HOME/.jenv/versions/25.0.3" mvn -B test   # Surefire: Java 244/244
 
 # SDK / spec / 实验 / 文档
 find sdks/go -name '*.go' | xargs wc -l | tail -1

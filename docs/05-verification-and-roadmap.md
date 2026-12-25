@@ -8,8 +8,8 @@
 
 | 层 | 资产 | 证明什么 | 当前状态 |
 |---|---|---|---|
-| ① 规范与夹具（P-1） | `spec/dubbox-1.md`（0.5）+ 2 个 JSON Schema + `cases.json`（22 用例）+ 2 黄金帧 + Echo `proto/echo.pb` + `validate.py` + `compliance_check.py` + `runner.py` | 规范可执行、错误模型/信封/限额契约一致、MUST 条款有实现/测试锚点 | ✅ ALL PASS；符合性矩阵 36/36 covered |
-| ② Java 单元/集成测试 | 11 个子模块（+根 POM），230 个测试（`mvn -B test`；主代码 14,076 行 / 测试 7,210 行） | 内核、传输、治理、SDK、桥、WASM 的行为正确性 | ✅ 230/230，Zulu JDK 25.0.3 实跑（需显式 `JAVA_HOME`）；11 个子模块 BUILD SUCCESS |
+| ① 规范与夹具（P-1） | `spec/dubbox-1.md`（0.6）+ 2 个 JSON Schema + `cases.json`（28 用例）+ 2 黄金帧 + `budget-vectors.json` + Echo `proto/echo.pb` + `validate.py` + `compliance_check.py` + `runner.py` | 规范可执行、错误模型/信封/限额/预算验签/幂等重放契约一致、MUST 条款有实现/测试锚点 | ✅ ALL PASS；符合性矩阵 48/48 covered；`runner.py` 28/28 |
+| ② Java 单元/集成测试 | 11 个子模块（+根 POM），244 个测试（`mvn -B test`；主代码 14,401 行 / 测试 7,457 行） | 内核、传输、治理、SDK、桥、WASM 的行为正确性 | ✅ 244/244，Zulu JDK 25.0.3 实跑（需显式 `JAVA_HOME`）；11 个子模块 BUILD SUCCESS |
 | ③ 三语言 conformance + 中立执行器 | Java / Go / TS 共用 `cases.json`；`runner.py` 对 Java 参考实现与洁净室 Node server 各 22/22 PASS | 同一规范在不同语言行为一致，且仅凭 `spec/` 可独立实现 | ✅ |
 | ④ 差分 fuzz / wire fuzz | `wire_fuzz.py`（wire 头集 1000 例）+ `fuzz.py`/`fuzz.sh`（信封 1000 例）+ H2Server 200 连接 wire fuzz | 畸形输入下三语言一致、SDK 不抛未受检异常、服务端不崩 | ✅ 两套 1000 例 0 差异 |
 | ⑤ 性能基准 | `experiments/`（E2/E6/P3/P4/P5/P7/P8/P10/H2-DoS/P12）+ 各 `RESULTS.md` + 原始输出 | 性能预算与相对 Dubbo/grpc 的位置 | ✅ 已测；部分 bench-host 项 pending（见 §5.5） |
@@ -34,7 +34,7 @@
 7. wire 差分 fuzz（`spec/conformance/wire_fuzz.py`；`WIRE_FUZZ_N` PR 默认 50 / nightly 1000）
 8. 三语言信封差分 fuzz（`scripts/fuzz.sh`；`DUBBOX_FUZZ_COUNT` PR 默认 50 / nightly 1000）
 
-最新记录（P11/P12/P13 后，2026-12-26）：**Java 230/230（主代码 14,076 行 / 11 子模块）、Go 28 PASS + 1 SKIP / TS 33 pass + 1 skipped、spec 22 用例 + 2 黄金帧 ALL PASS、符合性矩阵 36/36 covered、洁净室 Node server `runner.py` 22/22、CI 8/8 PASS**。
+最新记录（spec 0.6 修订后，2026-12-26）：**Java 244/244（主代码 14,401 行 / 11 子模块）、Go 32 PASS + 1 SKIP / TS 37 pass + 1 skipped、spec 0.6 28 用例 + 2 黄金帧 + 4 预算向量 ALL PASS、符合性矩阵 48/48 covered、`runner.py` 对 Java 参考实现 28/28、洁净室 Node server 0.5 时点 22/22、CI 8/8 PASS**。
 
 ### 差分测试为什么能抓住真问题
 
@@ -46,7 +46,7 @@
 | 阶段 | 退出条件 | 实测 / 状态 |
 |---|---|---|
 | **E1–E6 先行实验** | 用最小程序验证 5+1 个关键假设 | ✅ E1 50/50、E2 通过（含根因修复）、E3 有条件通过、E4 通过、E5 通过、E6 建立对照 |
-| **P-1 规范 0.5** | 规范 + Schema + 夹具可执行；未参与设计的工程师 1 天能写出互通 server | 规范/Schema/夹具 ✅（22 用例 + 2 黄金帧）；隔离代理洁净室（仅读 `spec/`）Node 标准库 server 22/22 ✅、规范缺口清单 `experiments/p12-cleanroom/SPEC-GAPS.md`；**真实未参与工程师复验仍待做** |
+| **P-1 规范 0.6** | 规范 + Schema + 夹具可执行；未参与设计的工程师 1 天能写出互通 server | 规范/Schema/夹具 ✅（28 用例 + 2 黄金帧 + 4 预算向量，0.6 关闭 A 组设计决策）；隔离代理洁净室（仅读 `spec/`）Node 标准库 server 在 0.5 时点 22/22 ✅、规范缺口清单 `experiments/p12-cleanroom/SPEC-GAPS.md`；**真实未参与工程师复验（GA-24）仍待做** |
 | **P0 内核 Alpha** | 内核 ≤20,000 行；core 0 运行时依赖；测试 ≤3 分钟；启动 ≤200 ms；单路与 8 路并发 p99 ≤ grpc-java +10% | ✅ 1,644 行；32 测试约 5 s；启动 2–3 ms；seq p99 141.2 vs 192.8 µs；conc8 p99 282.1 vs 293.6 µs（默认 pool=4） |
 | **P1 生产就绪** | mTLS/SPIFFE、RetryBudget、PolicyCache LKG、Call Ledger、OTel、xDS delta + EDS、策略限额执行、OTLP 导出、影子演练；3 个内部服务 2 周影子流量 | 除「2 周真实影子流量」外 ✅：xDS v1→v2→stale NACK→LKG 重启→kill -9 fail-static；EDS v1→v2→stale→removed；策略 413/429 边界实测；OTLP HTTP/gRPC + 真实 otelcol 联调；离线影子 1,501 请求 0 不一致。**2 周真实流量未执行**；真实 Envoy/Istio 未联调 |
 | **P2 生态** | 三语言 conformance 全绿；agent（MCP/A2A）；schema registry + CI；流式；迁移桥；WASM 原型 | ✅ TS/Go conformance 17→19→21→22 用例逐步全绿；`dubbox-agent` 37 测试；registry 8 测试 + CI；流式 4 个原 N/A 用例转绿；2.7 迁移桥 8 测试；WASM 原型 |
@@ -58,7 +58,7 @@
 | **P10 主题 10** | 三形态对比；native-image 启动 <50 ms 且 p99 退化 ≤20% | 三形态对比 ✅；启动 30 ms ✅；64 B p99 −53%，**256 KiB p99 +330% 不达标** → 负结论：mTLS + 大包不建议 native-image |
 | **P11 主题 11** | 8 类 HTTP/2 DoS 攻击 before/after 有界拒绝；新增 >10 测试；正常探针无回归 | ✅ before 全部无拦截 / after 全部 GOAWAY 或 RST 合规拒绝；新增 `H2HardeningTest` 11 用例；正常探针 60/60；规范 0.4 §2 规则 5；bench-host 复核 pending |
 | **P12 主题 12** | 仅凭 `spec/` 24 h 内 ≥22 用例全过；规范缺口 ≥10 条分三类 | ✅ 隔离代理 Node 标准库 server 22/22；`SPEC-GAPS.md` 25 条（16 已修 / 4 文档待修 / 5 需设计决策）；spec 0.5；Echo `echo.proto`/`echo.pb`；**真实未参与工程师复验仍待做（GA-24）** |
-| **P13 主题 13** | 符合性矩阵覆盖 100%（gap 显式标注并排期）；CI 门禁上线 | ✅ `spec/compliance.json` 36 条；P11 阶段 34 covered / 1 partial / 1 gap，P12 后 **36/36 covered**；`compliance_check.py` + `ci.sh` 步骤 2 门禁上线 |
+| **P13 主题 13** | 符合性矩阵覆盖 100%（gap 显式标注并排期）；CI 门禁上线 | ✅ `spec/compliance.json` 36 条；P11 阶段 34 covered / 1 partial / 1 gap，P12 后 **36/36 covered**；spec 0.6 扩至 **48 条 / 48/48 covered**（C37–C48）；`compliance_check.py` + `ci.sh` 步骤 2 门禁上线 |
 
 ## 5.3 真实外围联调记录
 
@@ -79,9 +79,9 @@
 
 | 项 | 结果 |
 |---|---|
-| Java | **230 / 230**，11 个 Maven 子模块（+根 POM）BUILD SUCCESS（P11 新增 `H2HardeningTest` 11 用例；P12 新增 1 个 ConformanceTest 用例）；主代码 14,076 行 / 测试 7,210 行 |
-| Go / TS | Go 28 PASS + 1 SKIP、TS 33 pass + 1 skipped；conformance 共用 22 用例夹具 PASS |
-| spec conformance | 22 用例 + 2 黄金帧 ALL PASS；符合性矩阵 36/36 covered PASS |
+| Java | **244 / 244**，11 个 Maven 子模块（+根 POM）BUILD SUCCESS（0.6 新增 `BudgetTest` 负向量、`EnvelopeValidatorTest` 优先级、`IdempotencyStoreTest`、`SchemaRegistryTest` 写方法注解）；主代码 14,401 行 / 测试 7,457 行 |
+| Go / TS | Go 32 PASS + 1 SKIP、TS 37 pass + 1 skipped；conformance 共用 28 用例夹具 PASS |
+| spec conformance | 28 用例 + 2 黄金帧 + 4 预算向量 ALL PASS；符合性矩阵 48/48 covered PASS；`runner.py` 28/28 PASS |
 | 洁净室 | 隔离代理 Node 标准库 server 22/22 PASS（`runner.py --port … --bridge-port …`）；Java 参考实现同 runner 22/22 PASS |
 | CI | `scripts/ci.sh` 8/8 PASS（spec、compliance、Java、registry、Go、TS、wire fuzz、信封 fuzz） |
 | 已知环境性失败 | `dubbox-bridge-dubbo` 的 `DubboProviderDirectTest` 在主机网卡变为 169.254.30.74 时超时（Dubbo 2.7 导出到该地址）；改动前 HEAD 用 `git worktree` 同样复现，属环境问题，与本轮改动无关 |
@@ -142,17 +142,17 @@
 |---|---|---|
 | 11 | HTTP/2 攻击面与资源耗尽评估 | ✅ 已处理（2026-12-25）：8 类攻击 before/after、`H2HardeningTest` 11、规范 0.4；bench-host 复核 pending |
 | 12 | 规范洁净室复现实验 | ✅ 已处理（2026-12-26）：隔离代理 Node server 22/22、`SPEC-GAPS.md` 25 条、规范 0.5；真人复验 GA-24 待做 |
-| 13 | 规范↔实现符合性矩阵 | ✅ 已处理（2026-12-25）：36 条、`compliance_check.py` + CI 步骤 2；P12 后 36/36 covered |
+| 13 | 规范↔实现符合性矩阵 | ✅ 已处理（2026-12-25）：`compliance_check.py` + CI 步骤 2；spec 0.6 后 **48 条 / 48/48 covered**（MUST 行 41/41） |
 | 14 | 客户端 `H2TlsClient` 与服务端 TLS 写合并 | ⏳ 未开始（P1；本机等效可闭环） |
 | 15 | 尾延迟收敛（concurrent8 +10.5% / 10 ms RTT 尖刺） | ⏳ 未开始（P1；本机 DelayProxy + bench-host 复核） |
-| 16 | 控制面规范与预算令牌签发 | ⏳ 未开始（P1；下一规范修订，优先关闭 GA-16；原写 spec 0.4，现当前 0.5） |
+| 16 | 控制面规范与预算令牌签发 | 🚧 规范验签已随 spec 0.6 关闭 GA-16（HMAC/`kid`/`exp`/30s、`DUBBOX_BUDGET_INVALID`、固定向量）；控制面签发端点、密钥轮换与跨副本扣减实现待做（P1） |
 | 17 | WASM 拦截器主路径接入与恶意模块健壮性 | ⏳ 未开始（P2） |
 | 18 | 反向互操作与发现集成（Dubbo→Dubbox、ZK/Nacos） | ⏳ 未开始（P2） |
 | 19 | 生态一致性（ProtoJson conformance、三语言对等、MCP/A2A 官方对端） | ⏳ 未开始（P2） |
 
 ## 5.7 下一步：bench-host 复核与本机可先行顺序
 
-1. **本机可先做**（不依赖 bench-host）：先推进 **主题 16（GA-16 预算 HMAC 与签发，下一规范修订，当前 0.5）** 或 **主题 14（客户端 `H2TlsClient`）**；同时清理 GA-19/21/22/23 四项待设计决策与 P12 的覆盖边界（GA-01/03/25）。
+1. **本机可先做**（不依赖 bench-host）：先推进 **主题 16 剩余项（控制面预算令牌签发端点与密钥轮换，spec 0.6 已定验签/向量）** 或 **主题 14（客户端 `H2TlsClient`）**；GA-19/21/22/23/03/01/25 已在 spec 0.6 关闭，GA-24 真人复验排期。
 2. **bench-host 恢复后先补 pending 复核**：P6（TripleBridge 对照）→ P7（native-image Linux/x86 AES 加速）→ P11（Go/TS 跨主机 conformance）→ P12（E6 v2 四档刷新）→ P13（流式吞吐复测）→ P3（256 KiB 基线复测）；注意这里的 P11/P12/P13 是待办编号，不是已完成的主题 11/12/13。
 3. **主题 6 解阻**：在 bench-host 上起 kind/k3s + Istio，注册自定义 xDS type URL，跑四项验收（v1→v2 热更新 / stale NACK / removed 清空 / 控制面 `kill -9` fail-static）；把 `experiments/shadow-drill/run.sh` 接 nightly。
 4. **按需推进的工程优化**（已写入 `P3-PERF-ANALYSIS.md` §4，尚未全部实施）：

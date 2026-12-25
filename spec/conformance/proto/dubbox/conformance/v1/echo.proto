@@ -11,6 +11,10 @@
 //   client-stream  Collect        聚合：半关闭后回 1 条 ASCII「count=<N>;bytes=<M>」
 //   bidi           Chat           half-duplex：收完所有帧后逐条回显
 //   bidi           ChatDuplex     full-duplex：逐条立即回显（增量交错）
+//
+// 写方法声明（spec 0.6 §6.1，GA-19 关闭）：方法前导注释（SourceCodeInfo leading_comments）
+// 中独立一行 `@dubbox: method-kind=write` 表示写方法；缺省为 read。
+// 夹具辅助头 x-dubbox-method-kind 不是规范判据（服务端 MUST 忽略）。
 syntax = "proto3";
 
 package dubbox.conformance.v1;
@@ -21,7 +25,14 @@ service Echo {
   rpc Echo(EchoMessage) returns (EchoMessage);
 
   // 写方法逐字节回显；要求 dubbox-idempotency-key（unary_create_idempotent / write_missing_idempotency_key）。
+  // @dubbox: method-kind=write
   rpc Create(EchoMessage) returns (EchoMessage);
+
+  // 幂等重放演示端点（0.6，GA-23）：写方法；同键同 payload 重放首个成功结果（响应头
+  // dubbox-idempotent-replay: true，不再执行 handler）；同键不同 payload → DUBBOX_IDEMPOTENCY_CONFLICT(6/409)；
+  // 失败响应不缓存；单实例进程内存储，TTL 24h。
+  // @dubbox: method-kind=write
+  rpc IdempotentWrite(EchoMessage) returns (EchoMessage);
 
   // 策略 deny 演示端点（error_policy_denied）：策略在 handler 前拒绝，路由仍需存在。
   rpc Deny(EchoMessage) returns (EchoMessage);

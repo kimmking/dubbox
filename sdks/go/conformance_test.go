@@ -21,12 +21,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 )
 
-const conformanceHash = "a4f44c04c3d9ec5208eb34f635373dc29bebf0ae76f1021011e656ddcb8b97ff"
+const conformanceHash = "8a43d88a1947d5f1f8eb0ff58397337e8402c566eb69ed7992fb702fed7b24fc"
 
 // golden 消息：68 字节（field1 seq=1 + field2 64 字节 payload），echo 逐字节回显
 var msg = append([]byte{0x08, 0x01, 0x12, 0x40}, make([]byte, 64)...)
@@ -42,8 +43,9 @@ type fixture struct {
 		ID      string `json:"id"`
 		Kind    string `json:"kind"`
 		Request struct {
-			Path    string            `json:"path"`
-			Headers map[string]string `json:"headers"`
+			Path     string            `json:"path"`
+			Endpoint string            `json:"endpoint"`
+			Headers  map[string]string `json:"headers"`
 		} `json:"request"`
 		ExpectedError map[string]any    `json:"expected_error"`
 		Expect        map[string]any    `json:"expect"`
@@ -212,6 +214,9 @@ func sendCase(t *testing.T, id string, o pathBody) *UnaryResult {
 		p = c.Request.Path
 	}
 	if p == "" {
+		p = c.Request.Endpoint
+	}
+	if p == "" {
 		if c.Request.Headers["x-dubbox-method-kind"] == "write" {
 			p = "/dubbox.conformance.v1.Echo/Create"
 		} else {
@@ -372,7 +377,31 @@ func TestRateLimitedPerPrincipal(t *testing.T) {
 	if last == nil || last.GrpcCode == 0 {
 		t.Fatal("300 次突发内必须触发限流")
 	}
-	assertWireError(t, testFix.Cases[i].ExpectedError, last)
+	// GA-03（0.6）：顶层头与 details.retry_after_ms 同值且落在 1..ceil(1000/limit_qps)=1..20
+	header := last.Headers["dubbox-error-retry-after-ms"]
+	detail := last.Headers["dubbox-error-details-retry_after_ms"]
+	if header == "" || detail == "" || header != detail {
+		t.Fatalf("retry_after_ms header=%q details=%q want equal", header, detail)
+	}
+	n, err := strconv.Atoi(header)
+	if err != nil || n < 1 || n > 20 {
+		t.Fatalf("retry_after_ms=%q want 1..20 (GA-03)", header)
+	}
+	// 其余字段逐项断言；两个 retry_after_ms 以本次观测值（相等且在容差内）对齐夹具
+	exp := map[string]any{}
+	for k, v := range testFix.Cases[i].ExpectedError {
+		exp[k] = v
+	}
+	det := map[string]any{}
+	if raw, ok := exp["details"].(map[string]any); ok {
+		for k, v := range raw {
+			det[k] = v
+		}
+	}
+	det["retry_after_ms"] = header
+	exp["details"] = det
+	exp["retry_after_ms"] = float64(n)
+	assertWireError(t, exp, last)
 }
 
 func TestServerSideErrors(t *testing.T) {
@@ -728,4 +757,67 @@ func TestWireCtrlCharRejected(t *testing.T) {
 	if _, err := client.Unary(testFix.Cases[idx].Request.Path, h, msg); err == nil {
 		t.Fatal("expected client-side rejection of CR/LF in header value")
 	}
+}
+
+// —— spec 0.6（GA-16/22/23）新增夹具 ——
+
+// 多违规判定优先级（GA-22）：夹具 expected_error 直接断言首个判定结果。
+func TestPriorityOrder(t *testing.T) {
+	_ = startServer(t)
+	for _, id := range []string{
+		"priority_missing_version_and_deadline",
+		"priority_principal_over_unknown_header",
+	} {
+		t.Run(id, func(t *testing.T) {
+			i, _ := testFix.caseByID(id)
+			assertWireError(t, testFix.Cases[i].ExpectedError, sendCase(t, id, pathBody{}))
+		})
+	}
+}
+
+// 预算令牌验签失败/过期（GA-16）：服务端 fail-closed 回 DUBBOX_BUDGET_INVALID。
+func TestBudgetTokenInvalid(t *testing.T) {
+	_ = startServer(t)
+	for _, id := range []string{"budget_invalid_signature", "budget_expired"} {
+		t.Run(id, func(t *testing.T) {
+			i, _ := testFix.caseByID(id)
+			assertWireError(t, testFix.Cases[i].ExpectedError, sendCase(t, id, pathBody{}))
+		})
+	}
+}
+
+// 幂等重放（GA-23）：首次成功无 replay 头；同键同 payload 重放带 dubbox-idempotent-replay: true；
+// 同键不同 payload → DUBBOX_IDEMPOTENCY_CONFLICT(6/409)。
+func TestIdempotentReplayOK(t *testing.T) {
+	_ = startServer(t)
+	r1 := sendCase(t, "idempotent_replay_ok", pathBody{})
+	if r1.GrpcCode != 0 || !bytes.Equal(r1.Body, msg) {
+		t.Fatalf("first write failed: grpc=%d code=%q", r1.GrpcCode, r1.Headers["dubbox-error-code"])
+	}
+	if v := r1.Headers["dubbox-idempotent-replay"]; v != "" {
+		t.Fatalf("first call must not carry replay header, got %q", v)
+	}
+	r2 := sendCase(t, "idempotent_replay_ok", pathBody{})
+	if r2.GrpcCode != 0 || !bytes.Equal(r2.Body, r1.Body) {
+		t.Fatalf("replay mismatch: grpc=%d", r2.GrpcCode)
+	}
+	if r2.Headers["dubbox-idempotent-replay"] != "true" {
+		t.Fatalf("replay header = %q want true", r2.Headers["dubbox-idempotent-replay"])
+	}
+	r3 := sendCase(t, "idempotent_replay_ok", pathBody{body: []byte{0x08, 0x02, 0x12, 0x00}})
+	if r3.GrpcCode != 6 || r3.Headers["dubbox-error-code"] != "DUBBOX_IDEMPOTENCY_CONFLICT" {
+		t.Fatalf("conflict: grpc=%d code=%q", r3.GrpcCode, r3.Headers["dubbox-error-code"])
+	}
+}
+
+// 幂等冲突（GA-23）：先成功写入，再同键不同 payload → ALREADY_EXISTS 6/409。
+func TestIdempotencyConflict(t *testing.T) {
+	_ = startServer(t)
+	i, _ := testFix.caseByID("idempotency_conflict")
+	r1 := sendCase(t, "idempotency_conflict", pathBody{body: msg})
+	if r1.GrpcCode != 0 {
+		t.Fatalf("first write failed: grpc=%d code=%q", r1.GrpcCode, r1.Headers["dubbox-error-code"])
+	}
+	r2 := sendCase(t, "idempotency_conflict", pathBody{body: []byte{0x08, 0x02, 0x12, 0x00}})
+	assertWireError(t, testFix.Cases[i].ExpectedError, r2)
 }

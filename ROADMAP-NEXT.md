@@ -1,6 +1,6 @@
 # 下一阶段研究方向（主题 11–19）· 2026-12-25 调研（状态更新至 2026-12-26）
 
-依据：调研基线为 2026-12-25（HEAD `69cbc62`），主题 11–13 结果已更新至 2026-12-26（HEAD `940e99b`，规范 0.5 / Java 230/230 / 符合性矩阵 36/36 covered）；本机探测 bench-host 仍不可达（ping 超时），故所有依赖 bench-host 的复核项保持 `pending`（见 `p4-results/PENDING-147.md`），本文只列**本机可闭环**或**本机可先行**的课题。
+依据：调研基线为 2026-12-25（HEAD `69cbc62`），主题 11–13 结果已更新至 2026-12-26（规范 0.6 / Java 244/244 / 符合性矩阵 48/48 covered）；本机探测 bench-host 仍不可达（ping 超时），故所有依赖 bench-host 的复核项保持 `pending`（见 `p4-results/PENDING-147.md`），本文只列**本机可闭环**或**本机可先行**的课题。
 
 ROADMAP 1–10 主题除 6（Envoy/Istio，环境阻塞）外均已处理；剩余未闭环项集中在三类：
 ① P1 上线门槛（抗 DoS 默认值只写进规范、未落实现；真实控制面与影子流量）；② P-1 退出条件（未参与设计的工程师 1 天写出互通 server，未验证）；③ 遗留性能/规范工程项（客户端 TLS 传输层、尾延迟观察项、规范未定项）。
@@ -14,7 +14,7 @@ ROADMAP 1–10 主题除 6（Envoy/Istio，环境阻塞）外均已处理；剩�
 | 13 | 规范 ↔ 实现符合性矩阵（compliance matrix） | P1 | 规范 39 处 MUST（含 5 处 MUST NOT）无到代码/测试的映射；已发现 §2 规则 4 未执行、§8 仍写「14 个用例」而 `cases.json` 已 22 | **已处理（2026-12-25；P12 后 36/36 covered）**：`spec/compliance.json` 36 条（P11 阶段 34 covered / 1 partial / 1 gap；P12 关闭 C09/C33 后 **36/36 covered**），`compliance_check.py` + `ci.sh` 步骤 2 门禁上线；F1/F2/F3/F5 关闭 | 本机已闭环 |
 | 14 | 客户端 `H2TlsClient`（SSLEngine）与服务端 TLS 写合并 | P1 | P3 归因：JFR 中 JDK HttpClient 内部 23.5%、TLS/crypto 60.1%、自有代码 5.5%；改进项 B/C/E 尚未实施 | 内核改动 + 本机等效基准 + 改进项 A–E 收尾 | 本机等效闭环；bench-host 复核 pending |
 | 15 | 尾延迟收敛：治理 concurrent8 +10.5% 与 10 ms RTT 尖刺 | P1 | `all-async` 64 B concurrent8 p99 +10.5%（`ArrayBlockingQueue` 竞争 + 写线程争 CPU）；bench-host 10 ms netem concurrent8 p99 67–134 ms 尖刺未归因 | MPSC 无锁化或每线程批量 + 尖刺归因报告 | 本机 DelayProxy 可复现/部分归因；bench-host 复核 pending |
-| 16 | 控制面规范与预算令牌签发（下一修订，当前 0.5） | P1 | §5 只定文法与验签规则；HMAC 参数（密钥/KDF/`kid`/过期/重放）、签发端点、轮换未定（`spec/README.md` 未定事项；GA-16） | 下一规范修订章节 + Schema + 参考实现 + 固定令牌向量夹具 | 本机可闭环 |
+| 16 | 控制面规范与预算令牌签发（spec 0.6 已定验签；剩余签发端点/轮换） | P1 | §5 已在 spec 0.6 定 `exp`/`kid`/HMAC-SHA256/±30s/`DUBBOX_BUDGET_INVALID` 与固定向量（GA-16 关闭）；签发端点（请求/响应/授权/审计）、密钥轮换与跨副本扣减存储未实现 | 控制面签发 Schema + 参考实现 + 轮换演练 | 本机可闭环 |
 | 17 | WASM 拦截器主路径接入与恶意模块健壮性 | P2 | `H2Server.interceptor(...)` 接入点已有但主路径未默认装配；解释器不支持 f32/f64、table/call_indirect、bulk-memory；无恶意模块矩阵 | 主路径开关 + 延迟成本表 + 恶意模块失败关闭测试 + 宿主 ABI 入规范 | 本机可闭环 |
 | 18 | 反向互操作与发现集成（Dubbo 3.3 consumer → Dubbox；ZK/Nacos） | P2 | 主题 7 只做 Dubbox 桥 → Dubbo provider 单向；Dubbo 3.3 Triple 客户端调 Dubbox 服务端未验证；ZK/Nacos 发现未验证（P2 已知边界） | 双向互通矩阵 + 发现热更新实验 | 本机可做直连；ZK/Nacos 需外部组件 |
 | 19 | 生态一致性：ProtoJson conformance、三语言 SDK 对等、MCP/A2A 官方对端 | P2 | `ProtoJson` 为 proto3 子集（未对 protobuf JSON 官方用例）；Go/TS 与 Java 能力矩阵未成表；`dubbox-agent` 只对自测 | conformance 套件 + 对等表 + 官方客户端互操作报告 | 本机可闭环 |
@@ -79,10 +79,10 @@ ROADMAP 1–10 主题除 6（Envoy/Istio，环境阻塞）外均已处理；剩�
 - **验收**：concurrent8 p99 增量 ≤5%（本机等效先立，bench-host 复核 pending）；尖刺定位到具体机制并有修复或明确边界说明；96 行开关矩阵刷新。
 - **成本与风险**：中；需避免把账本优化成丢数据（异步队列有界 + 满时降级策略要写清）。
 
-## 16 · 控制面规范与预算令牌签发（下一修订，当前 0.5；P1）
+## 16 · 控制面规范与预算令牌签发（spec 0.6 已定验签，剩余签发端点与轮换；P1）
 
 - **要回答的问题**：`dubbox-budget` 的 HMAC 参数（密钥长度、KDF/来源、`kid` 轮换、过期与时钟偏差、`jti` 与重放窗口）怎么定？签发端点（请求/响应/错误、授权、审计）是什么形状？预算令牌跨服务多跳时 `depth` 递减与再签发的边界？HTTP/3 形态的信封头细节？
-- **做法**：① 下一规范修订（原计划 spec 0.4，现已发布 0.5）增补控制面章节 + JSON Schema（签发请求/响应、token 元数据）+ HTTP/3 信封头的规范性说明（QPACK 下的头名/大小写/pseudo-header 规则）；优先关闭 GA-16；② 参考实现（签发/校验）+ 固定密钥的令牌向量夹具，三语言 SDK 与参考实现对拍；③ conformance 新用例：过期/篡改/错 `kid`/重放/`depth` 归零。
+- **做法**：① spec 0.6 已完成 §5 令牌文法/验签/±30s/`DUBBOX_BUDGET_INVALID`/`budget-vectors.json` 与负向用例（GA-16 关闭）；HTTP/3 仅保留资料性附录 A；② 剩余：控制面签发端点 Schema（请求/响应/授权/审计）+ 密钥轮换 + 参考实现；③ 后续 conformance 增补重放窗口/`depth` 归零等控制面语义用例。
 - **验收**：负向用例 100% 覆盖；向量夹具 ALL PASS；`validate.py` 与 `cases.json` 同步；规范未定事项清零。
 - **成本与风险**：低；属规范先行，不改内核主路径。
 
@@ -114,7 +114,7 @@ ROADMAP 1–10 主题除 6（Envoy/Istio，环境阻塞）外均已处理；剩�
 1. ~~**11 + 13 一起做**~~ **已完成（2026-12-25）**：见 `p11-results/P11-RESULTS.md`。~~12 洁净室~~ **已完成（2026-12-26，代理洁净室；真人复验待做）**：见 `p12-results/P12-RESULTS.md`。下一步从 **16（GA-16 预算 HMAC 设计决策）** 或 **14（H2TlsClient）** 开始。
 2. ~~**12 洁净室**~~ 已完成；残余真人复验与设计决策见 `experiments/p12-cleanroom/SPEC-GAPS.md`。
 3. **14 → 15**：性能遗留项，按 P3-PERF-ANALYSIS 与 P4/P5 观察项收尾；bench-host 恢复后按 `PENDING-147.md` 顺序先跑 pending 复核（P6/P7/P11/P12/P13/P3）。
-4. **16 → 17**：规范下一修订（当前 0.5；GA-16 预算 HMAC）与 WASM 主路径接入。
+4. **16 → 17**：控制面预算令牌签发端点实现（spec 0.6 已定验签；GA-16 关闭）与 WASM 主路径接入。
 5. **18 / 19**：生态扩展，按外部组件可得性排。
 
 > bench-host 恢复后第一件事仍是 pending 复核（`p4-results/PENDING-147.md`）：P6 → P7 → P11 → P12 → P13 → P3，再做主题 6（kind/k3s + Istio）。在此之前不得把 bench-host 项写成已通过。

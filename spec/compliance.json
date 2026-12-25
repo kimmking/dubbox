@@ -1,9 +1,9 @@
 {
   "format_version": 1,
   "spec": "spec/dubbox-1.md",
-  "spec_version": "0.5",
-  "generated": "2026-12-25",
-  "note": "ROADMAP 主题 13：规范 MUST/MUST NOT 条款 → 实现位置 → 测试/夹具 的机器可读矩阵。compliance_check.py 校验：每条 spec_quote 必须逐字出现在规范正文；所有 impl/tests 路径必须存在；规范中每一行含 MUST/MUST NOT 的条款（RFC 2119 说明行除外）至少被一条 entry 覆盖；§8 声明的 cases.json 用例数必须与夹具一致。status: covered（有实现且有测试）/ partial（有实现缺完整测试或有口径缺口，note 说明）/ gap（规范有、实现无，note 说明排期）。",
+  "spec_version": "0.6",
+  "generated": "2026-12-26",
+  "note": "ROADMAP 主题 13（0.6 更新）：规范 MUST/MUST NOT 条款 → 实现位置 → 测试/夹具 的机器可读矩阵。compliance_check.py 校验：每条 spec_quote 必须逐字出现在规范正文；所有 impl/tests 路径必须存在；规范中每一行含 MUST/MUST NOT 的条款（RFC 2119 说明行除外）至少被一条 entry 覆盖；§8 声明的 cases.json 用例数必须与夹具一致。status: covered（有实现且有测试）/ partial（有实现缺完整测试或有口径缺口，note 说明）/ gap（规范有、实现无，note 说明排期）。 0.6 新增条目 C37–C48 覆盖 GA-16/19/21/22/23/03 的规范条款。",
   "entries": [
     {
       "id": "C01",
@@ -552,6 +552,214 @@
       "tests": [
         "dubbox-bridge-dubbo-triple/src/test/java/dev/dubbox/bridge/triple/TripleBridgeTest.java",
         "dubbox-bridge-dubbo/src/test/java/dev/dubbox/bridge/dubbo/DubboBridgeTest.java"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "C37",
+      "section": "§3",
+      "level": "MUST",
+      "spec_quote": "同一请求存在多个信封违规时，服务端 MUST 按以下固定顺序判定并只返回首个违规",
+      "requirement": "信封多违规按固定优先级判定（principal→未知头→version→deadline→schema-hash→写幂等键），只报首个违规（GA-22）",
+      "impl": [
+        "dubbox-core/src/main/java/dev/dubbox/core/EnvelopeValidator.java"
+      ],
+      "tests": [
+        "dubbox-core/src/test/java/dev/dubbox/core/EnvelopeValidatorTest.java",
+        "sdks/go/conformance_test.go",
+        "sdks/typescript/test/conformance.test.ts"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "C38",
+      "section": "§4.4",
+      "level": "MUST",
+      "spec_quote": "gRPC 兼容形态的成功与错误响应 `:status` MUST 恒为 `200`",
+      "requirement": "gRPC 兼容形态（成功/错误）HTTP :status 恒 200，错误由 trailers/trailers-only 承载；JSON 形态按 §4.1 映射 HTTP 状态（GA-21）",
+      "impl": [
+        "dubbox-transport-http/src/main/java/dev/dubbox/transport/H2Server.java",
+        "dubbox-transport-http/src/main/java/dev/dubbox/transport/Hpack.java"
+      ],
+      "tests": [
+        "dubbox-transport-http/src/test/java/dev/dubbox/transport/StreamingIntegrationTest.java",
+        "spec/conformance/runner.py",
+        "sdks/go/conformance_test.go",
+        "sdks/typescript/test/conformance.test.ts"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "C39",
+      "section": "§4.2",
+      "level": "MUST",
+      "spec_quote": "`DUBBOX_BUDGET_INVALID` | `INVALID_ARGUMENT`(3) | 400",
+      "requirement": "注册 DUBBOX_BUDGET_INVALID（3/400，retryable=false，details 带 cause 与可解析 token_id），预算令牌验签失败 fail-closed（GA-16）",
+      "impl": [
+        "dubbox-core/src/main/java/dev/dubbox/core/DubboxException.java",
+        "dubbox-core/src/main/java/dev/dubbox/core/Budget.java",
+        "dubbox-transport-http/src/main/java/dev/dubbox/transport/H2Server.java"
+      ],
+      "tests": [
+        "dubbox-core/src/test/java/dev/dubbox/core/BudgetTest.java",
+        "spec/conformance/validate.py",
+        "sdks/typescript/test/conformance.test.ts"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "C40",
+      "section": "§4.2",
+      "level": "MUST",
+      "spec_quote": "`DUBBOX_IDEMPOTENCY_CONFLICT` | `ALREADY_EXISTS`(6) | 409",
+      "requirement": "注册 DUBBOX_IDEMPOTENCY_CONFLICT（6/409，retryable=false，details 带 method 与 key），同键不同 payload 冲突（GA-23）",
+      "impl": [
+        "dubbox-core/src/main/java/dev/dubbox/core/IdempotencyStore.java",
+        "dubbox-core/src/main/java/dev/dubbox/core/DubboxException.java",
+        "dubbox-transport-http/src/main/java/dev/dubbox/transport/H2Server.java",
+        "dubbox-transport-http/src/main/java/dev/dubbox/transport/ConformanceServer.java"
+      ],
+      "tests": [
+        "dubbox-core/src/test/java/dev/dubbox/core/IdempotencyStoreTest.java",
+        "sdks/go/conformance_test.go",
+        "sdks/typescript/test/conformance.test.ts"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "C41",
+      "section": "§5",
+      "level": "MUST",
+      "spec_quote": "验签规则（0.6，GA-16）：服务端 MUST 按 `kid` 查密钥校验 HMAC-SHA256（常量时间比较）并检查 `exp`",
+      "requirement": "服务端按 kid 验签并检查 exp（±30s），失败返回 DUBBOX_BUDGET_INVALID（cause=malformed/unknown_kid/bad_signature/expired），未配置密钥 fail-closed，验签失败不进入 handler（GA-16）",
+      "impl": [
+        "dubbox-core/src/main/java/dev/dubbox/core/Budget.java",
+        "dubbox-core/src/main/java/dev/dubbox/core/DubboxException.java",
+        "dubbox-transport-http/src/main/java/dev/dubbox/transport/H2Server.java"
+      ],
+      "tests": [
+        "dubbox-core/src/test/java/dev/dubbox/core/BudgetTest.java",
+        "spec/conformance/golden/budget-vectors.json",
+        "spec/conformance/validate.py",
+        "sdks/go/conformance_test.go"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "C42",
+      "section": "§6.1",
+      "level": "MUST",
+      "spec_quote": "**作用域键**：存储键 MUST 至少包含 `principal`、`tenant`（缺省为空）、全限定 `method` 与 `dubbox-idempotency-key`",
+      "requirement": "幂等存储键作用域包含 principal、tenant、method、key，不同 principal/方法同 key 不串用（GA-23）",
+      "impl": [
+        "dubbox-core/src/main/java/dev/dubbox/core/IdempotencyStore.java",
+        "dubbox-transport-http/src/main/java/dev/dubbox/transport/ConformanceServer.java"
+      ],
+      "tests": [
+        "dubbox-core/src/test/java/dev/dubbox/core/IdempotencyStoreTest.java",
+        "sdks/go/conformance_test.go",
+        "sdks/typescript/test/conformance.test.ts"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "C43",
+      "section": "§6.1",
+      "level": "MUST",
+      "spec_quote": "**重放**：同作用域键且指纹一致、存在首个成功结果时，服务端 MUST 直接返回该成功结果（不再执行 handler）",
+      "requirement": "同键同 payload 重放首个成功结果且不再执行 handler，响应头 dubbox-idempotent-replay: true，首次成功不带该头（GA-23）",
+      "impl": [
+        "dubbox-core/src/main/java/dev/dubbox/core/IdempotencyStore.java",
+        "dubbox-transport-http/src/main/java/dev/dubbox/transport/H2Server.java",
+        "dubbox-transport-http/src/main/java/dev/dubbox/transport/Hpack.java",
+        "dubbox-core/src/main/java/dev/dubbox/core/CallContext.java",
+        "dubbox-transport-http/src/main/java/dev/dubbox/transport/ConformanceServer.java"
+      ],
+      "tests": [
+        "dubbox-core/src/test/java/dev/dubbox/core/IdempotencyStoreTest.java",
+        "spec/conformance/runner.py",
+        "sdks/go/conformance_test.go",
+        "sdks/typescript/test/conformance.test.ts"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "C44",
+      "section": "§6.1",
+      "level": "MUST",
+      "spec_quote": "**冲突**：同作用域键但指纹不同 → 服务端 MUST 返回 `DUBBOX_IDEMPOTENCY_CONFLICT`",
+      "requirement": "同键不同 payload 指纹返回 DUBBOX_IDEMPOTENCY_CONFLICT（ALREADY_EXISTS 6/409，retryable=false），details.method/key（GA-23）",
+      "impl": [
+        "dubbox-core/src/main/java/dev/dubbox/core/IdempotencyStore.java",
+        "dubbox-core/src/main/java/dev/dubbox/core/DubboxException.java"
+      ],
+      "tests": [
+        "dubbox-core/src/test/java/dev/dubbox/core/IdempotencyStoreTest.java",
+        "sdks/go/conformance_test.go",
+        "sdks/typescript/test/conformance.test.ts"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "C45",
+      "section": "§6.1",
+      "level": "MUST NOT",
+      "spec_quote": "**失败不缓存**：handler 抛出错误/非成功响应 MUST NOT 写入重放存储",
+      "requirement": "handler 失败响应不写入重放存储，同键重试可真实执行（GA-23）",
+      "impl": [
+        "dubbox-core/src/main/java/dev/dubbox/core/IdempotencyStore.java"
+      ],
+      "tests": [
+        "dubbox-core/src/test/java/dev/dubbox/core/IdempotencyStoreTest.java"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "C46",
+      "section": "§8",
+      "level": "MUST",
+      "spec_quote": "写方法 MUST 通过 descriptor 前导注释中独立一行的 `@dubbox: method-kind=write` 声明",
+      "requirement": "写方法由 descriptor 前导注释独立行 @dubbox: method-kind=write 声明，默认 read，lint 拒绝畸形 @dubbox 注解（GA-19）",
+      "impl": [
+        "dubbox-schema-registry/src/main/java/dev/dubbox/registry/SchemaRegistry.java",
+        "spec/conformance/proto/dubbox/conformance/v1/echo.proto"
+      ],
+      "tests": [
+        "dubbox-schema-registry/src/test/java/dev/dubbox/registry/SchemaRegistryTest.java"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "C47",
+      "section": "§8",
+      "level": "MUST",
+      "spec_quote": "服务端 MUST 忽略它（不得据此改变方法类型判定；仅夹具/测试端用它选择演示端点）",
+      "requirement": "x-dubbox-method-kind 仅测试端使用；服务端忽略非 dubbox- 前缀未知头，不据此改变方法类型判定（GA-19）",
+      "impl": [
+        "dubbox-core/src/main/java/dev/dubbox/core/EnvelopeValidator.java",
+        "dubbox-transport-http/src/main/java/dev/dubbox/transport/H2Server.java"
+      ],
+      "tests": [
+        "dubbox-core/src/test/java/dev/dubbox/core/EnvelopeValidatorTest.java",
+        "dubbox-schema-registry/src/test/java/dev/dubbox/registry/SchemaRegistryTest.java"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "C48",
+      "section": "§4.5",
+      "level": "MUST",
+      "spec_quote": "执行器 MUST 让顶层 `dubbox-error-retry-after-ms` 头与 details `retry_after_ms` 同值且落在 `1..ceil(1000 / limit_qps)` 闭区间",
+      "requirement": "限流重试容差统一：头与 details.retry_after_ms 同值且在 1..ceil(1000/limit_qps)（50 qps → 1..20），不要求固定 20（GA-03）",
+      "impl": [
+        "dubbox-transport-http/src/main/java/dev/dubbox/transport/H2Server.java",
+        "dubbox-core/src/main/java/dev/dubbox/core/gov/QpsLimiter.java"
+      ],
+      "tests": [
+        "spec/conformance/runner.py",
+        "sdks/go/conformance_test.go",
+        "sdks/typescript/test/conformance.test.ts",
+        "dubbox-transport-http/src/test/java/dev/dubbox/transport/PolicyLimitsIntegrationTest.java"
       ],
       "status": "covered"
     }

@@ -37,7 +37,9 @@
         "DUBBOX_SIMULATED",
         "DUBBOX_MESSAGE_TOO_LARGE",
         "DUBBOX_RATE_LIMITED",
-        "DUBBOX_BRIDGE_BAD_REQUEST"
+        "DUBBOX_BRIDGE_BAD_REQUEST",
+        "DUBBOX_BUDGET_INVALID",
+        "DUBBOX_IDEMPOTENCY_CONFLICT"
       ]
     },
     "grpc": {
@@ -165,6 +167,21 @@
             "integer"
           ],
           "minimum": 0
+        },
+        "cause": {
+          "type": "string",
+          "enum": [
+            "malformed",
+            "unknown_kid",
+            "bad_signature",
+            "expired"
+          ]
+        },
+        "token_id": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string"
         }
       }
     }
@@ -295,6 +312,43 @@
             "required": [
               "limit_qps",
               "retry_after_ms"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "const": "DUBBOX_BUDGET_INVALID"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "details": {
+            "required": [
+              "cause"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "const": "DUBBOX_IDEMPOTENCY_CONFLICT"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "details": {
+            "required": [
+              "method",
+              "key"
             ]
           }
         }

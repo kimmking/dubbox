@@ -19,7 +19,7 @@ import org.junit.jupiter.api.Test;
  * 错误为带 content-type 的 trailers-only。用于 gRPC-Java / gRPC-Go 客户端对端验证的协议面回归。
  */
 class GrpcCompatTest {
-    private static final String HASH = "a4f44c04c3d9ec5208eb34f635373dc29bebf0ae76f1021011e656ddcb8b97ff";
+    private static final String HASH = "8a43d88a1947d5f1f8eb0ff58397337e8402c566eb69ed7992fb702fed7b24fc";
     private static H2Server server;
     private static int port;
 

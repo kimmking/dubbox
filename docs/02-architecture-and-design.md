@@ -58,7 +58,7 @@ Dubbo 的经验是：一旦治理规则可以写在进程内，它就会不断�
 | `dubbox-bridge-dubbo` | Dubbox/1 JSON → Dubbo 2.7 泛化调用 `$invoke` | 不计内核预算 | 414 行 / 4 文件 | 独立可选；允许被废弃 |
 | `dubbox-bridge-dubbo-triple` | 直连 Dubbo 3.3 Triple（gRPC 兼容）桥 + JSON↔protobuf `DynamicMessage` + 错误矩阵 | 不计内核预算 | 1,067 行 / 7 文件 | 主代码唯一新增依赖 `protobuf-java`；**不依赖 Dubbo 客户端 / Netty** |
 | `dubbox-wasm-interceptor` | 零依赖 WASM 解析/解释器 + 策略拦截器 | 独立可选 | 1,379 行 / 2 文件 | 零第三方依赖 |
-| **合计** | **11 个 Maven 模块** | 内核 ≤ 20,000 | **14,076 行 Java** | `core + codec + transport` = 6,871 行，预算内 |
+| **合计** | **11 个 Maven 模块** | 内核 ≤ 20,000 | **14,401 行 Java** | `core + codec + transport` = 7,161 行，预算内 |
 
 **为什么有预算而不是"尽量精简"？**  
 "轻量级"如果没有数字，就只是口号。Dubbox 把轻量写成 CI 可检查的预算表（单 PR ≤ 800 行、扩展点 ≤ 12、core 传递依赖 = 0、启动 ≤ 200 ms 等），超预算的 PR 要么拆分，要么回到归属表回答"这件事该不该在内核里"。
@@ -178,7 +178,7 @@ sig = HMAC-SHA256(控制面密钥, 前述字段规范序列化)
 3. `depth` 在信封中逐跳递减，减至 0 后的再调用拒绝；跨服务环路检测属控制面职责（基于 trace 图），不塞进单进程 SDK。
 4. E4 实测中，`calls=3` 的令牌第 4–8 次调用稳定返回上述错误体，模型正确停止重试——这验证了"预算在数据面执行 + 错误体面向模型"的设计。
 
-### 策略限额的数据面执行语义（规范 0.3 引入 §4.5，0.4/0.5 沿用）
+### 策略限额的数据面执行语义（规范 0.3 引入 §4.5，0.4–0.6 沿用）
 
 控制面 `DubboxPolicy` 的两个限额字段从 0.3 起必须由数据面执行：
 
@@ -420,7 +420,7 @@ Dubbox 不承诺 `dubbo://` 与 hessian2 兼容——那等于把 L1/L5 两层�
 | P10 | native-image 大包退化 +330%（平台无 AES-GCM 硬件加速，`-XX:-UseAES` 对照 +4.1×） | **负结论**：mTLS + 大包场景不建议 native-image；jlink 只省体积 |
 | P11 | HTTP/2 服务端无并发流/头块/速率限额，8 类 DoS 攻击全部无拦截 | 规范 §2 新增抗 DoS 默认限额（0.4）；`H2Server` 强制 100 并发流、16 KiB 头块/头列表、128 头、RST/PING 100 帧/秒、默认 4 MiB 单消息（不依赖 `PolicySource`） |
 | P12 | 仅凭 `spec/` 可实现互通 server，但暴露 25 条规范缺口/歧义（含 runner 5 字节 SETTINGS 帧缺陷） | 规范 0.5 固定 schema-hash 口径（整份 FileDescriptorSet 字节 SHA-256）、Echo 契约、错误 trailer 与流式语义；中立 `runner.py` 22/22；5 项设计决策留清单 |
-| P13 | 规范 MUST 条款无到实现的映射，存在「规范写了但未实现」与「实现了但没测试」 | `spec/compliance.json` 36 条 ↔ `compliance_check.py` CI 门禁；P12 后 36/36 covered |
+| P13 | 规范 MUST 条款无到实现的映射，存在「规范写了但未实现」与「实现了但没测试」 | `spec/compliance.json` ↔ `compliance_check.py` CI 门禁；P12 后 36/36 covered，spec 0.6 扩至 **48 条 / 48/48 covered**（新增 C37–C48） |
 
 内容由AI生成
 

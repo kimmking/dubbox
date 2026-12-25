@@ -136,6 +136,30 @@ public final class SchemaRegistry {
         return errors;
     }
 
+    /**
+     * 写方法集合（spec 0.6 §6.1，GA-19）：方法前导注释（SourceCodeInfo leading_comments）中
+     * 独立一行 {@code @dubbox: method-kind=write} 声明写方法，缺省 read。
+     * 返回 {@code "pkg.Service/Method"} 形式（与 requests 路径去掉前导 / 一致）。
+     */
+    public static java.util.Set<String> writeMethods(byte[] descriptorSet) {
+        java.util.Set<String> out = new java.util.LinkedHashSet<>();
+        for (Service svc : DescriptorSchema.parseAll(descriptorSet)) {
+            for (Method m : svc.methods()) {
+                if (methodKindWrite(m.comment())) out.add(svc.fullName() + "/" + m.name());
+            }
+        }
+        return out;
+    }
+
+    /** 写方法判据：注释某一行 trim 后严格等于 {@code @dubbox: method-kind=write}。 */
+    public static boolean methodKindWrite(String comment) {
+        if (comment == null) return false;
+        for (String line : comment.split("\\R")) {
+            if (line.trim().equals("@dubbox: method-kind=write")) return true;
+        }
+        return false;
+    }
+
     /** 单个 service 的注释 lint（测试与 lint(byte[]) 共用）。 */
     public static List<String> lintFromService(Service svc) {
         List<String> errors = new ArrayList<>();
@@ -143,6 +167,17 @@ public final class SchemaRegistry {
         List<String> seenMessages = new ArrayList<>();
         for (Method m : svc.methods()) {
             if (blank(m.comment())) errors.add("lint: method " + m.fullName() + " has no comment");
+            // 0.6（GA-19）：@dubbox 注解语法门禁——仅允许独立行的 `@dubbox: method-kind=write|read`
+            String cm = m.comment();
+            if (cm != null) {
+                for (String line : cm.split("\\R")) {
+                    String t = line.trim();
+                    if (t.startsWith("@dubbox") && !t.equals("@dubbox: method-kind=write")
+                            && !t.equals("@dubbox: method-kind=read")) {
+                        errors.add("lint: method " + m.fullName() + " has malformed @dubbox annotation: " + t);
+                    }
+                }
+            }
             for (String type : List.of(m.inputType(), m.outputType())) {
                 String full = stripLeadingDot(type);
                 if (seenMessages.contains(full)) continue;

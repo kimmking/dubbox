@@ -26,9 +26,12 @@ import org.junit.jupiter.api.Test;
  * 预算 calls 重复语义（前 3 次成功第 4 次起拒绝）、迁移桥端点无信封可通而原生端点仍拒绝。
  */
 class StreamingIntegrationTest {
-    private static final String HASH = "a4f44c04c3d9ec5208eb34f635373dc29bebf0ae76f1021011e656ddcb8b97ff";
+    private static final String HASH = "8a43d88a1947d5f1f8eb0ff58397337e8402c566eb69ed7992fb702fed7b24fc";
+    // 0.6 预算令牌（spec 0.6 §5，GA-16）：测试固定密钥 0001..1f / kid=k1 / exp=4102444800
+    private static final Map<String, byte[]> BUDGET_KEYS = Map.of("k1",
+            java.util.HexFormat.of().parseHex("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"));
     private static final String BUDGET = "v1;id=tok-budget-3;calls=3;bytes=1048576;cost=500000;depth=3;"
-            + "sig=a4f44c04c3d9ec5208eb34f635373dc29bebf0ae76f1021011e656ddcb8b97ff";
+            + "exp=4102444800;kid=k1;sig=89ef6d6191d6fff4676e60b11181547f21c4be555dcb89f52d3537ee4fb4cb3b";
 
     private static H2Server server;
     private static H2Server bridge;
@@ -96,7 +99,7 @@ class StreamingIntegrationTest {
         port = freePort();
         bridgePort = freePort();
 
-        server = new H2Server(port, HASH, serverCtx);
+        server = new H2Server(port, HASH, serverCtx).budgetKeys(BUDGET_KEYS);
         server.register("dubbox.conformance.v1.Echo/Echo", (c, b) -> b);
         server.registerStream("dubbox.conformance.v1.Echo/StreamN", (c, b, sink) -> {
             byte[] m = b.length >= 5

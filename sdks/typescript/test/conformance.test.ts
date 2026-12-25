@@ -24,7 +24,7 @@ const CP = ['dubbox-transport-http', 'dubbox-core', 'dubbox-codec-proto']
   .map((m) => path.join(REPO, m, 'target', 'classes')).join(':')
 
 const CASES = JSON.parse(fs.readFileSync(path.join(REPO, 'spec/conformance/cases.json'), 'utf8'))
-const HASH = 'a4f44c04c3d9ec5208eb34f635373dc29bebf0ae76f1021011e656ddcb8b97ff'
+const HASH = '8a43d88a1947d5f1f8eb0ff58397337e8402c566eb69ed7992fb702fed7b24fc'
 
 // golden 消息：68 字节（field1 seq=1 + field2 64 字节 payload），echo 逐字节回显
 const MSG = Buffer.concat([
@@ -70,7 +70,7 @@ function assertWireError(exp: any, r: { wireStatus: number; headers: Record<stri
 /** 按夹具 id 发原始 unary（headers 逐字来自夹具）；reject 夹具无 path，按 method_kind 落到 Echo/Create。 */
 function sendCase(id: string, o: { path?: string; body?: Buffer } = {}) {
   const c = caseById(id)
-  const p = o.path ?? c.request.path
+  const p = o.path ?? c.request.path ?? c.request.endpoint
     ?? (c.request.headers['x-dubbox-method-kind'] === 'write'
       ? '/dubbox.conformance.v1.Echo/Create'
       : '/dubbox.conformance.v1.Echo/Echo')
@@ -200,7 +200,18 @@ test('rate_limited_per_principal: 突发打满 50 qps 令牌桶后稳定 429（r
     if (last.grpcCode !== 0) break
   }
   assert.ok(last && last.grpcCode !== 0, '300 次突发内必须触发限流')
-  assertWireError(c.expected_error, last)
+  // GA-03（0.6）：顶层头与 details.retry_after_ms 同值且落在 1..ceil(1000/limit_qps)=1..20
+  const header = last.headers['dubbox-error-retry-after-ms']
+  const detail = last.headers['dubbox-error-details-retry_after_ms']
+  assert.ok(header && detail && header === detail, `retry_after_ms header=${header} details=${detail} want equal`)
+  const n = Number(header)
+  assert.ok(Number.isInteger(n) && n >= 1 && n <= 20, `retry_after_ms=${header} want 1..20 (GA-03)`)
+  const exp = {
+    ...c.expected_error,
+    retry_after_ms: n,
+    details: { ...c.expected_error.details, retry_after_ms: String(n) },
+  }
+  assertWireError(exp, last)
 })
 
 test('error_policy_denied: 控制面策略拒绝（policy_id 回传）', async () => {
@@ -379,4 +390,41 @@ test('deadline_stream_ok: grpc-timeout 到期返回 DEADLINE_EXCEEDED(4) 并释�
 test('wire_ctrl_char_rejected: 控制字符头值客户端一致拒绝（fuzz 高价值种子 fz-0867）', () => {
   const c = caseById('wire_ctrl_char_rejected')
   assert.throws(() => client.unary(c.request.path, c.request.headers, MSG), /invalid HTTP\/2 header value/)
+})
+
+// —— spec 0.6（GA-16/22/23）新增夹具 ——
+
+test('priority risk: version 缺失先于 deadline 缺失；客户端自设 principal 先于未知 dubbox-* 头（GA-22）', async () => {
+  for (const id of ['priority_missing_version_and_deadline', 'priority_principal_over_unknown_header']) {
+    assertWireError(caseById(id).expected_error, await sendCase(id))
+  }
+})
+
+test('budget_invalid_signature / budget_expired: 验签失败与过期均 fail-closed → DUBBOX_BUDGET_INVALID（GA-16）', async () => {
+  for (const id of ['budget_invalid_signature', 'budget_expired']) {
+    assertWireError(caseById(id).expected_error, await sendCase(id))
+  }
+})
+
+test('idempotent_replay_ok: 首次无 replay 头，同键同 payload 重放带 dubbox-idempotent-replay: true（GA-23）', async () => {
+  const r1 = await sendCase('idempotent_replay_ok')
+  assert.equal(r1.grpcCode, 0)
+  assert.ok(r1.body.equals(MSG))
+  assert.equal(r1.headers['dubbox-idempotent-replay'], undefined, '首次成功不得带 replay 头')
+  const r2 = await sendCase('idempotent_replay_ok')
+  assert.equal(r2.grpcCode, 0)
+  assert.ok(r2.body.equals(r1.body))
+  assert.equal(r2.headers['dubbox-idempotent-replay'], 'true', '重放必须带 replay 头')
+  const conflict = await sendCase('idempotent_replay_ok', { body: Buffer.from([0x08, 0x02, 0x12, 0x00]) })
+  assert.equal(conflict.grpcCode, 6)
+  assert.equal(conflict.headers['dubbox-error-code'], 'DUBBOX_IDEMPOTENCY_CONFLICT')
+  assert.equal(conflict.headers['dubbox-error-details-key'], 'idem-replay-1')
+})
+
+test('idempotency_conflict: 同键不同 payload → DUBBOX_IDEMPOTENCY_CONFLICT(6/409)（GA-23）', async () => {
+  const c = caseById('idempotency_conflict')
+  const first = await sendCase('idempotency_conflict') // golden 首次成功
+  assert.equal(first.grpcCode, 0)
+  assertWireError(c.expected_error,
+    await sendCase('idempotency_conflict', { body: Buffer.from([0x08, 0x02, 0x12, 0x00]) }))
 })

@@ -23,7 +23,7 @@ import org.junit.jupiter.api.Test;
  * 不约束具体的拒绝形式（GOAWAY / RST / 直接关连接都合法）。</p>
  */
 class WireFuzzTest {
-    private static final String HASH = "a4f44c04c3d9ec5208eb34f635373dc29bebf0ae76f1021011e656ddcb8b97ff";
+    private static final String HASH = "8a43d88a1947d5f1f8eb0ff58397337e8402c566eb69ed7992fb702fed7b24fc";
     private static final byte[] PREFACE = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".getBytes(StandardCharsets.US_ASCII);
     private static H2Server server;
     private static int port;

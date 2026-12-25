@@ -10,10 +10,15 @@
 
 import argparse
 import hashlib
+import hmac
 import json
 import random
 
-HASH = "a4f44c04c3d9ec5208eb34f635373dc29bebf0ae76f1021011e656ddcb8b97ff"
+# spec 0.6 §5（GA-16）：fuzz 的合法预算令牌使用与 golden/budget-vectors.json 相同的固定测试密钥
+TEST_BUDGET_KEY = bytes.fromhex("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f")
+BUDGET_EXP = 4102444800
+
+HASH = "8a43d88a1947d5f1f8eb0ff58397337e8402c566eb69ed7992fb702fed7b24fc"
 FUTURE_DEADLINE = "1799999999000"  # 2027-01-15，相对实验日期足够远
 EXPIRED_DEADLINE = "1000"
 ECHO = "/dubbox.conformance.v1.Echo/Echo"
@@ -41,6 +46,7 @@ ERRORS = {
     "message_too_large": ("DUBBOX_MESSAGE_TOO_LARGE", 8),
     "policy_denied": ("DUBBOX_POLICY_DENIED", 7),
     "budget_exhausted": ("DUBBOX_BUDGET_EXHAUSTED", 8),
+    "budget_invalid": ("DUBBOX_BUDGET_INVALID", 3),
     "passthrough": ("DUBBOX_SIMULATED", 2),
 }
 SPECIAL_PATHS = {
@@ -50,6 +56,13 @@ SPECIAL_PATHS = {
 }
 
 
+def budget_token(token_id):
+    payload = (f"v1;id={token_id};calls=100;bytes=16777216;cost=1000000;depth=8;"
+               f"exp={BUDGET_EXP};kid=k1")
+    sig = hmac.new(TEST_BUDGET_KEY, payload.encode("ascii"), hashlib.sha256).hexdigest()
+    return payload + ";sig=" + sig
+
+
 def base_headers(rng):
     h = {
         "dubbox-version": "1",
@@ -57,7 +70,10 @@ def base_headers(rng):
         "dubbox-schema-hash": HASH,
     }
     for k in rng.sample(OPTIONAL_HEADERS, rng.randint(0, 3)):
-        h[k] = "fz-" + "".join(rng.choices("abcdefghijklmnopqrstuvwxyz0123456789", k=rng.randint(1, 12)))
+        if k == "dubbox-budget":
+            h[k] = budget_token("fz-tok-" + "".join(rng.choices("abcdefghijklmnopqrstuvwxyz0123456789", k=8)))
+        else:
+            h[k] = "fz-" + "".join(rng.choices("abcdefghijklmnopqrstuvwxyz0123456789", k=rng.randint(1, 12)))
     for k in rng.sample(EXTRA_HEADERS, rng.randint(0, 3)):
         h[k] = "".join(rng.choices("abcXYZ0123_- .", k=rng.randint(1, 24)))
     items = list(h.items())
@@ -111,6 +127,12 @@ def make_case(i, rng):
         elif mut == "write_no_idempotency_key":
             path = CREATE
             headers.pop("dubbox-idempotency-key", None)
+        elif mut == "budget_invalid":
+            headers["dubbox-budget"] = r.choice([
+                "fz-not-a-token",
+                "v1;id=fz-bad;calls=1;bytes=1;cost=1;depth=1;exp=4102444800;kid=k1;sig=" + "0" * 64,
+                "v1;id=fz-k9;calls=1;bytes=1;cost=1;depth=1;exp=4102444800;kid=k9;sig=" + "0" * 64,
+            ])
     elif roll < 0.94:
         # 服务端策略/错误透传
         kind = "special_error"

@@ -18,7 +18,7 @@ import org.junit.jupiter.api.Test;
  * 连接级窗口限制跨流总发送量；多路复用按流轮转，大响应不饿死小响应。
  */
 class FlowControlTest {
-    private static final String HASH = "a4f44c04c3d9ec5208eb34f635373dc29bebf0ae76f1021011e656ddcb8b97ff";
+    private static final String HASH = "8a43d88a1947d5f1f8eb0ff58397337e8402c566eb69ed7992fb702fed7b24fc";
     private static final int BIG256 = 256 * 1024;
     private static final int BIG64 = 64 * 1024;
     private static H2Server server;

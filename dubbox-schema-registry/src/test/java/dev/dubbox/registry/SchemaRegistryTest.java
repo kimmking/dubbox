@@ -183,6 +183,38 @@ class SchemaRegistryTest {
         assertEquals(2, cli("verify").code());
     }
 
+    @Test
+    void writeMethodAnnotationFromDescriptor() throws Exception {
+        // 0.6 GA-19：写方法由 SourceCodeInfo 注释 `@dubbox: method-kind=write` 声明（缺省 read）
+        Path pb = Path.of("..", "spec", "conformance", "echo.pb");
+        assertTrue(Files.exists(pb), "echo.pb not found at " + pb.toAbsolutePath());
+        byte[] echo = Files.readAllBytes(pb);
+        assertEquals(java.util.Set.of("dubbox.conformance.v1.Echo/Create",
+                        "dubbox.conformance.v1.Echo/IdempotentWrite"),
+                SchemaRegistry.writeMethods(echo));
+        assertTrue(SchemaRegistry.lint(echo).isEmpty(), "echo.pb lint must be clean: " + SchemaRegistry.lint(echo));
+        // 注释语法：仅接受独立行的 write|read
+        assertTrue(SchemaRegistry.methodKindWrite("x\n  @dubbox: method-kind=write  \ny"));
+        assertFalse(SchemaRegistry.methodKindWrite("@dubbox: method-kind=Write"));
+        assertFalse(SchemaRegistry.methodKindWrite("in prose @dubbox: method-kind=write not standalone"));
+
+        // 畸形注解（同长度篡改 write→writX）→ lint 必须报 malformed
+        byte[] from = "@dubbox: method-kind=write".getBytes(StandardCharsets.UTF_8);
+        byte[] to = "@dubbox: method-kind=writX".getBytes(StandardCharsets.UTF_8);
+        assertEquals(from.length, to.length);
+        byte[] mutated = echo.clone();
+        boolean hit = false;
+        outer:
+        for (int i = 0; i + from.length <= mutated.length; i++) {
+            for (int j = 0; j < from.length; j++) if (mutated[i + j] != from[j]) continue outer;
+            System.arraycopy(to, 0, mutated, i, to.length);
+            hit = true;
+        }
+        assertTrue(hit, "annotation bytes not found in echo.pb");
+        List<String> errors = SchemaRegistry.lint(mutated);
+        assertTrue(errors.stream().anyMatch(s -> s.contains("malformed @dubbox annotation")), errors.toString());
+    }
+
     private record Res(int code, String out, String err) {}
 
     private static Res cli(String... args) {

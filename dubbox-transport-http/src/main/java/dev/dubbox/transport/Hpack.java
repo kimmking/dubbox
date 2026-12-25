@@ -48,6 +48,22 @@ final class Hpack {
         return responseHeaders(GRPC_RESPONSE_HEADERS, contentLength);
     }
 
+    /** 幂等重放命中（spec 0.6 §6.1）：unary 响应头追加 `dubbox-idempotent-replay: true`（字面量不索引，新名）。 */
+    static byte[] responseHeadersWithReplay(int contentLength, boolean grpc) {
+        byte[] base = grpc ? grpcResponseHeaders(contentLength) : responseHeaders(contentLength);
+        byte[] name = "dubbox-idempotent-replay".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        byte[] value = "true".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        byte[] out = java.util.Arrays.copyOf(base, base.length + 2 + name.length + 1 + value.length);
+        int p = base.length;
+        out[p++] = 0x00; // literal without indexing, new name
+        out[p++] = (byte) name.length;
+        System.arraycopy(name, 0, out, p, name.length);
+        p += name.length;
+        out[p++] = (byte) value.length;
+        System.arraycopy(value, 0, out, p, value.length);
+        return out;
+    }
+
     private static byte[] responseHeaders(byte[] base, int contentLength) {
         byte[] cl = Integer.toString(contentLength).getBytes(java.nio.charset.StandardCharsets.US_ASCII);
         byte[] out = new byte[base.length + 3 + cl.length];

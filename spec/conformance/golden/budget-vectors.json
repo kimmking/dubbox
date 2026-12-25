@@ -1,0 +1,40 @@
+{
+  "note": "spec 0.6 §5 预算令牌 v1 测试向量（固定测试密钥，仅用于规范/测试；生产密钥由控制面分发，禁止复用）。validate.py 重算签名校验本文件自洽；cases.json 的 dubbox-budget 使用同一密钥签发的令牌。",
+  "key_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "kid": "k1",
+  "test_only": true,
+  "vectors": [
+    {
+      "name": "valid",
+      "token": "v1;id=tok-budget-3;calls=3;bytes=1048576;cost=500000;depth=3;exp=4102444800;kid=k1;sig=89ef6d6191d6fff4676e60b11181547f21c4be555dcb89f52d3537ee4fb4cb3b",
+      "id": "tok-budget-3",
+      "kid": "k1",
+      "exp": 4102444800,
+      "expect": "valid"
+    },
+    {
+      "name": "expired",
+      "token": "v1;id=tok-budget-3;calls=3;bytes=1048576;cost=500000;depth=3;exp=1600000000;kid=k1;sig=4960e3de2b306caf5d5206ac47d02fcccc564a89e6e4d1f749c87b0fbb651c3b",
+      "id": "tok-budget-3",
+      "kid": "k1",
+      "exp": 1600000000,
+      "expect": "expired"
+    },
+    {
+      "name": "bad_signature",
+      "token": "v1;id=tok-budget-3;calls=3;bytes=1048576;cost=500000;depth=3;exp=4102444800;kid=k1;sig=4960e3de2b306caf5d5206ac47d02fcccc564a89e6e4d1f749c87b0fbb651c3b",
+      "id": "tok-budget-3",
+      "kid": "k1",
+      "exp": 4102444800,
+      "expect": "bad_signature"
+    },
+    {
+      "name": "unknown_kid",
+      "token": "v1;id=tok-budget-3;calls=3;bytes=1048576;cost=500000;depth=3;exp=4102444800;kid=k9;sig=77e7192f4ddae01642536beae4f5164e3ecf8e3621a0bfb458998305b38df7b8",
+      "id": "tok-budget-3",
+      "kid": "k9",
+      "exp": 4102444800,
+      "expect": "unknown_kid"
+    }
+  ]
+}

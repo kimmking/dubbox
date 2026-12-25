@@ -38,7 +38,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * <p>依赖仅 dubbox-core / dubbox-transport-http + JDK；mTLS 使用 dubbox-transport-http/certs。
  */
 public final class ShadowReplay {
-    private static final String HASH = "a4f44c04c3d9ec5208eb34f635373dc29bebf0ae76f1021011e656ddcb8b97ff";
+    private static final String HASH = "8a43d88a1947d5f1f8eb0ff58397337e8402c566eb69ed7992fb702fed7b24fc";
     private static final String SERVICE = "shadow.v1.OrderService";
     private static final String GET_ORDER = SERVICE + "/GetOrder";
     private static final String CREATE_ORDER = SERVICE + "/CreateOrder";

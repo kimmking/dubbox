@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Dubbox/1 conformance 校验器（spec 0.3）。
+"""Dubbox/1 conformance 校验器（spec 0.6）。
 
 做什么：
 1. accept/accept_bridge 用例：请求头集必须通过 envelope-headers.schema.json；
@@ -12,10 +12,14 @@
 用法：python3 validate.py（需 jsonschema ≥4，离线可用）
 输出：逐用例 PASS/FAIL，最后汇总；退出码非 0 表示夹具自身不一致。
 """
+import hashlib
+import hmac
 import json
 import pathlib
+import re
 import struct
 import sys
+import time
 
 HERE = pathlib.Path(__file__).parent
 ENVELOPE_SCHEMA = HERE.parent / "schema" / "envelope-headers.schema.json"
@@ -47,6 +51,8 @@ REGISTRY = {
     "DUBBOX_PRINCIPAL_CLIENT_SUPPLIED": ("permission_denied", 7, 403),
     "DUBBOX_POLICY_DENIED": ("permission_denied", 7, 403),
     "DUBBOX_BUDGET_EXHAUSTED": ("resource_exhausted", 8, 429),
+    "DUBBOX_BUDGET_INVALID": ("invalid_argument", 3, 400),
+    "DUBBOX_IDEMPOTENCY_CONFLICT": ("already_exists", 6, 409),
     "DUBBOX_UNKNOWN_METHOD": ("not_found", 5, 404),
     "DUBBOX_UNAVAILABLE": ("unavailable", 14, 503),
     "DUBBOX_MESSAGE_TOO_LARGE": ("resource_exhausted", 8, 413),
@@ -64,6 +70,70 @@ def load(path):
 
 def validator_errors(validator, instance):
     return list(validator.iter_errors(instance))
+
+
+BUDGET_VECTORS = HERE / "golden" / "budget-vectors.json"
+
+
+def verify_budget_vectors(cases):
+    """0.6 GA-16：重算 golden/budget-vectors.json 的 HMAC（固定测试密钥），并核对 cases.json 的预算令牌自洽。"""
+    problems = []
+    doc = load(BUDGET_VECTORS)
+    key = bytes.fromhex(doc["key_hex"])
+    known_kids = {doc["kid"]}
+    now = int(time.time())
+
+    def evaluate(token):
+        if ";sig=" not in token:
+            return "malformed"
+        payload, sig = token.rsplit(";sig=", 1)
+        parts = payload.split(";")
+        if not parts or parts[0] != "v1" or len(parts) != 8:
+            return "malformed"
+        fields = {}
+        for part, name in zip(parts[1:], ("id", "calls", "bytes", "cost", "depth", "exp", "kid")):
+            if "=" not in part:
+                return "malformed"
+            k, v = part.split("=", 1)
+            if k != name:
+                return "malformed"
+            fields[k] = v
+        if len(sig) != 64 or any(c not in "0123456789abcdef" for c in sig):
+            return "malformed"
+        if not (1 <= len(fields["id"]) <= 128) or not re.fullmatch(r"[A-Za-z0-9._-]{1,32}", fields["kid"]):
+            return "malformed"
+        if not all(fields[k].isdigit() and len(fields[k]) <= 18
+                   for k in ("calls", "bytes", "cost", "depth", "exp")):
+            return "malformed"
+        if fields["kid"] not in known_kids:
+            return "unknown_kid"
+        want = hmac.new(key, payload.encode("ascii"), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(want, sig):
+            return "bad_signature"
+        if now > int(fields["exp"]) + 30:
+            return "expired"
+        return "valid"
+
+    for v in doc["vectors"]:
+        got = evaluate(v["token"])
+        if got != v["expect"]:
+            problems.append(f"budget vector {v['name']}: got {got}, expect {v['expect']}")
+        fields = dict(p.split("=", 1) for p in v["token"].split(";")[:8] if "=" in p)
+        if v.get("id") and fields.get("id") != v["id"]:
+            problems.append(f"budget vector {v['name']}: id field {fields.get('id')} != {v['id']}")
+        if v.get("exp") and int(fields.get("exp", -1)) != int(v["exp"]):
+            problems.append(f"budget vector {v['name']}: exp field mismatch")
+
+    for case in cases:
+        tok = (case.get("request") or {}).get("headers", {}).get("dubbox-budget")
+        if tok is None:
+            continue
+        if case.get("id") in ("budget_invalid_signature", "budget_expired", "budget_unknown_kid"):
+            continue  # 负向用例令牌故意非法/过期/未知 kid
+        got = evaluate(tok)
+        if got != "valid":
+            problems.append(f"case {case['id']}: dubbox-budget token not valid under conformance test key ({got})")
+    return problems
 
 
 def main() -> int:
@@ -166,6 +236,12 @@ def main() -> int:
         if msgs:
             failures.append((cid, msgs))
 
+    # 预算令牌测试向量与用例令牌（0.6 GA-16）
+    bv = verify_budget_vectors(spec["cases"])
+    for msg in bv:
+        print("FAIL:", msg)
+    failures.extend(bv)
+
     # 黄金帧
     g = spec["golden"]
     msg = bytes.fromhex(g["message_hex"])
@@ -177,6 +253,7 @@ def main() -> int:
         if frame.hex() != want:
             failures.append(f"golden/{name} 与 golden.message_hex 不一致")
 
+    print(f"budget vectors: {len(load(BUDGET_VECTORS)['vectors'])} vectors checked")
     print(f"{'case':34s} {'kind':14s} result")
     print("-" * 60)
     for cid, kind, ok, msg in results:

@@ -203,7 +203,7 @@ class XdsEndpointClientTest {
                     .backoff(0, 0)
                     .build();
             CallContext ctx = CallContext.builder(System.currentTimeMillis() + 60_000)
-                    .schemaHash("a4f44c04c3d9ec5208eb34f635373dc29bebf0ae76f1021011e656ddcb8b97ff").build();
+                    .schemaHash("8a43d88a1947d5f1f8eb0ff58397337e8402c566eb69ed7992fb702fed7b24fc").build();
             gov.call(SERVICE + "/GetOrder", ctx, new byte[]{1});
 
             fake.send(update(cla(SERVICE, locality("z", 0,

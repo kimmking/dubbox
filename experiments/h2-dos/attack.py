@@ -25,7 +25,7 @@ import time
 from collections import OrderedDict
 
 PREFACE = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"
-HASH = "a4f44c04c3d9ec5208eb34f635373dc29bebf0ae76f1021011e656ddcb8b97ff"
+HASH = "8a43d88a1947d5f1f8eb0ff58397337e8402c566eb69ed7992fb702fed7b24fc"
 
 GOAWAY_PROTOCOL_ERROR = 0x01
 GOAWAY_COMPRESSION_ERROR = 0x09

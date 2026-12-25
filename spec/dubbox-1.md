@@ -1,7 +1,7 @@
-# Dubbox/1 线上协议规范 0.5（草案）
+# Dubbox/1 线上协议规范 0.6（草案）
 
-> 状态：**主题 12（2026-12-26）0.5 修订**：规范洁净室复现（隔离实现者仅读 `spec/`，用 Node 标准库实现 server，中立 `runner.py` 22/22 全过）。固定 `dubbox-schema-hash` 口径与 Echo 契约 `echo.proto`/`echo.pb`；澄清错误 trailer 头名（`dubbox-error-fix-hint`）与 `retry_after_ms` 双位置写出、成功流末尾 trailers、`grpc-timeout` 与 `dubbox-deadline` 取更严、`DUBBOX_SIMULATED` 注册、`message_too_large` 的 `actual_bytes` 原始请求体口径、§8 Echo 演示端点与 runner 契约；缺口与处置见 `experiments/p12-cleanroom/SPEC-GAPS.md`。
-> 历史：**主题 11（2026-12-25）0.4 修订**：§2 规则 4 补全「默认 4 MiB 单消息上限不受策略源装配约束」与「并发流上限服务端强制（`RST_STREAM(REFUSED_STREAM)`）」，新增 §2 规则 5「抗 DoS 默认限额」；**P1.3 阶段 0.3 修订**（2026-12-23）：新增 `DUBBOX_MESSAGE_TOO_LARGE` 与 `DUBBOX_RATE_LIMITED`，并定义 §4.5 策略限额的数据面执行语义。对应白皮书 6.3/6.11 节与 ADR-02/ADR-07。
+> 状态：**0.6 修订（2026-12-26）**：关闭 A 组设计决策——预算令牌 HMAC-SHA256 / `kid` / `exp` / 30s 偏差与 `DUBBOX_BUDGET_INVALID`（GA-16）；写方法 descriptor 注释注解 `@dubbox: method-kind=write`（GA-19）；gRPC 形态响应 `:status` 恒 200（GA-21）；信封多违规判定固定优先级（GA-22）；幂等重放契约与 `DUBBOX_IDEMPOTENCY_CONFLICT`（GA-23）；限流重试容差统一为 `1..ceil(1000/limit_qps)`（GA-03）；§8 覆盖边界声明与验证锚点表（GA-01/GA-25）；资料性附录 A HTTP/3 映射。`cases.json` 22 → 28 个规范性用例；真人洁净室复验（GA-24）记为排期项，不阻塞 0.6。
+> 历史：**0.5（主题 12，2026-12-26）**：规范洁净室复现（隔离实现者仅读 `spec/`，用 Node 标准库实现 server，中立 `runner.py` 22/22 全过）。固定 `dubbox-schema-hash` 口径与 Echo 契约 `echo.proto`/`echo.pb`；澄清错误 trailer 头名（`dubbox-error-fix-hint`）与 `retry_after_ms` 双位置写出、成功流末尾 trailers、`grpc-timeout` 与 `dubbox-deadline` 取更严、`DUBBOX_SIMULATED` 注册、`message_too_large` 的 `actual_bytes` 原始请求体口径、§8 Echo 演示端点与 runner 契约；缺口与处置见 `experiments/p12-cleanroom/SPEC-GAPS.md`。**主题 11（2026-12-25）0.4 修订**：§2 规则 4 补全「默认 4 MiB 单消息上限不受策略源装配约束」与「并发流上限服务端强制（`RST_STREAM(REFUSED_STREAM)`）」，新增 §2 规则 5「抗 DoS 默认限额」；**P1.3 阶段 0.3 修订**（2026-12-23）：新增 `DUBBOX_MESSAGE_TOO_LARGE` 与 `DUBBOX_RATE_LIMITED`，并定义 §4.5 策略限额的数据面执行语义。对应白皮书 6.3/6.11 节与 ADR-02/ADR-07。
 > 本文中的 **MUST / MUST NOT / SHOULD / MAY** 依 RFC 2119 解释。
 > 规范性配套：`schema/`（信封头与错误体 JSON Schema）、`conformance/`（与语言无关的一致性夹具）。
 
@@ -30,7 +30,7 @@ Dubbox/1 **不定义帧格式**，只定义「在 HTTP 上怎么用」：路径�
 规范性规则：
 
 1. `{package}.{Service}` 为 proto fully-qualified service name，`{Method}` 为 PascalCase 方法名；服务端 MUST 以 descriptor（而非扫描/注册表）为路由唯一真源。
-2. 三种形态共享同一套信封头与错误语义；编码差异 MUST NOT 改变错误语义（**状态码不得分叉**——E3 实测 Dubbo Triple JSON 路径 `500` 与 gRPC 码不一致，属反例，Dubbox 服务端 MUST 遵守第 5 节映射表）。
+2. 三种形态共享同一套信封头与错误语义；编码差异 MUST NOT 改变错误语义（**状态码不得分叉**——E3 实测 Dubbo Triple JSON 路径 `500` 与 gRPC 码不一致，属反例，Dubbox 服务端 MUST 遵守第 5 节映射表）。0.6 明确（GA-21）：**gRPC 兼容形态的成功与错误响应 HTTP `:status` MUST 恒为 `200`**，错误只由 trailers / trailers-only 承载（§4.4）；HTTP 状态码（§4.1）仅在 JSON 映射形态作为错误状态承载（及客户端映射层投影）。
 3. 消息帧：Binary 与 gRPC 兼容形态使用 gRPC 帧封装（1 字节压缩标志 + 4 字节大端长度 + 消息字节）；JSON 形态 unary 不加帧前缀，server-stream 使用 SSE（`data:` 行）。
 4. 单消息上限默认 **4 MiB**（`DubboxPolicy.max_message_bytes`，超限语义见 §4.5；**未装配策略源时同样生效**）、单连接并发流上限默认 **100**（抗 DoS 默认值，不受策略放宽；服务端 MUST 在 `SETTINGS_MAX_CONCURRENT_STREAMS` 宣告并在超限时以 `RST_STREAM(REFUSED_STREAM)` 拒绝新流，不得为其分配状态或启动 handler 线程）。
 5. **抗 DoS 默认限额**（服务端 MUST 强制执行，行为可观察）：
@@ -50,8 +50,8 @@ Dubbox/1 **不定义帧格式**，只定义「在 HTTP 上怎么用」：路径�
 |---|---|---|---|
 | `dubbox-version` | MUST | `1`（当前大版本） | 缺失：`INVALID_ARGUMENT` / `DUBBOX_VERSION_REQUIRED`；不支持的大版本：`400` / `DUBBOX_VERSION_UNSUPPORTED` |
 | `dubbox-deadline` | MUST | Unix 毫秒绝对时间，10 进制；若同时携带 gRPC 兼容头 `grpc-timeout`（数字+单位 `H/M/S/m/u/n`），有效截止时间取二者更早者（0.5 澄清，GA-13） | 缺失：`DUBBOX_DEADLINE_REQUIRED`；过期：`DEADLINE_EXCEEDED` / `DUBBOX_DEADLINE_EXPIRED`；非整数：`DUBBOX_DEADLINE_INVALID` |
-| `dubbox-schema-hash` | MUST | 服务 descriptor 的 SHA-256 小写 hex（64 字符）；**口径自 0.5 起固定**：对包含该服务的整份 FileDescriptorSet 字节取 SHA-256（即 `protoc --proto_path=<root> --include_source_info --descriptor_set_out=<out>.pb <path>.proto` 的产物字节；同一 descriptor set 内多服务共享同一 hash）。规范配套契约：`conformance/echo.proto` → `conformance/echo.pb`（复现命令 `conformance/build_echo.sh`，hash `a4f44c04c3d9ec5208eb34f635373dc29bebf0ae76f1021011e656ddcb8b97ff`，已登记 `spec/registry.json` 并纳入 CI verify 门禁） | 缺失：`DUBBOX_SCHEMA_HASH_REQUIRED`；不一致：`DUBBOX_SCHEMA_MISMATCH`（metadata 带 `expected_hash`/`actual_hash`） |
-| `dubbox-idempotency-key` | 写方法 MUST | 非空字符串，建议 ≤128 字符 | 写方法缺失：`DUBBOX_IDEMPOTENCY_KEY_REQUIRED`；同键重复调用 MUST 幂等 |
+| `dubbox-schema-hash` | MUST | 服务 descriptor 的 SHA-256 小写 hex（64 字符）；**口径自 0.5 起固定**：对包含该服务的整份 FileDescriptorSet 字节取 SHA-256（即 `protoc --proto_path=<root> --include_source_info --descriptor_set_out=<out>.pb <path>.proto` 的产物字节；同一 descriptor set 内多服务共享同一 hash）。规范配套契约：`conformance/echo.proto` → `conformance/echo.pb`（复现命令 `conformance/build_echo.sh`，hash `8a43d88a1947d5f1f8eb0ff58397337e8402c566eb69ed7992fb702fed7b24fc`，已登记 `spec/registry.json` 并纳入 CI verify 门禁） | 缺失：`DUBBOX_SCHEMA_HASH_REQUIRED`；不一致：`DUBBOX_SCHEMA_MISMATCH`（metadata 带 `expected_hash`/`actual_hash`） |
+| `dubbox-idempotency-key` | 写方法 MUST | 非空字符串，建议 ≤128 字符 | 写方法缺失：`DUBBOX_IDEMPOTENCY_KEY_REQUIRED`；同键重复调用 MUST 幂等（0.6 重放/冲突契约见 §6.1） |
 | `dubbox-budget` | Agent 调用 MUST | 见第 5 节令牌文法 | 缺失、验签失败、超限见第 5 节 |
 | `dubbox-principal` | MUST NOT 由客户端设置 | SPIFFE ID（`spiffe://…`） | 客户端自设：`DUBBOX_PRINCIPAL_CLIENT_SUPPLIED`；服务端只认传输层（mTLS）注入值 |
 | `dubbox-tenant` | MAY | 非空字符串 | 网关注入；服务端不作为业务路由依据 |
@@ -65,6 +65,7 @@ Dubbox/1 **不定义帧格式**，只定义「在 HTTP 上怎么用」：路径�
 2. `dubbox-principal` 只由传输层写入；任何应用层自设 MUST 拒绝。缺省 mTLS 时该头 MUST 不存在。
 3. `traceparent`/`tracestate` 按 W3C Trace Context 透传，Dubbox 不另造追踪头。
 4. 对 gRPC / Connect / gRPC-Web 客户端，信封头 MUST 表现为普通 HTTP 头：不破坏任何既有客户端（E1 50/50 证据）；存量服务端（未实现信封校验，如 Dubbo Triple）MAY 忽略全部 `dubbox-*` 头，见第 7 节迁移。
+5. **多违规判定优先级**（0.6，GA-22）：同一请求存在多个信封违规时，服务端 MUST 按以下固定顺序判定并只返回首个违规：`dubbox-principal` 客户端自设 → 未知 `dubbox-*` 头 → `dubbox-version` 缺失/不支持 → `dubbox-deadline` 缺失/非法/过期 → `dubbox-schema-hash` 缺失/不一致 → 写方法缺 `dubbox-idempotency-key`。信封校验通过后依次执行预算令牌验签（§5）、拦截器、策略 `deny`、`max_message_bytes`、`max_qps_per_principal` 与 handler（§4.5 第 3 条）；夹具只断言表内首个违规的 reason，不依赖实现内部检查顺序。
 
 ## 4. 错误模型
 
@@ -96,6 +97,8 @@ Dubbox/1 **不定义帧格式**，只定义「在 HTTP 上怎么用」：路径�
 | `DUBBOX_PRINCIPAL_CLIENT_SUPPLIED` | `PERMISSION_DENIED`(7) | 403 | — |
 | `DUBBOX_POLICY_DENIED` | `PERMISSION_DENIED`(7) | 403 | `policy_id`、`fix_hint` |
 | `DUBBOX_BUDGET_EXHAUSTED` | `RESOURCE_EXHAUSTED`(8) | 429 | `scope`、`limit`、`retry_after_ms` |
+| `DUBBOX_BUDGET_INVALID` | `INVALID_ARGUMENT`(3) | 400 | `cause`（`malformed` / `unknown_kid` / `bad_signature` / `expired`）、`token_id`（可解析时） |
+| `DUBBOX_IDEMPOTENCY_CONFLICT` | `ALREADY_EXISTS`(6) | 409 | `method`（全限定方法名，无前导 `/`）、`key` |
 | `DUBBOX_UNKNOWN_METHOD` | `NOT_FOUND`(5) | 404 | `method`（全限定方法名，无前导 `/`） |
 | `DUBBOX_UNAVAILABLE` | `UNAVAILABLE`(14) | 503 | `method`（可选） |
 | `DUBBOX_MESSAGE_TOO_LARGE` | `RESOURCE_EXHAUSTED`(8) | 413 | `limit_bytes`、`actual_bytes` |
@@ -129,7 +132,7 @@ Dubbox/1 **不定义帧格式**，只定义「在 HTTP 上怎么用」：路径�
 - JSON 形态：HTTP 状态码按 4.3 映射，body 为错误体 JSON。
 - 禁止「裸错误串」：任何形态的 MUST 至少可解析出 `code`、`grpc`、`retryable`、`fix_hint`。
 - 成功流式响应（0.5 澄清，GA-14）：unary / server-stream / client-stream / bidi 成功响应均以 trailing HEADERS 结束并携带 `grpc-status: 0`（DATA 帧不以 END_STREAM 代替成功 trailers），与 errors trailers-only 形态对称；`runner.py` 以此为流完成判据。
-- gRPC 形态错误写出口径（0.5 澄清，GA-07/GA-08）：trailers/trailers-only 头名为 `grpc-status`、`grpc-message`、`dubbox-error-code`、`dubbox-error-retryable`、`dubbox-error-retry-after-ms`、`dubbox-error-fix-hint`、`dubbox-error-details-<key>`；`DUBBOX_RATE_LIMITED` 与 `DUBBOX_BUDGET_EXHAUSTED` 同时把 `retry_after_ms` 写入顶层头与 details（同值，字符串化）；`fix_hint` 写入 `dubbox-error-fix-hint`；成功与错误的 gRPC 形态 `:status` 取 200（GA-21 仍开放为跨实现设计决策，runner 不强制）。
+- gRPC 形态错误写出口径（0.5 澄清，GA-07/GA-08；0.6 关闭 GA-21）：trailers/trailers-only 头名为 `grpc-status`、`grpc-message`、`dubbox-error-code`、`dubbox-error-retryable`、`dubbox-error-retry-after-ms`、`dubbox-error-fix-hint`、`dubbox-error-details-<key>`；`DUBBOX_RATE_LIMITED` 与 `DUBBOX_BUDGET_EXHAUSTED` 同时把 `retry_after_ms` 写入顶层头与 details（同值，字符串化）；`fix_hint` 写入 `dubbox-error-fix-hint`；**gRPC 兼容形态的成功与错误响应 `:status` MUST 恒为 `200`**（trailers-only 措辞下即 HTTP 状态码不承载错误语义；HTTP 状态码由 §4.1 在 JSON 形态与客户端映射层投影）。
 
 **4.4.1 客户端对 trailer 头的容错读取（0.3 增补，三语言 SDK 同口径）**
 
@@ -152,34 +155,52 @@ Dubbox/1 **不定义帧格式**，只定义「在 HTTP 上怎么用」：路径�
 控制面 `DubboxPolicy` 的两个限额字段在 0.3 起**必须由数据面执行**（0.1/0.2 只解析与持久化）：
 
 1. **`max_message_bytes`**（单条消息字节上限，默认 4 MiB）：服务端 MUST 在解码/调用 handler 之前检查请求体长度，超限 → `DUBBOX_MESSAGE_TOO_LARGE`（`RESOURCE_EXHAUSTED`(8) / HTTP 413 / `retryable=false`），metadata MUST 带 `limit_bytes`、`actual_bytes`，`fix_hint` 必填（"拆分消息或由控制面提高上限"）。客户端 SHOULD 在发送前做同口径预检，省一次网络往返。0.5 澄清（GA-04）：`actual_bytes` 按 HTTP 请求体实收原始字节计（不含 HTTP/2 帧头，也不扣除 5 字节 gRPC 前缀；度量夹具直接发送的 5 MiB 零字节体即 `5242880`），超限块必须丢弃而不累积进内存，并在观察 END_STREAM/RST 得到完整实收长度后返回错误。
-2. **`max_qps_per_principal`**（方法级、每 principal 每秒请求配额；0 = 不限）：令牌桶容量 = 配额、补充速率 = 配额/秒；超限 → `DUBBOX_RATE_LIMITED`（`RESOURCE_EXHAUSTED`(8) / HTTP 429 / `retryable=true`），metadata MUST 带 `limit_qps`、`retry_after_ms`（补足 1 个令牌所需毫秒数，向上取整，≥1）。**配额是拒绝而不是排队**：不得阻塞调用等待令牌。0.5 澄清（GA-03）：空桶时 `retry_after_ms=ceil(1000/limit_qps)`（`limit_qps=50` 为 20 ms）；顺序调用期间若已有部分补充，执行器对顶层 `dubbox-error-retry-after-ms` 头接受 `1..20`，夹具 `details.retry_after_ms` 仍按精确 `"20"` 断言。无 principal 的明文一致性场景使用统一匿名计数键（GA-20）。
-3. **判定顺序**（先廉价后昂贵）：信封校验 → 方法 `deny` → `max_message_bytes` → `max_qps_per_principal` → handler。三者的客户端行为不同：`DUBBOX_POLICY_DENIED` 与 `DUBBOX_MESSAGE_TOO_LARGE` 不重试；`DUBBOX_RATE_LIMITED` 是否自动重试取决于 `retryable` 与策略 `retryable_codes`（预算作者权，客户端不擅自重试）。
+2. **`max_qps_per_principal`**（方法级、每 principal 每秒请求配额；0 = 不限）：令牌桶容量 = 配额、补充速率 = 配额/秒；超限 → `DUBBOX_RATE_LIMITED`（`RESOURCE_EXHAUSTED`(8) / HTTP 429 / `retryable=true`），metadata MUST 带 `limit_qps`、`retry_after_ms`（补足 1 个令牌所需毫秒数，向上取整，≥1）。**配额是拒绝而不是排队**：不得阻塞调用等待令牌。0.5 澄清（GA-03），0.6 统一（GA-03 关闭）：空桶时 `retry_after_ms = ceil(1000 / limit_qps)`（`limit_qps=50` 为 20 ms）；顺序调用期间若已有部分补充，执行器 MUST 让顶层 `dubbox-error-retry-after-ms` 头与 details `retry_after_ms` 同值且落在 `1..ceil(1000 / limit_qps)` 闭区间（`limit_qps=50` 即 `1..20`），不得要求固定值 20。无 principal 的明文一致性场景使用统一匿名计数键（GA-20）。
+3. **判定顺序**（先廉价后昂贵，0.6 对齐 GA-22）：信封校验（§3 规则 5 优先级）→ 预算令牌验签（§5，`DUBBOX_BUDGET_INVALID`）→ 方法 `deny` → `max_message_bytes` → `max_qps_per_principal` → handler（拦截器挂接点在信封通过后、`deny` 之前）。三者的客户端行为不同：`DUBBOX_POLICY_DENIED` 与 `DUBBOX_MESSAGE_TOO_LARGE` 不重试；`DUBBOX_RATE_LIMITED` 是否自动重试取决于 `retryable` 与策略 `retryable_codes`（预算作者权，客户端不擅自重试）。
 4. 策略快照限额（`DubboxPolicy.max_message_bytes` 收紧值、`max_qps_per_principal`）在装配了 `PolicySource`（xDS / 静态缓存）时生效；未装配策略源时默认单消息上限 4 MiB 仍然生效（§2 规则 4），两者取更严者。`max_qps_per_principal` 的计数键是「方法 × principal」，principal 只取传输层注入值（§3），不可被 `dubbox-principal` 头伪造。
 
 ## 5. 预算令牌（`dubbox-budget`）
 
-文法（E4 实现即此形态）：
+文法（0.6，GA-16 关闭；字段顺序固定、全部必填）：
 
 ```
-dubbox-budget = "v1" ";" "id=" token-id ";" "calls=" 1*DIGIT ";" "bytes=" 1*DIGIT ";"
-                "cost=" 1*DIGIT ";" "depth=" 1*DIGIT ";" "sig=" 64*HEXDIG
-sig = HMAC-SHA256(控制面密钥, 前述字段规范序列化)
+dubbox-budget = "v1;id=" token-id ";calls=" 1*DIGIT ";bytes=" 1*DIGIT ";cost=" 1*DIGIT
+                ";depth=" 1*DIGIT ";exp=" 1*DIGIT ";kid=" key-id ";sig=" 64HEXDIG
+token-id = 1*128 非空可打印 ASCII（不含 ";"）
+key-id   = 1*32 (ALPHA / DIGIT / "." / "_" / "-")
+sig      = 小写 hex(HMAC-SHA256(密钥[kid], "sig=" 之前的整个 ASCII 序列化串))
 ```
+
+字段语义：`id` 令牌标识（≤128 字符）；`calls` 调用次数上限、`bytes` 累计请求字节上限、`cost` 成本单位上限、`depth` 允许递归深度；`exp` 过期 Unix 秒；`kid` 密钥标识；`sig` 签名。规范序列化串为 `v1;id=…;calls=…;bytes=…;cost=…;depth=…;exp=…;kid=…`（不含 `;sig=` 及签名值）。测试固定向量：密钥 32 字节 `000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f`、`kid=k1`，正/负向量见 `conformance/golden/budget-vectors.json`（`validate.py` 用同表重算 HMAC 并断言 `cause`）。
 
 规则：
 
-1. 签发只发生在控制面/网关；数据面（SDK/服务端）MUST 校验签名并扣减，MUST NOT 签发。
-2. `calls`（调用数）、`bytes`（累计请求字节）、`cost`（成本单位）、`depth`（允许的递归深度）任一超限 → `DUBBOX_BUDGET_EXHAUSTED`（429/`RESOURCE_EXHAUSTED`），metadata MUST 带 `scope`（`calls|bytes|cost|depth`）、`limit`、`retry_after_ms`，且 `fix_hint` 必填。
-3. `depth` 在信封中**逐跳递减**；减至 0 后的再调用 MUST 拒绝（scope=depth）。跨服务调用环的全局检测属控制面职责（trace 图），不在单进程 SDK 内实现。
-4. 扣减在数据面完成；`retryable` 语义：预算超限 MUST 为 `false`（重试不会恢复预算），`retry_after_ms` 指向新令牌/配额窗口。
-5. （0.5 澄清，仅一致性夹具；GA-15/GA-17）Echo 演示端点的预算错误 `details.policy_id` 取 `budget:<token-id>`，`retry_after_ms` 固定 1000；`Budget` 始终拒绝，`BudgetCalls` 按「端点 × 令牌 id」在进程内计数（`calls=N` 前 N 次成功，其后稳定拒绝）。令牌 HMAC 的密钥分发、规范序列化与跨进程重放/计数作用域仍是主题 16 设计决策（GA-16/GA-17）。
+1. 签发只发生在控制面/网关；数据面（SDK/服务端）MUST 校验签名并扣减，MUST NOT 签发。密钥分发、轮换与吊销由控制面负责，数据面只读 `kid → 密钥` 映射；实现建议每 `kid` 随机 ≥32 字节并支持并存多 `kid`（非规范性建议）。
+2. 验签规则（0.6，GA-16）：服务端 MUST 按 `kid` 查密钥校验 HMAC-SHA256（常量时间比较）并检查 `exp`：允许 ≤30s 时钟偏差（`now > exp + 30` 才判过期）。任一失败 → `DUBBOX_BUDGET_INVALID`（`INVALID_ARGUMENT`(3) / HTTP 400 / `retryable=false`），metadata MUST 带 `cause`（`malformed` | `unknown_kid` | `bad_signature` | `expired`）及可解析时的 `token_id`，`fix_hint` 必填（"Request a fresh dubbox-budget token from the control plane; do not edit or reuse expired tokens."）。字段缺失/顺序错误/数字非法/`kid` 或 `sig` 字面非法 → `cause=malformed`；`kid` 不在服务端密钥表（含服务端未配置任何密钥）→ `cause=unknown_kid` 且 MUST fail-closed；签名不符 → `cause=bad_signature`；过期 → `cause=expired`。数据面 MUST NOT 在验签失败时调用 handler。
+3. `calls`（调用数）、`bytes`（累计请求字节）、`cost`（成本单位）、`depth`（允许的递归深度）任一超限 → `DUBBOX_BUDGET_EXHAUSTED`（429/`RESOURCE_EXHAUSTED`），metadata MUST 带 `scope`（`calls|bytes|cost|depth`）、`limit`、`retry_after_ms`，且 `fix_hint` 必填。
+4. `depth` 在信封中**逐跳递减**；减至 0 后的再调用 MUST 拒绝（scope=depth）。跨服务调用环的全局检测属控制面职责（trace 图），不在单进程 SDK 内实现。
+5. 扣减在数据面完成；`retryable` 语义：预算超限 MUST 为 `false`（重试不会恢复预算），`retry_after_ms` 指向新令牌/配额窗口。
+6. （0.5 澄清，0.6 GA-15/GA-16/GA-17 收口）Echo 演示端点的预算错误 `details.policy_id` 取 `budget:<token-id>`，`retry_after_ms` 固定 1000；`Budget` 始终拒绝，`BudgetCalls` 按「端点 × 令牌 id」在进程内计数（`calls=N` 前 N 次成功，其后稳定拒绝）；`ConformanceServer` 配置固定测试密钥 `kid=k1`，夹具携带合法令牌（`exp=4102444800`）或针对性负向量（`bad_signature` / `expired`）。令牌计数作用域（"端点 × 令牌 id"）仅用于一致性演示端点；生产跨副本扣减作用域仍属控制面/存储设计（主题 16 后续）。
 
 ## 6. 幂等、重试与安全默认
 
-1. **写调用**（生成、修改、删除语义的方法，由 descriptor 注解声明）缺 `dubbox-idempotency-key` 时服务端 MUST 拒绝（`DUBBOX_IDEMPOTENCY_KEY_REQUIRED`），且该调用不参与任何自动重试。
+1. **写调用**（生成、修改、删除语义的方法，由 descriptor 注释注解 `@dubbox: method-kind=write` 声明，默认 read；见 §8 与 `SchemaRegistry.writeMethods`）缺 `dubbox-idempotency-key` 时服务端 MUST 拒绝（`DUBBOX_IDEMPOTENCY_KEY_REQUIRED`），且该调用不参与任何自动重试。
 2. `dubbox-retry-budget` 缺省 10%；重试只允许幂等调用或带幂等键的写调用。
 3. `dubbox-principal` 仅由传输层注入；`dubbox-tenant`/`dubbox-delegation` 由网关注入，服务端 MUST 记录 Ledger（元数据 + 分类 + 哈希，不落 payload 原文）。
 4. 反序列化只认 schema 声明类型；不存在动态类型实例化。
+
+### 6.1 幂等重放契约（0.6，GA-23 关闭）
+
+写方法在同键重复调用时按以下契约执行（适用于三种形态；`dubbox-idempotent-replay` 为响应头，不在 §3 请求信封头表内）：
+
+1. **作用域键**：存储键 MUST 至少包含 `principal`、`tenant`（缺省为空）、全限定 `method` 与 `dubbox-idempotency-key`（规范拼法 `principal|tenant|method|key`）；不同 principal/方法即使用相同 key 也不得串用重放结果。
+2. **载荷指纹**：`fingerprint = SHA-256(原始请求体字节)`（不解析、不含传输帧前缀；gRPC 形态取 gRPC 帧内消息字节）。
+3. **重放**：同作用域键且指纹一致、存在首个成功结果时，服务端 MUST 直接返回该成功结果（不再执行 handler），并在 unary 响应初始 HEADERS（gRPC 形态）或 HTTP 响应头（JSON 形态）携带 `dubbox-idempotent-replay: true`；首个成功响应 MUST NOT 携带该头。
+4. **冲突**：同作用域键但指纹不同 → 服务端 MUST 返回 `DUBBOX_IDEMPOTENCY_CONFLICT`（`ALREADY_EXISTS`(6) / HTTP 409 / `retryable=false`），metadata MUST 带 `method`（无前导 `/`）与 `key`，`fix_hint` 必填（"Use a new dubbox-idempotency-key for a different request payload."）。
+5. **失败不缓存**：handler 抛出错误/非成功响应 MUST NOT 写入重放存储；同键后续重试应正常执行。
+6. **并发同键**：首个请求在途时，后到同键请求 SHOULD 等待首个结果（single-flight）；首个失败则后到者可执行。
+7. **存储边界**：0.6 参考实现为单实例进程内存储，默认 TTL 24h、条目上限 4096（淘汰最旧成功项）；跨副本共享存储（Redis/DB 等）属部署与控制面职责，不在内核强制。
+8. **夹具语义**：`Echo/IdempotentWrite` 为写方法演示端点；`cases.json` 的 `idempotent_replay_ok`（首次无 replay 头、第二次 `replay=true`）与 `idempotency_conflict`（同键不同 payload → 6/409）由 Go/TS conformance 与 `runner.py` 断言。
 
 ## 7. 与 gRPC / Connect / 存量服务的互操作
 
@@ -195,18 +216,39 @@ sig = HMAC-SHA256(控制面密钥, 前述字段规范序列化)
 
 一致性夹具位于 `conformance/`，与语言无关：
 
-- `cases.json`：22 个规范性用例（E1 信封/错误模型 + E4 预算超限 + 0.3 策略限额 + P2 流式 + P3 取消/超时 + 迁移桥 + fuzz 回归用例），每个用例含请求头集、期望基础码、期望 reason 与必带 metadata；用例数由 `validate.py` 与 `compliance_check.py` 一起校验（不得与规范正文漂移）。
-- `proto/dubbox/conformance/v1/echo.proto` + `echo.pb`：一致性契约 descriptor set（唯一规范契约，所有用例共用；`build_echo.sh` 复现，hash 已登记 `registry.json`）。
-- `golden/`：unary gRPC 帧黄金字节（帧前缀 + 消息 hex）。
-- `validate.py`：可执行校验器——用 `schema/` 校验每个用例的请求头集与期望错误体，重算黄金帧，全绿输出 PASS。
-- `runner.py`：仅依赖 Python 标准库的中立执行器（手写 HTTP/2 prior-knowledge 客户端 + HPACK/Huffman + 接收侧流控）；用法 `python3 runner.py --port <native> [--bridge-port <bridge>] [--host 127.0.0.1] [--json <out>]`。目标服务端必须暴露原生端口（完整信封校验）与可选迁移桥端口（接受无信封存量请求，§7.3），均为 loopback 明文 h2c（0.5 澄清，GA-18）。0.5 的 22 用例仅驱动 gRPC binary 形态；Binary / JSON / Connect / gRPC-Web 与 §2 抗 DoS 帧率限额不在 runner 覆盖范围（GA-01）。
-- **0.5 Echo 演示端点语义**（`echo.proto` 注释与 `runner.py` 断言的规范化，GA-10/GA-11/GA-12/GA-13/GA-19/GA-20）：server 对消息体不透明，除 `Collect` 外逐字节回显。
-  - `Echo`/`Create`：unary 回显；`Create` 为写方法，缺 `dubbox-idempotency-key` → `DUBBOX_IDEMPOTENCY_KEY_REQUIRED`（`details.method` 无前导 `/`，GA-05）。写方法的 descriptor 机器可读注解仍待设计（GA-19）；夹具按 `echo.proto` 注释判定并忽略 `x-dubbox-method-kind`（非 `dubbox-` 前缀头）。
-  - `Deny`：策略拒绝，`policy_id="pol-deny-pii-region"`；`RateLimit`：`max_qps_per_principal=50` 每 principal 令牌桶；`TooLarge`：`max_message_bytes=4 MiB`；`Budget`：固定预算耗尽；`BudgetCalls`：按令牌 id 计数（见 §5 第 5 条）；`Passthrough`：固定 `DUBBOX_SIMULATED`（`UNKNOWN`(2)/500）。
+- `cases.json`：28 个规范性用例（E1 信封/错误模型 + E4 预算超限 + 0.3 策略限额 + P2 流式 + P3 取消/超时 + 迁移桥 + fuzz 回归 + 0.6 判定优先级 2 例、预算验签/过期 2 例、幂等重放/冲突 2 例），每个用例含请求头集、期望基础码、期望 reason 与必带 metadata；用例数由 `validate.py` 与 `compliance_check.py` 一起校验（不得与规范正文漂移）。
+- `proto/dubbox/conformance/v1/echo.proto` + `echo.pb`：一致性契约 descriptor set（唯一规范契约，所有用例共用；`build_echo.sh` 复现，hash 已登记 `registry.json`）；0.6 增加 `IdempotentWrite` 与 `@dubbox: method-kind=write` 注解（hash `8a43d88a1947d5f1f8eb0ff58397337e8402c566eb69ed7992fb702fed7b24fc`）。
+- `golden/`：unary gRPC 帧黄金字节（帧前缀 + 消息 hex）与 `budget-vectors.json`（GA-16 固定密钥/`kid=k1` 的 valid / expired / bad_signature / unknown_kid 令牌向量及期望 `cause`）。
+- `validate.py`：可执行校验器——用 `schema/` 校验每个用例的请求头集与期望错误体，重算黄金帧与预算令牌向量，全绿输出 PASS。
+- `runner.py`：仅依赖 Python 标准库的中立执行器（手写 HTTP/2 prior-knowledge 客户端 + HPACK/Huffman + 接收侧流控）；用法 `python3 runner.py --port <native> [--bridge-port <bridge>] [--host 127.0.0.1] [--json <out>]`。目标服务端必须暴露原生端口（完整信封校验）与可选迁移桥端口（接受无信封存量请求，§7.3），均为 loopback 明文 h2c（0.5 澄清，GA-18）。28 个用例均驱动 gRPC binary 形态（含 0.6 幂等重放/冲突、信封优先级、预算负向量）；Binary / JSON / Connect / gRPC-Web 与 §2 抗 DoS 帧率限额不在 runner 覆盖范围（GA-01 覆盖边界见 §8.1）。
+- **Echo 演示端点语义**（`echo.proto` 注释与 `runner.py` 断言的规范化，GA-10/GA-11/GA-12/GA-13/GA-20）：server 对消息体不透明，除 `Collect` 外逐字节回显。
+  - `Echo`/`Create`：unary 回显；`Create` 为写方法（descriptor 注释 `@dubbox: method-kind=write`），缺 `dubbox-idempotency-key` → `DUBBOX_IDEMPOTENCY_KEY_REQUIRED`（`details.method` 无前导 `/`，GA-05）。`IdempotentWrite`（0.6，GA-23）同为写方法：同键同 payload 重放首个成功结果并带响应头 `dubbox-idempotent-replay: true`，同键不同 payload → `DUBBOX_IDEMPOTENCY_CONFLICT`（`details.method` 为 `dubbox.conformance.v1.Echo/IdempotentWrite`、`details.key` 回显请求键）。
+  - 写方法注解（0.6，GA-19 关闭）：写方法 MUST 通过 descriptor 前导注释中独立一行的 `@dubbox: method-kind=write` 声明（`SourceCodeInfo` leading comments 逐行精确匹配；无注解默认 read）；`SchemaRegistry.writeMethods` 由 descriptor 计算写方法集合，`lint` 拒绝任何其他 `@dubbox: method-kind=...` 拼写（或残留 `@dubbox` 自造注解）。测试专用头 `x-dubbox-method-kind` 不是规范信封头，服务端 MUST 忽略它（不得据此改变方法类型判定；仅夹具/测试端用它选择演示端点）。
+  - `Deny`：策略拒绝，`policy_id="pol-deny-pii-region"`；`RateLimit`：`max_qps_per_principal=50` 每 principal 令牌桶；`TooLarge`：`max_message_bytes=4 MiB`；`Budget`：固定预算耗尽；`BudgetCalls`：按令牌 id 计数（见 §5 第 6 条）；`Passthrough`：固定 `DUBBOX_SIMULATED`（`UNKNOWN`(2)/500）。
   - `StreamN`：回 3 条与请求相同的消息；`Hang`：不发不结束，等待 `RST_STREAM` 取消或 deadline 到期；`Slow`：默认 2 s 后回 1 字节 `0x01`，若 `grpc-timeout`/`dubbox-deadline` 更早到期则只发 `grpc-status: 4` trailers-only；`Collect`：客户端半关闭后回 ASCII `count=<N>;bytes=<M>`，`<M>` 为各消息 payload 字节数之和（不含每消息 5 字节 gRPC 帧前缀）；`Chat`：收完所有请求帧后半关闭逐条回显（half-duplex）；`ChatDuplex`：每收一条立即回显（增量交错）。
   - `StreamStats`：unary 回 ASCII `active=<活跃请求流数>;cancelled=<累计 RST_STREAM(CANCEL=8) 流数>`；计数为进程内，包含当前 `StreamStats` 请求自身，流关闭时递减活跃数/累加取消数（GA-11）。
 
-**P-1 退出条件**（白皮书 8.3）：一个未参与设计的工程师，1 天内能依据本规范与夹具写出可互通的 server。0.1 草案完成后以真实人员实测验证；任何夹具与规范不一致以规范为准并修订夹具。0.5 已由隔离代理洁净室（仅授予 `spec/`，Node 标准库）在数小时内实现并 22/22 通过，但代理不等同于真实未参与工程师，真实人员复验仍待做（见 `experiments/p12-cleanroom/SPEC-GAPS.md`）。
+### 8.1 覆盖边界声明（0.6，GA-01 / GA-25）
+
+| 范围 | 规范条款 | 0.6 验证锚点 | 状态 |
+|---|---|---|---|
+| 信封头 / 错误模型 / 判定优先级（gRPC binary） | §3、§4.1–§4.4、§4.5 第 3 条 | `validate.py` + `runner.py`（28 用例）+ Go/TS conformance | 覆盖 |
+| 预算令牌文法 / 验签 / 过期 / 预算超限 | §5 | `golden/budget-vectors.json` + `validate.py` + `BudgetTest` + Go/TS conformance（`budget_invalid_signature` / `budget_expired` / `budget_calls_exhausted`） | 覆盖 |
+| 写方法注解 / 幂等重放 / 冲突 | §3、§6、§6.1、§8 | `SchemaRegistryTest` + `IdempotencyStoreTest` + Go/TS conformance（`idempotent_replay_ok` / `idempotency_conflict`）+ `runner.py` | 覆盖 |
+| 流式语义 / deadline / 取消 / 迁移桥 | §2 规则 3、§4.4、§7 | `StreamingIntegrationTest` + `runner.py` 流式用例 + Go/TS conformance | 覆盖 |
+| 抗 DoS 默认限额（§2 规则 5） | §2 规则 4/5 | `H2HardeningTest`（Java 集成）与 P11 结果记录 | 仅 Java 集成，不在跨语言夹具 |
+| Binary 形态路径 / Content-Type | §2 表 | `ConformanceTest` + `HttpClientTransport` 测试 | 仅 Java 集成 |
+| JSON 映射形态 | §2 表、§4.1、§4.3 | `GrpcCompatTest` / `TripleBridgeTest` 与 E3 实验记录 | 部分覆盖（无 runner 形态矩阵） |
+| Connect / gRPC-Web 互操作 | §7 第 1 条 | E1 互通矩阵实测记录（50/50） | 实验结果，非自动门禁 |
+| 策略源 xDS / 控制面 | §4.5 第 4 条（策略执行） | P1.2 / P1.3 实验结果（`p1-results/`） | 实验验证，不在 28 夹具 |
+| HTTP/3 传输映射 | 附录 A（资料性） | 无（0.6 不纳入 conformance） | 设计映射，未验证 |
+
+### 8.2 验证锚点说明
+
+- `scripts/ci.sh` 8 步门禁：`validate.py` → `compliance_check.py` → `mvn -B test`（全部 Java 模块）→ schema registry verify/lint/check → Go conformance → TS conformance → wire fuzz → envelope differential fuzz。
+- 真实人员洁净室复验（白皮书 P-1 退出条件，GA-24）0.6 仍为排期项：0.5 已由隔离代理复现 22/22；0.6 新增 6 用例与 §6.1/§5 契约须在下一轮真人复验中重测（不阻塞 0.6 冻结）。
+
+**P-1 退出条件**（白皮书 8.3）：一个未参与设计的工程师，1 天内能依据本规范与夹具写出可互通的 server。0.1 草案完成后以真实人员实测验证；任何夹具与规范不一致以规范为准并修订夹具。0.5 已由隔离代理洁净室（仅授予 `spec/`，Node 标准库）在数小时内实现并 22/22 通过，但代理不等同于真实未参与工程师，真实人员复验仍待做（GA-24 排期项；见 `experiments/p12-cleanroom/SPEC-GAPS.md`）。
 
 ## 9. 变更记录
 
@@ -218,3 +260,16 @@ sig = HMAC-SHA256(控制面密钥, 前述字段规范序列化)
 | 0.3 | 2026-12-23 | P1.3：新增 `DUBBOX_MESSAGE_TOO_LARGE`（8/413，`limit_bytes`/`actual_bytes`）与 `DUBBOX_RATE_LIMITED`（8/429，retryable=true，`limit_qps`/`retry_after_ms`）；§4.5 定义 `max_message_bytes` / `max_qps_per_principal` 的数据面执行语义与判定顺序；夹具补 2 用例（共 17）。P2.8 增补：§4.2 注册 `DUBBOX_BRIDGE_BAD_REQUEST`（3/400，桥端点请求体非法），§7.2 第 4 条明确桥端点错误口径 |
 | 0.4 | 2026-12-25 | 主题 11（HTTP/2 攻击面与资源耗尽）：§2 规则 4 明确 4 MiB 默认上限不依赖策略源、并发流上限服务端强制（`RST_STREAM(REFUSED_STREAM)`）；新增 §2 规则 5 抗 DoS 默认限额（`SETTINGS_MAX_HEADER_LIST_SIZE` / 头数量 / 头块字节 / CONTINUATION 重组 / RST 与 PING 每秒 100 帧 / 连接级请求体累积 8 MiB / 全双工入站队列 256）；§8 用例数 14 → 22 与夹具对齐 |
 | 0.5 | 2026-12-26 | 主题 12（洁净室复现）：固定 `dubbox-schema-hash` 为整份 FileDescriptorSet 字节 SHA-256，补 Echo `echo.proto`/`echo.pb` 与 `build_echo.sh`；`cases.json` 补全执行字段与 reject 用例 `endpoint`（GA-02 关闭）；新增中立 `runner.py` 并修复其 SETTINGS 帧长度（GA-06）；§3 `grpc-timeout` 取更严（GA-13）；§4.2 注册 `DUBBOX_SIMULATED`（GA-09）；§4.4 明确 `dubbox-error-fix-hint`、`retry_after_ms` 双写、成功流 trailers（GA-07/08/14）；§4.5 明确 `actual_bytes` 原始请求体口径与限流重试容差（GA-04/03）；§5 明确夹具预算 `policy_id`/计数作用域（GA-15/17）；§7.4 明确桥错误 metadata 取值（GA-18）；§8 规范化 Echo 演示端点语义、`StreamStats`/`Collect` 口径与 runner CLI 契约（GA-10/11/12/18/19/20）；缺口与设计决策清单见 `experiments/p12-cleanroom/SPEC-GAPS.md` |
+| 0.6 | 2026-12-26 晚 | A 组设计决策收口：§2/§4.4 gRPC 形态 `:status` 恒 200（GA-21 关闭）；§3 规则 5 多违规判定固定优先级（GA-22）；§4.2 注册 `DUBBOX_BUDGET_INVALID`（3/400，`cause`/`token_id`）与 `DUBBOX_IDEMPOTENCY_CONFLICT`（6/409，`method`/`key`）；§4.5 限流重试容差统一为 `1..ceil(1000/limit_qps)` 且头与 details 同值（GA-03 关闭）、判定顺序补预算验签；§5 预算令牌改为 `v1;…;exp=…;kid=…;sig=HMAC-SHA256`，30s 时钟偏差、fail-closed 与 `golden/budget-vectors.json`（GA-16 关闭）；§6.1 幂等重放契约（作用域键、SHA-256 指纹、`dubbox-idempotent-replay: true`、冲突 6/409、失败不缓存、single-flight、TTL 24h，GA-23 关闭）；§8 写方法 descriptor 注释注解 `@dubbox: method-kind=write` 与 `x-dubbox-method-kind` 忽略（GA-19 关闭）、覆盖边界声明与验证锚点（GA-01/GA-25）、`cases.json` 22 → 28、Echo 新增 `IdempotentWrite`（hash 变为 `8a43d88a…`）；新增资料性附录 A HTTP/3 映射；GA-24 真人复验记排期项 |
+
+## 附录 A（资料性）HTTP/3 映射
+
+本附录给出 Dubbox/1 在 QUIC/HTTP/3 上的映射约定，供传输实现参考；0.6 **不纳入** conformance 夹具与 `runner.py`（runner 仅覆盖 HTTP/2 h2c），不改变第 2–7 节的规范性语义：
+
+1. **ALPN 与连接**：ALPN 为 `h3`（草案阶段实现可额外接受 `h3-29`）；每个请求占用一条双向 QUIC 流，请求 HEADERS → 可选 DATA → 响应 HEADERS/DATA/TRAILERS 的语义与 HTTP/2 相同；`TCP_NODELAY` 不适用（QUIC 天然无队头阻塞）。
+2. **路径与形态**：完全沿用 §2 表三条路径规则与 Content-Type；gRPC 兼容形态继续使用 gRPC 帧封装，JSON 形态 server-stream 使用 HTTP/3 DATA 上的 SSE 等价语义。
+3. **信封头与错误**：§3 的 `dubbox-*` 头原样作为 HTTP/3 请求头字段（QPACK 压缩，不新增头名）；§4 错误语义与 §4.1 HTTP 状态码映射不变（gRPC 形态 `:status` 仍恒 200，错误在 trailers；JSON 形态使用 §4.1 状态码）；`grpc-timeout` 与 `dubbox-deadline` 取更严的规则不变。
+4. **预算与幂等**：§5 令牌与 §6.1 幂等契约不变；0-RTT 写请求必须携带 `dubbox-idempotency-key`（重放安全由幂等存储与 §6.1 契约保证），服务端可对无幂等键的 0-RTT 写请求拒绝。
+5. **抗 DoS 限额**：§2 规则 5 中 HTTP/2 专有项（SETTINGS/HPACK 头块/CONTINUATION/PING 帧率/RST_STREAM 帧率）映射为 QUIC 等价保护（QPACK 动态表上限、每条流头块大小上限、连接级流数上限、stateless reset 速率限制），数值由传输实现声明；当前实现未启用 HTTP/3。
+6. **演进**：收集真实 h3 实现对 `:status 200`、trailers-only、QPACK 头块上限的互通数据后，再决定是否升级为规范性条款并补 conformance 覆盖。
+

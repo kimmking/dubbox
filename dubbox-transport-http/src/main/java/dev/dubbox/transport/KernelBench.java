@@ -17,7 +17,7 @@ import java.util.concurrent.Executors;
  * 对照基准：E2 jdk17-opt 119.7µs / 353.6µs，grpc-java 184.7µs / 274.3µs（同机同口径）。
  */
 public final class KernelBench {
-    private static final String HASH = "a4f44c04c3d9ec5208eb34f635373dc29bebf0ae76f1021011e656ddcb8b97ff";
+    private static final String HASH = "8a43d88a1947d5f1f8eb0ff58397337e8402c566eb69ed7992fb702fed7b24fc";
     private static final int DEFAULT_PAYLOAD_BYTES = 64;
     private static byte[] BODY = body(DEFAULT_PAYLOAD_BYTES);
 

@@ -20,6 +20,8 @@ public final class CallContext {
     private final String principal;
     private final int retryBudgetPct;
     private final boolean write;
+    // 服务端 handler 可在重放命中时标记：传输层据此在响应 HEADERS 追加 dubbox-idempotent-replay: true（spec 0.6 §6.1）
+    private boolean idempotentReplay;
 
     private CallContext(Builder b) {
         this.deadlineMs = b.deadlineMs;
@@ -48,6 +50,11 @@ public final class CallContext {
     public String principal() { return principal; }
     public int retryBudgetPct() { return retryBudgetPct; }
     public boolean write() { return write; }
+
+    /** 标记本次响应为首个成功结果的重放（由服务端幂等层在 handler 内调用）。 */
+    public void markIdempotentReplay() { this.idempotentReplay = true; }
+
+    public boolean idempotentReplay() { return idempotentReplay; }
 
     /** 序列化为 HTTP 头集（小写头名）。principal 只在传输层注入时才写。 */
     public Map<String, String> toHeaders() {
