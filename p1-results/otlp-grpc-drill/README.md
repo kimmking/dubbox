@@ -1,6 +1,6 @@
-# OTLP/gRPC 端到端联调（147 测试机，真实 OTel Collector）
+# OTLP/gRPC 端到端联调（bench-host 测试机，真实 OTel Collector）
 
-日期：2026-12-23 · 机器：147（Linux x86_64，32 核，Java 21，Docker 29）
+日期：2026-12-23 · 机器：bench-host（Linux x86_64，32 核，Java 21，Docker 29）
 Collector：`otel/opentelemetry-collector-contrib:0.116.1`（容器 `dubbox-otelcol`，配置见 `otelcol-config.yaml`：
 OTLP receiver gRPC `:4317` / HTTP `:4318`，三管道 metrics/traces/logs 均走 `debug` + `file` exporter，落盘 `/tmp/otel/out.json`）
 
@@ -24,12 +24,12 @@ OTLP receiver gRPC `:4317` / HTTP `:4318`，三管道 metrics/traces/logs 均走
 ## 复现
 
 ```bash
-# 1) 147 上起 collector
+# 1) bench-host 上起 collector
 docker run -d --name dubbox-otelcol -p 4317:4317 -p 4318:4318 \
   -v /root/otel/config.yaml:/etc/otelcol-contrib/config.yaml \
   -v /tmp/otel:/tmp/otel otel/opentelemetry-collector-contrib:0.116.1
 
-# 2) 仓库同步到 147 后构建 classpath
+# 2) 仓库同步到 bench-host 后构建 classpath
 mvn -B -pl dubbox-telemetry-otel-grpc -am install -DskipTests
 mvn -B -pl dubbox-telemetry-otel-grpc dependency:build-classpath -Dmdep.outputFile=/tmp/cp-grpc.txt
 

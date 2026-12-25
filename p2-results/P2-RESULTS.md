@@ -2,7 +2,7 @@
 
 日期：2026-12-23 · 第一批范围：Go SDK + 三语言 conformance + 跨主机集成 + 内核性能回归；
 第二批：`dubbox-agent`（MCP tools / A2A Agent Card 生成 + MCP stdio 适配器）。
-环境：147（Linux x86_64，32 核，Java 21.0.13 / Java 17.0.x、Maven 3.8.7 + surefire 3.2.5、go1.27.5）；
+环境：bench-host（Linux x86_64，32 核，Java 21.0.13 / Java 17.0.x、Maven 3.8.7 + surefire 3.2.5、go1.27.5）；
 Mac（arm64，node v24.21.0、go1.25.5、protoc 34.1.0）。
 
 ## 1. 交付物
@@ -18,7 +18,7 @@ Mac（arm64，node v24.21.0、go1.25.5、protoc 34.1.0）。
 | 文档 | `sdks/go/README.md`、`sdks/typescript/README.md`、`spec/README.md`、`index.html` | Go API/错误模型/复现；三语言进度表；spec 目录；白皮书 P2 行 |
 | 原始输出 | 本目录 | `ts-conformance.txt`、`go-conformance-147.txt`、`crosshost-conformance.txt`、`p2.2-bench-147.txt`、`p2r{1,2,3}-grpc21-grpc-java.jsonl` |
 
-## 2. Java 内核回归（147，双运行时）
+## 2. Java 内核回归（bench-host，双运行时）
 
 `mvn test` 全 reactor **70 用例 0 失败**，Java 21 总耗时 4.140 s（预算 ≤ 3 min）；
 Java 17 经 surefire `-Djvm=/usr/lib/jvm/java-17-openjdk-amd64/bin/java` 跑同一批 class 亦全绿。
@@ -33,21 +33,21 @@ Java 17 经 surefire `-Djvm=/usr/lib/jvm/java-17-openjdk-amd64/bin/java` 跑同�
 
 ## 3. Go SDK 验证
 
-**147（go1.27.5 linux/amd64，本地 spawn 服务端）**：`go vet ./...` 无告警；
+**bench-host（go1.27.5 linux/amd64，本地 spawn 服务端）**：`go vet ./...` 无告警；
 `go test -count=1 -v ./...` → `ok dubbox.local/sdks/go 1.288s`，0 FAIL：
 
 - 单元 8/8 PASS（0.00 s 级）：错误映射（429+retryable+details、413 语义覆盖、缺状态回落 internal）、成功无 grpc-status、映射表 0–16 完整、信封组装（读无幂等键/写有）、黄金帧字节等价。
 - 网络层 conformance 7 组 PASS（0.04–0.23 s/组，真实 mTLS HTTP/2）：unary GET、写 + 幂等键重放、信封 6 类拒绝、消息超限、按 principal 限流、三类服务端错误（policy_denied / budget_exhausted / grpc 码透传）、未知方法 → 合计 15 用例执行。
 - 4 个用例显式 SKIP（与 TS 侧同一批）：`server_stream_ok` / `bidi_chat_ok` / `budget_calls_exhausted_repeat` / `legacy_no_envelope`。
 
-**Mac（go1.25.5 darwin/arm64，跨主机模式）**：`DUBBOX_CONFORMANCE_TARGET=https://127.0.0.1:19446`（ssh -L 隧道 → 147:9446）
-+ `DUBBOX_CONFORMANCE_CERTS`（147 同源 CA/客户端证书）→ vet 无告警，15 用例全 PASS，`ok 2.981s`（每用例真实跨机往返）。
+**Mac（go1.25.5 darwin/arm64，跨主机模式）**：`DUBBOX_CONFORMANCE_TARGET=https://127.0.0.1:19446`（ssh -L 隧道 → bench-host:9446）
++ `DUBBOX_CONFORMANCE_CERTS`（bench-host 同源 CA/客户端证书）→ vet 无告警，15 用例全 PASS，`ok 2.981s`（每用例真实跨机往返）。
 
 ## 4. TypeScript SDK 验证（Mac，node v24.21.0）
 
 - 单元 `node --test test/sdk.test.ts`：**5/5 PASS**（修一处断言笔误：`DubboxError.toString()` 带 JS 标准的 name 前缀，message 口径断言改 `e.message`，与 Go `err.Error()` 一致）。
 - conformance 本地（spawn 本地 ConformanceServer）：**15 pass + 4 N/A，0 fail，0.88 s**。
-- conformance 跨主机（隧道 → 147）：**15 pass + 4 N/A，0 fail，2.27 s**。
+- conformance 跨主机（隧道 → bench-host）：**15 pass + 4 N/A，0 fail，2.27 s**。
 
 ## 5. 三语言 conformance 对照（P2 退出条件：全绿 ✅）
 
@@ -55,13 +55,13 @@ Java 17 经 surefire `-Djvm=/usr/lib/jvm/java-17-openjdk-amd64/bin/java` 跑同�
 |---|---|---|---|
 | Java | `ConformanceTest` 10（mvn 内） | ✅ 双运行时 | 进程内 |
 | TypeScript | 15 执行 + 4 N/A（同一 `cases.json`） | ✅ | 本地 spawn + 跨主机 target |
-| Go | 15 执行 + 4 Skip（同一 `cases.json`） | ✅ | 147 本地 spawn + Mac 跨主机 target |
+| Go | 15 执行 + 4 Skip（同一 `cases.json`） | ✅ | bench-host 本地 spawn + Mac 跨主机 target |
 
 断言口径三语言一致：trailers-only 错误 H2 `:status` 恒 200、`http_status` 由 SDK 映射层核验
 （413 语义覆盖）、`grpc-message` 即 `fix_hint`、details 夹具字段存在且相等（允许服务端多带）、
 method 去前导 `/`。
 
-## 6. KernelBench 性能回归（147，Java 21 + G1GC，3 轮 × n=20000/24000）
+## 6. KernelBench 性能回归（bench-host，Java 21 + G1GC，3 轮 × n=20000/24000）
 
 复现与原始数据见 `p2.2-bench-147.txt` + `p2r{1,2,3}-grpc21-grpc-java.jsonl`。
 grpc-java 同轮对照：e2-perf harness（Netty + mTLS，grpc21 tag，`SEQ_N=20000` 与 Dubbox 对齐）。
@@ -85,7 +85,7 @@ grpc-java 同轮对照：e2-perf harness（Netty + mTLS，grpc21 tag，`SEQ_N=20
   数据面 repeat 语义落地后转正。
 - Dubbo 迁移 bridge、schema registry 与 CI 门禁、WASM 拦截器原型、外部服务接入（P2 退出条件 10 个）
   不在本批次。
-- grpc 对照仅在 147 单机同轮执行；多机压测与 OTel Collector / Envoy 联调属 P1 收尾项。
+- grpc 对照仅在 bench-host 单机同轮执行；多机压测与 OTel Collector / Envoy 联调属 P1 收尾项。
 
 ---
 
@@ -137,7 +137,7 @@ inputSchema 的 `description` 全部来自 proto 注释。Java 版新增 `x-dubb
 | schema registry 模块 | `dubbox-schema-registry/`（`SchemaRegistry` / `Compat` / `RegistryCli`，8 个测试） | descriptor set → `schema-hash`（SHA-256，与内核 `SchemaHash` 同口径）注册/校验；方法签名漂移检测；breaking 门禁（方法删除/streaming 变化/类型变化；字段删除/编号/名称/类型/repeated 变化；枚举值删除）；注释 lint（service / method / 字段必填）；零第三方依赖（复用 `dubbox-agent` 的 descriptor 解析与最小 JSON） |
 | 注册表 | `spec/registry.json` | 登记 `shop.v1.OrderService`（`939d5ccd…b273d`）与 `inventory.v1.InventoryService`（`2c4e7d0e…4fbc7`），含方法与 streaming 标志 |
 | CI 门禁 | `scripts/ci.sh` | 一条命令：spec 夹具 `validate.py` → `mvn -B test` → registry `verify`/`lint`/`check` → Go conformance → TS conformance；`--allow-skip` 允许工具缺失记 SKIP；失败退出码 1 |
-| 原始输出 | `p2-results/p2.4-schema-registry.txt` | CI 汇总（PASS=4 / FAIL=0 / SKIP=1：本机 go 1.20 < go.mod 要求的 1.25，Go conformance 需在 147 上跑）+ `RegistryCli list` |
+| 原始输出 | `p2-results/p2.4-schema-registry.txt` | CI 汇总（PASS=4 / FAIL=0 / SKIP=1：本机 go 1.20 < go.mod 要求的 1.25，Go conformance 需在 bench-host 上跑）+ `RegistryCli list` |
 
 **实测**
 
@@ -149,7 +149,7 @@ inputSchema 的 `description` 全部来自 proto 注释。Java 版新增 `x-dubb
 
 - 注册表是文件型 JSON，不含服务发现/签名/权限；多副本同步留给控制面。
 - 兼容性规则覆盖方法/字段/枚举的常见 breaking，不含 `reserved`、oneof 语义、packed 编码变化（oneof 成员按普通字段处理）。
-- Go conformance 在 147（go 1.27.5）上验证；本机 Go 1.20 不满足 `go.mod` 的 `go 1.25`。
+- Go conformance 在 bench-host（go 1.27.5）上验证；本机 Go 1.20 不满足 `go.mod` 的 `go 1.25`。
 
 ## 12. P2.5 MCP Streamable HTTP + P2.6 A2A 任务协议（2026-12-23，本机 macOS + Java 21）
 
@@ -174,7 +174,7 @@ inputSchema 的 `description` 全部来自 proto 注释。Java 版新增 `x-dubb
 - `message/stream` 的 SSE 事件是单次调用完成后的状态序列（非增量 token 流）；A2A 仅暴露 MCP tools 对应的 skill，无 push notification / webhook。
 - §10 中「无 Streamable HTTP / 无任务协议」两项已由本节闭环；P2 剩余：Go/TS SDK 流式支持、Dubbo 迁移 bridge、WASM 拦截器原型。
 
-## 13. P2.7 Go/TS SDK 流式支持 + 迁移桥端点 + 预算重复语义（2026-12-23，本机 macOS + 147）
+## 13. P2.7 Go/TS SDK 流式支持 + 迁移桥端点 + 预算重复语义（2026-12-23，本机 macOS + bench-host）
 
 原 4 个 N/A/SKIP 用例（`server_stream_ok` / `bidi_chat_ok` / `budget_calls_exhausted` / `legacy_no_envelope`）全部转绿。
 
@@ -189,14 +189,14 @@ inputSchema 的 `description` 全部来自 proto 注释。Java 版新增 `x-dubb
 | Go SDK 流式 | `sdks/go/client.go`（`StreamResult` + `Client.Stream`） | 多帧请求（每帧 5B gRPC 前缀）一次写出，读回全部消息帧；trailers 的 `grpc-status` 合并进 `Headers` |
 | TS SDK 流式 | `sdks/typescript/src/index.ts`（`StreamResult` + `stream()`） | node:http2 `response`/`trailers`/`data` 事件，帧拆解同 Go |
 | conformance 用例 | `sdks/go/conformance_test.go`、`sdks/typescript/test/conformance.test.ts` | 4 个 Skip 改为真测试（含原生端点拒绝空信封的反向断言） |
-| 原始输出 | `p2-results/p2.7-ts-conformance.txt`、`p2-results/p2.7-go-conformance-147.txt` | TS 19/19（0 skip）；Go 19/19（0 skip，147 go1.27.5） |
+| 原始输出 | `p2-results/p2.7-ts-conformance.txt`、`p2-results/p2.7-go-conformance-147.txt` | TS 19/19（0 skip）；Go 19/19（0 skip，bench-host go1.27.5） |
 
 **实测**
 
 - Java：`mvn -B clean test` **124/124 通过**（core 40 + codec 5 + transport 22 + resolver-xds 3 + telemetry-otel 4 + telemetry-otel-grpc 5 + agent 37 + schema-registry 8），Java 21 与 Java 17 运行时均全过；transport-http 由 18 → 22（+`StreamingIntegrationTest` 4）。
 - TS：`JAVA_HOME=~/.jenv/versions/21 node --test test/conformance.test.ts` → **19/19 pass，0 fail，0 skipped**（原 15 执行 + 4 skip）。
-- Go（147，go1.27.5）：`go test -v ./...` → **19 PASS，0 SKIP**（`TestServerStreamOK`、`TestBidiChatOK`、`TestBudgetCallsExhaustedRepeat`、`TestLegacyNoEnvelope` 全过）。
-- `scripts/ci.sh --allow-skip`：spec 夹具 / Java 全量 / registry 门禁 / TS conformance PASS，Go conformance 本机 SKIP（本机 go 1.20 < go.mod 1.25，147 上已验证）。
+- Go（bench-host，go1.27.5）：`go test -v ./...` → **19 PASS，0 SKIP**（`TestServerStreamOK`、`TestBidiChatOK`、`TestBudgetCallsExhaustedRepeat`、`TestLegacyNoEnvelope` 全过）。
+- `scripts/ci.sh --allow-skip`：spec 夹具 / Java 全量 / registry 门禁 / TS conformance PASS，Go conformance 本机 SKIP（本机 go 1.20 < go.mod 1.25，bench-host 上已验证）。
 
 **边界**
 
@@ -248,7 +248,7 @@ inputSchema 的 `description` 全部来自 proto 注释。Java 版新增 `x-dubb
 - 原型：无内存/WASI/字符串读取、无燃料计量与超时、无 `loop/block/br`；生产需换成熟运行时（Chicory/Wasmtime）并加限时。
 - 内核 `H2Server` / `GovernedClient` 主路径尚未默认调用 `Interceptor`，接入点由宿主装配（`Interceptor` 接口已存在）。
 
-## 16. P2.10 性能复测（2026-12-23，147，P2.5–P2.9 合入后）
+## 16. P2.10 性能复测（2026-12-23，bench-host，P2.5–P2.9 合入后）
 
 **结论：无回归，并发 p99 略优于历史基线。**
 
@@ -256,8 +256,8 @@ inputSchema 的 `description` 全部来自 proto 注释。Java 版新增 `x-dubb
 |---|---|---|
 | P0.2（bench-host） | 141.2 µs | 282.1 µs |
 | P1 治理后（bench-host） | 137.6 µs | 267.8 µs |
-| P2.2（147，本轮之前） | 140.5 µs | 290.6 µs |
-| **P2.10 本次（147，8 轮）** | **140.3 µs** | **265.45 µs** |
+| P2.2（bench-host，本轮之前） | 140.5 µs | 290.6 µs |
+| **P2.10 本次（bench-host，8 轮）** | **140.3 µs** | **265.45 µs** |
 | 本次 vs P2.2 | −0.1% | −8.6% |
 
 - 原始输出：`p2-results/p2.10-bench-147.txt`（8 轮，含每轮 mean/p50/p99/rps；第 7–8 轮已停 `dubbox-otelcol` 容器，结果在噪声内）。
@@ -265,7 +265,7 @@ inputSchema 的 `description` 全部来自 proto 注释。Java 版新增 `x-dubb
 - 热路径分析：P2.7–P2.9 仅在 `H2Server.handleRequest` 增加 `route.bridge()` 布尔判断与 `route.stream() != null` 分支（unary 不分配 `StreamSink`）；`registerStream`/`registerBridge` 只影响每条连接建路由表，不在每请求路径。
 - 未优化项：本次未改代码（不需要）；若后续追求并发 p99 进一步下降，可评估 `H2Server` 读循环缓冲复用与线程绑定策略（不属本轮范围）。
 
-## 17. P2.11 与 Dubbo 3.3 branch 性能对照（2026-12-23，147）
+## 17. P2.11 与 Dubbo 3.3 branch 性能对照（2026-12-23，bench-host）
 
 **结论：同机同轮同消息体，Dubbox（含 TLS1.3 mTLS）比 Dubbo 3.3 Triple（明文）更快；差距是保守下限。**
 
@@ -279,19 +279,19 @@ inputSchema 的 `description` 全部来自 proto 注释。Java 版新增 `x-dubb
 | concurrent8 rps | 8,864 | 6,326 | +40.1% |
 | 启动到 READY | 2–4 ms | 441–454 ms | ~150× |
 
-- 被测：Dubbox `main`（`d14197a`）`H2Server` + `HttpClientTransport` vs 本地 `~/git/apache/dubbo` 分支 `3.3` HEAD `4a3c652f29`（3.3.8-SNAPSHOT）`ProtocolConfig(TRIPLE)` + `ReferenceConfig` 直连 `tri://127.0.0.1:<port>`（`retries=0`）；Java 21.0.13、`-Xms1g -Xmx1g -XX:+UseG1GC`、147 32 核。
+- 被测：Dubbox `main`（`d14197a`）`H2Server` + `HttpClientTransport` vs 本地 `~/git/apache/dubbo` 分支 `3.3` HEAD `4a3c652f29`（3.3.8-SNAPSHOT）`ProtocolConfig(TRIPLE)` + `ReferenceConfig` 直连 `tri://127.0.0.1:<port>`（`retries=0`）；Java 21.0.13、`-Xms1g -Xmx1g -XX:+UseG1GC`、bench-host 32 核。
 - 方法：预热 3000 → sequential 20000 → concurrent8 24000（8×3000），各端独立 JVM，3 轮取中位；消息 64 B payload 回显（wire ≈68 B）。
 - 口径：Dubbox 是 TLS1.3+mTLS，Dubbo 3.3 为默认明文；两端均含各自原生客户端栈（JDK HttpClient vs Netty 4.2）。因此对比对 Dubbox 不利，仍全面领先。
 - 实验与复现：`experiments/e6-dubbo-perf/`（`RESULTS.md`、`src/`、`results/147-3rounds.txt`）；原始输出另存 `p2-results/p2.11-dubbo33-bench-147.txt`。
 - 边界：本地 3.3 分支落后 `origin/3.3` 24 提交（以错误处理/连接清理为主）；仅测 64 B unary 小包，大包/流式/带治理未覆盖。
 - 后续（2026-12-24）：本地 3.3 已快进到 `origin/3.3` `0d6665ec23`（+52 提交），补测四档 payload 并修复大响应分帧缺陷，见 §18。
 
-## 18. P2.12 E6 v2：Dubbo 3.3 origin/3.3 最新 + 四档 payload（2026-12-24，147）
+## 18. P2.12 E6 v2：Dubbo 3.3 origin/3.3 最新 + 四档 payload（2026-12-24，bench-host）
 
 **结论：基线刷新后 64 B 结论不变（Dubbox 含 mTLS 仍领先 34%–57%）；≤32 KiB Dubbox 领先；256 KiB sequential mean/p50 Dubbo 反超。扩展大包时修复 H2Server unary 响应 >16 KiB 未分帧缺陷。**
 
 - 基线：Dubbo 3.3 `origin/3.3` 最新 `0d6665ec23`（3.3.8-SNAPSHOT，较 §17 的 `4a3c652f29` +52 提交；构建需 JDK 21，JVM 11 下 spotless 报 `No enum constant Modifier.SEALED`）；Dubbox `main` + 分帧修复。
-- 方法：3 轮 × 4 档 payload（64 B / 4 KiB / 32 KiB / 256 KiB），同轮连续测四档；每档预热 3000 → sequential 20000 → concurrent8 24000（8×3000）；各端独立 JVM，Java 21.0.13、`-Xms1g -Xmx1g -XX:+UseG1GC`、147 32 核；Dubbox mTLS vs Dubbo 明文。
+- 方法：3 轮 × 4 档 payload（64 B / 4 KiB / 32 KiB / 256 KiB），同轮连续测四档；每档预热 3000 → sequential 20000 → concurrent8 24000（8×3000）；各端独立 JVM，Java 21.0.13、`-Xms1g -Xmx1g -XX:+UseG1GC`、bench-host 32 核；Dubbox mTLS vs Dubbo 明文。
 - 结果（3 轮中位数，µs）：
 
 | payload | 场景 | Dubbox mean / p99 | Dubbo mean / p99 | mean 差距 | p99 差距 |

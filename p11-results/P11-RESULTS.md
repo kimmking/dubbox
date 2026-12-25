@@ -1,6 +1,6 @@
 # P11：HTTP/2 攻击面与资源耗尽（主题 11）+ 规范↔实现符合性矩阵（主题 13）结果 — 2026-12-25
 
-> 结论先行：**主题 11 全部 8 类攻击序列在修改前均无有效拦截（无 GOAWAY / 无 RST / 无上限），修改后全部按规范限额拒绝或封闭，正常探针 60/60 通过、p50 0.07–0.11 ms（loopback，无回归）；Java 全量 229/229 通过（+11 `H2HardeningTest`）。**
+> 结论先行：**主题 11 全部 8 类攻击序列在修改前均无有效拦截（无 GOAWAY / 无 RST / 无上限），修改后全部按规范限额拒绝或封闭，正常探针 60/60 通过、p50 0.07–0.11 ms（loopback，无回归）；本阶段 Java 全量 229/229 通过（+11 `H2HardeningTest`；合并 P12 后当前全仓 230/230，`dubbox-transport-http` 68 用例）。**
 > **主题 13：`spec/compliance.json` 36 条 MUST/MUST NOT 条款 → 实现 → 测试矩阵落地（34 covered / 1 partial / 1 gap），`compliance_check.py` + `scripts/ci.sh` 门禁上线；本轮顺带关闭 F1/F2/F3/F5，F4（schema-hash 口径）partial、C33（重复方法登记）gap 保留。**
 > **后续更新（2026-12-26）**：C09（schema-hash 口径）与 C33（重复方法登记）已随主题 12/13 闭环，矩阵现为 36/36 covered、规范 0.5；见 `p12-results/P12-RESULTS.md` 与 `experiments/p12-cleanroom/SPEC-GAPS.md`。
 > 环境：本机 Apple M4 aarch64 / Zulu JDK 25.0.3（`UseAES=true`）/ loopback 明文；bench-host 不可达，其复核项仍记 pending。
@@ -41,7 +41,7 @@ before = HEAD `69cbc62`（worktree `/tmp/dubbox-base` 只编三模块 classes）
 
 原始数据：`p11-results/h2-dos-before.jsonl`、`p11-results/h2-dos-after.jsonl`（每行含攻击名、序列计数、GOAWAY 码与 debug、RST、heap/threads）。
 
-### 2.1 新增测试（`H2HardeningTest`，11 个，Java 全量 229/229）
+### 2.1 新增测试（`H2HardeningTest`，11 个；本阶段 Java 全量 229/229，合并 P12 后当前 230/230）
 
 1. `settingsAdvertiseHardeningDefaults`：SETTINGS 宣告 `MAX_CONCURRENT_STREAMS=100` / `MAX_HEADER_LIST_SIZE=16384` / `INITIAL_WINDOW_SIZE=1 MiB`。
 2. `concurrentStreamsOverLimitRefusedAndNormalStreamStillWorks`：占满 100 条流后第 101 条收到 `RST_STREAM(REFUSED_STREAM)`，已接受流正常返回。
@@ -55,7 +55,7 @@ before = HEAD `69cbc62`（worktree `/tmp/dubbox-base` 只编三模块 classes）
 10. `malformedHeaderBlockYieldsCompressionErrorGoaway`：截断 HPACK 字面量 → GOAWAY(9, COMPRESSION_ERROR)（不泄漏未受检异常、不静默断连）。
 11. `duplicateStreamIdYieldsProtocolErrorGoaway`：同流 ID 重复 HEADERS → GOAWAY(1, PROTOCOL_ERROR)。
 
-回归：`mvn -B test` 12 模块全 SUCCESS（`dubbox-transport-http` 67 = 原 56 + 11；全仓 229/229，原 218）；`spec/conformance/validate.py` 22 用例 + 2 黄金帧 ALL PASS。
+回归：`mvn -B test` 11 个 Maven 子模块（+根 POM）全 SUCCESS（本阶段 `dubbox-transport-http` 67 = 原 56 + 11、全仓 229/229=原 218+11；合并 P12 后当前 `dubbox-transport-http` 68、全仓 230/230）；`spec/conformance/validate.py` 22 用例 + 2 黄金帧 ALL PASS。
 
 ### 2.2 残余边界（未在本次闭合，显式登记）
 
@@ -69,7 +69,7 @@ before = HEAD `69cbc62`（worktree `/tmp/dubbox-base` 只编三模块 classes）
 
 - **`spec/compliance.json`**：36 条 entry（C01–C36），覆盖规范中每一行含 MUST/MUST NOT 的条款（33 行，RFC 2119 说明行除外）；字段：`id / section / level / spec_quote / requirement / impl[] / tests[] / status / note`。
 - **状态**：`covered 34 / partial 1 / gap 1`。
-  - `partial C09`：`dubbox-schema-hash` 规范写「服务 descriptor 的 SHA-256」，实现为「整个 descriptor set 字节」（`SchemaRegistry.java:84`），夹具 Echo 服务无 proto/descriptor 集（F4，属主题 12 洁净室先补的最小信息集；spec 0.4 需决策 hash 口径）。
+  - `partial C09`：`dubbox-schema-hash` 规范写「服务 descriptor 的 SHA-256」，实现为「整个 descriptor set 字节」（`SchemaRegistry.java:84`），夹具 Echo 服务无 proto/descriptor 集（F4，属主题 12 洁净室先补的最小信息集；已在 spec 0.5 决策为整份 FileDescriptorSet 字节 SHA-256，见 `p12-results/P12-RESULTS.md`）。
   - `gap C33`：『descriptor 生成的多形态端点禁止同一方法重复登记映射』当前 `H2Server.register*` 为后写覆盖、无显式拒绝与测试（排下一批）。
 - **`spec/conformance/compliance_check.py`**：5 条规则（quote 逐字出现在规范正文、impl/tests 路径存在、covered 必须有 tests / gap 必须写 note、含 MUST 的规范行必须被 quote 覆盖、§8 用例数与 `cases.json` 一致）；`--list` 打印矩阵摘要；当前输出 `compliance: entries=36 covered=34 partial=1 gap=1 must_lines_covered=33` → **PASS**。
 - **`scripts/ci.sh`**：新增步骤 2（`spec compliance matrix`），后续步骤顺延；`docs`/README 索引更新见下。

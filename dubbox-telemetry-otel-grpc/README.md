@@ -32,7 +32,7 @@
 
 ## 端到端联调
 
-147 上真实 `otel/opentelemetry-collector-contrib:0.116.1` 收包验证通过，产物与复现命令见
+bench-host 上真实 `otel/opentelemetry-collector-contrib:0.116.1` 收包验证通过，产物与复现命令见
 `p1-results/otlp-grpc-drill/`（`README.md`、`probe.out`、`collector-out.json`、`otelcol-config.yaml`）。
 
 ## 边界

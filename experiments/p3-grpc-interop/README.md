@@ -1,4 +1,4 @@
-# P3 对端验证：真实 gRPC-Java / gRPC-Go 客户端与流式吞吐对照（147）
+# P3 对端验证：真实 gRPC-Java / gRPC-Go 客户端与流式吞吐对照（bench-host）
 
 依据 ROADMAP 主题 2 / 3 的验收项：
 
@@ -16,16 +16,16 @@
 | `StreamBenchClient.java` | 流式吞吐基准客户端（gRPC-Java，窗口 16 条在途），对 Dubbox / grpc-java 两侧同口径测量 |
 | `pom.xml` | 仅用于生成 gRPC-Java 依赖 classpath（`dependency:build-classpath`） |
 
-## 147 运行步骤
+## bench-host 运行步骤
 
 ```bash
 # 同步内核类（本地 mvn compile 后）
-rsync -az --delete dubbox-core/target/classes/ root@192.168.3.147:/root/dubbox-p3/core/
-rsync -az --delete dubbox-codec-proto/target/classes/ root@192.168.3.147:/root/dubbox-p3/codec/
-rsync -az --delete dubbox-transport-http/target/classes/ root@192.168.3.147:/root/dubbox-p3/transport/
-rsync -az experiments/p3-grpc-interop/ root@192.168.3.147:/root/dubbox-p3/interop/
+rsync -az --delete dubbox-core/target/classes/ root@bench-host:/root/dubbox-p3/core/
+rsync -az --delete dubbox-codec-proto/target/classes/ root@bench-host:/root/dubbox-p3/codec/
+rsync -az --delete dubbox-transport-http/target/classes/ root@bench-host:/root/dubbox-p3/transport/
+rsync -az experiments/p3-grpc-interop/ root@bench-host:/root/dubbox-p3/interop/
 
-# 147 上编译
+# bench-host 上编译
 cd /root/dubbox-p3/interop
 J=/usr/lib/jvm/java-21-openjdk-amd64
 CP=/root/dubbox-p3/transport:/root/dubbox-p3/core:/root/dubbox-p3/codec
@@ -55,7 +55,7 @@ for round in 1 2 3; do
 done
 ```
 
-## 结果摘要（2026-12-24，147）
+## 结果摘要（2026-12-24，bench-host）
 
 - `GrpcJavaClient`：256 KiB / 1 MiB / 4 MiB ×（unary、client-stream、server-stream、full-duplex）全 PASS；deadline 250 ms → `DEADLINE_EXCEEDED`（252 ms）。原始输出 `p3-results/interop-java.txt`。
 - Go 客户端：同矩阵全 PASS；deadline → `DeadlineExceeded`（250 ms）。原始输出 `p3-results/interop-go.txt`。

@@ -10,7 +10,7 @@
 > hessian2 开销本就不大；payload 增大后 2.7 泛化层（hessian2 + 泛化转换）成本线性上升，3.3 直连桥
 > 的 protobuf 紧凑编码优势才显现。剩余差距主要来自 JDK HttpClient 的每调用开销（已用内核新增
 > `GrpcH2Client` 消掉一半：handler 16 KiB 169→142 µs、64 B 56→42 µs），以及 Dubbo 3.3 Triple 服务端
-> gRPC 处理本身的开销。**所有数据为本机（Apple M4 / Zulu JDK 25）实测，147 复核 pending（PENDING-147 P6）**。
+> gRPC 处理本身的开销。**所有数据为本机（Apple M4 / Zulu JDK 25）实测，bench-host 复核 pending（PENDING-147 P6）**。
 
 ## 1. 交付物
 
@@ -103,7 +103,7 @@
 
 ## 5. 边界与遗留
 
-- **147 pending**（`p4-results/PENDING-147.md` P6）：本机用 Dubbo 3.3.8（Maven 发布版）+ JDK 25 测得，147 上 3.3.8-SNAPSHOT + JDK 21 的实机对照与 `tc netem` RTT 档仍待复跑。
+- **bench-host pending**（`p4-results/PENDING-147.md` P6）：本机用 Dubbo 3.3.8（Maven 发布版）+ JDK 25 测得，bench-host 上 3.3.8-SNAPSHOT + JDK 21 的实机对照与 `tc netem` RTT 档仍待复跑。
 - **TLS 后端路径未压测**：`https://` 走 JDK HttpClient（mTLS 可用），未做与 h2c 轻量客户端的性能对照。
 - **`GrpcH2Client` 为原型级**：仅明文 h2c、unary、单连接；单请求 > 32 KiB 回落 JDK HttpClient；响应单消息 > 1 GiB 不支持；无 CONTINUATION；不处理压缩响应。
 - **JSON↔protobuf**：proto3 常规字段子集（无 Any / oneof 特判 / proto2 group / 扩展）；字段名与 json 名均接受。

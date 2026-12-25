@@ -36,7 +36,7 @@
 
 - 洁净室 Node server：**22/22 PASS**（`experiments/p12-cleanroom/results.json`，退出码 0；重复运行稳定）。
 - Java 参考实现（`ConformanceServer 19590 plaintext-dev x x 19591` + 修复后的 `runner.py`）：**22/22 PASS**，确认 runner 修改未破坏参考实现互认。
-- 工具链回归：`scripts/ci.sh` **8/8 PASS**（spec validate、compliance 矩阵、Java 全量 229/229、schema registry verify/lint/check、Go conformance、TS conformance、wire fuzz、信封差分 fuzz）。
+- 工具链回归：`scripts/ci.sh` **8/8 PASS**（spec validate、compliance 矩阵、Java 全量 **230/230**、schema registry verify/lint/check、Go conformance、TS conformance、wire fuzz、信封差分 fuzz）。
 
 ### 3.2 规范缺口归类（详见 `experiments/p12-cleanroom/SPEC-GAPS.md`）
 

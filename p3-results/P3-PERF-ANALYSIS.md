@@ -14,7 +14,7 @@
 | 纯 loopback socket 回显（明文） | **68.7 µs** | 不含 TLS、不含 HTTP/2 |
 | 同一条路径 + TLS 1.3 mTLS（SSLSocket 回显） | **289–391 µs**（+220–320 µs） | 4 次 AES-GCM（客户端加密/解密 + 服务端解密/加密） |
 | KernelBench 当前实现（mTLS + HTTP/2 + JDK HttpClient） | **499–522 µs** | 比 TLS 回显多 ~130–230 µs，是 HTTP/2 + JDK HttpClient 机制开销 |
-| 对照组 Dubbo 3.3（147，**明文**） | 418 µs | 无 TLS |
+| 对照组 Dubbo 3.3（bench-host，**明文**） | 418 µs | 无 TLS |
 
 即：256 KiB 的世界里 **TLS 是最大单项（约 45–60% 延迟）**，客户端传输栈是第二项（约 25–35%），
 Dubbox 自己的服务端/拷贝代码合计只占个位数百分比（JFR 抽样 5–7%）。
@@ -24,7 +24,7 @@ Dubbox 自己的服务端/拷贝代码合计只占个位数百分比（JFR 抽�
 同一个 KernelBench 256 KiB 在 Java 17 下是 **6.69 ms**，Java 25 下是 **0.52 ms**，差 13×。
 因此「哪个 JDK 跑」对 256 KiB 数字的影响远大于我们所做的任何拷贝优化 —— 基准必须写明运行时。
 
-## 1. 未达标复盘（147，2026-12-24，3 轮中位数）
+## 1. 未达标复盘（bench-host，2026-12-24，3 轮中位数）
 
 | 验收项 | 目标 | 实测 | 差距 |
 |---|---|---|---|
@@ -38,7 +38,7 @@ P3-1 自身把 256 KiB seq mean 从 487.2 → 451.7（−7.3%）、p50 −9.0%�
 
 ## 2. 证据
 
-### 2.1 147 的 JFR（P3-RESULTS §1.2 原记录）
+### 2.1 bench-host 的 JFR（P3-RESULTS §1.2 原记录）
 
 - `jdk.ExecutionSample`（256 KiB sequential）：客户端 `SSLFlowDelegate$Reader.unwrapBuffer` 合计约 **33%** 样本；
   服务端 `H2Server.serve` 仅 ~15 个样本。→ 服务端写路径和拷贝已经不是热点，热点在客户端 TLS 解密与 JDK HttpClient 读栈。
@@ -50,8 +50,8 @@ P3-1 自身把 256 KiB seq mean 从 487.2 → 451.7（−7.3%）、p50 −9.0%�
 | Java 17（Zulu 17.0.19）`UseAES=false` | 无（0.09 GB/s） | 6,693.6 / 6,536.4 / 9,188.7 µs | 90.3 / 257.0 µs | 说明：**纯 crypto 占 99%**，不可用于对比 |
 | Java 25（Zulu 25.0.3）`UseAES=true` | 有（3.79 GB/s） | 498.8–522.5 / 468.0–476.9 / 1077–1187 µs | 79.4 / 207.4 µs | 下面所有分解用这一档 |
 
-`p3-results/kb-final.txt`（147 的数字）是 Java 21.0.13（x86 AES-NI）下的 451.7 µs；
-本地 Java 25 / M4 的 500 µs 量级同阶，**只用于看比例，不与 147 绝对值比较**。
+`p3-results/kb-final.txt`（bench-host 的数字）是 Java 21.0.13（x86 AES-NI）下的 451.7 µs；
+本地 Java 25 / M4 的 500 µs 量级同阶，**只用于看比例，不与 bench-host 绝对值比较**。
 
 ### 2.3 拆层实验（本地，Java 25，同机同轮，256 KiB 一次往返回显）
 
@@ -109,8 +109,8 @@ P3-1 自身把 256 KiB seq mean 从 487.2 → 451.7（−7.3%）、p50 −9.0%�
    - 本轮已把 e6 的 `DubboTripleBenchServer/Client` 加上可选 TLS（`-De6.ssl=true -De6.certDir=...`），
      并在本机跑通（见 `experiments/e6-dubbo-perf/`、`p4-results/`）。
 2. **跨机 RTT 与 netem 等效**：本轮新增 `experiments/rtt-proxy/DelayProxy.java`（用户态 TCP 延迟代理，
-   按字节排队、固定单程延迟，1 个 RTT = 2×单程；无需 root，本机和 147 都能跑），用于 RTT 0.1/1/10 ms 扫描；
-   147 可复现时再叠加 `tc netem` 做一次核对。
+   按字节排队、固定单程延迟，1 个 RTT = 2×单程；无需 root，本机和 bench-host 都能跑），用于 RTT 0.1/1/10 ms 扫描；
+   bench-host 可复现时再叠加 `tc netem` 做一次核对。
 3. **重定义验收口径**（见 §5）：把「≤ Dubbo 同轮」改成「同 TLS 状态 / 同网络状态下 ≤ Dubbo 同轮」，
    并单独报告「非 TLS 开销（总延迟 − TLS 税）」。
 
@@ -127,7 +127,7 @@ P3-1 自身把 256 KiB seq mean 从 487.2 → 451.7（−7.3%）、p50 −9.0%�
   - 写侧 `wrap` 一次成 16 KiB TLS record，避免 JDK HttpClient 的 `ByteArrayPublisher` + 调度器逐块转发；
   - 发送流控复用 P3-2 服务端那套连接/流窗口记账 + 轮转调度（协议决策已写在 `H2Server.Conn`，可照搬）。
   - 接口仍实现 `dev.dubbox.core.Transport/Client`，三语言 conformance 与 21 用例可直接回归。
-  - **预期**：256 KiB seq 减 100–200 µs（本地口径 500 → 300–400 µs），**有望把 147 的 451.7 拉到 ≤417**；
+  - **预期**：256 KiB seq 减 100–200 µs（本地口径 500 → 300–400 µs），**有望把 bench-host 的 451.7 拉到 ≤417**；
     64 B 热路径还要对一遍无回归（小包上自研客户端可能比 JDK HttpClient 更快，需 3 轮核）。
 - **B2 先用可测的中间形态验证假设（半天）**：在现有 `HttpClientTransport` 上绕开
   `HttpResponse.BodySubscriber` 调度器 = 换成 `sendAsync` 后阻塞 `join()`，或 `BodyHandlers.ofByteArray()` 对照，
@@ -150,7 +150,7 @@ P3-1 自身把 256 KiB seq mean 从 487.2 → 451.7（−7.3%）、p50 −9.0%�
 ### 步骤 D（运行时与环境，防踩回退）
 
 - 基准脚本/文档明确记录：JDK 版本 + `-XX:+PrintFlagsFinal | grep UseAES`；**AES-GCM 走硬件加速要求 `UseAES=true`**。
-  本机 Zulu 17.0.19（mac arm64）为 `false`，Java 25.0.3 为 `true`；147 的 Java 21（x86_64）是 `true`。
+  本机 Zulu 17.0.19（mac arm64）为 `false`，Java 25.0.3 为 `true`；bench-host 的 Java 21（x86_64）是 `true`。
 - CI/结果文档里附带一行 "crypto backend" 字段；避免把「JDK 没有 AES 加速」误读成「Dubbox 内核慢」。
 - TLS 套件保持默认（AES-256-GCM）；不要选 ChaCha20（实测 2× 慢），AES-128 无收益。
 
@@ -199,7 +199,7 @@ $HOME/.jenv/versions/25/bin/jfr print --json --events jdk.ExecutionSample /tmp/k
 
 - `experiments/e6-dubbo-perf/`：`DubboTripleBenchServer/Client` 新增 `-De6.ssl=true -De6.certDir=<dir>` 可选 TLS
   （Dubbo 3.3.8 的 `ProtocolConfig.setSslEnabled` + `bootstrap.ssl(SslConfig)` + 客户端 `ssl-enabled=true`），
-  本机用仓库 `dubbox-transport-http/certs` 跑通；`-Ddubbo.version=3.3.8` 可从 Maven Central 在本机构建（147 上原用 3.3.8-SNAPSHOT）。
+  本机用仓库 `dubbox-transport-http/certs` 跑通；`-Ddubbo.version=3.3.8` 可从 Maven Central 在本机构建（bench-host 上原用 3.3.8-SNAPSHOT）。
 - `experiments/rtt-proxy/DelayProxy.java`：用户态单程延迟代理（不依赖 root/tc），用于 RTT 扫描；
   与同 TLS 对照一起给出「同 TLS × 同 RTT」的公平矩阵。
 - 实测与本方案的落地记录见 `p4-results/P4-RESULTS.md`（ROADMAP 主题 4 / 5）。

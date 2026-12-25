@@ -1,17 +1,17 @@
 # P4：ROADMAP 主题 4 / 5 结果（2026-12-24）
 
 > 代码基线：本批提交（P3 之后）。环境：**本机 macOS（Apple M4，Java 25.0.3，`UseAES=true`）**；
-> Dubbo 3.3 用 Maven Central 的 **3.3.8 release**（147 之前用的是 `3.3.8-SNAPSHOT` 分支 HEAD）；
-> 147 当晚不可达（`ping`/`ssh` 超时），故本轮所有实测为**本机 loopback**，147 复跑待机器恢复后同一脚本可复现。
+> Dubbo 3.3 用 Maven Central 的 **3.3.8 release**（bench-host 之前用的是 `3.3.8-SNAPSHOT` 分支 HEAD）；
+> bench-host 当晚不可达（`ping`/`ssh` 超时），故本轮所有实测为**本机 loopback**，bench-host 复跑待机器恢复后同一脚本可复现。
 > 原始输出：`p4-results/p4.1-local-tls-rtt-*.txt`（主题 4）、`p4-results/p4.2-governance-local-*.txt`（主题 5）。
 
 ## 0. 总览
 
 | 主题 | 状态 | 结果一句话 |
 |---|---|---|
-| 4 跨机 RTT 与 TLS 公平基准 | **本机等效闭环（待 147 核对）** | 同 TLS 口径下 Dubbox 64 B / 256 KiB 的 mean、p99 均优于 Dubbo 3.3 TLS；256 KiB 对 Dubbo 明文仍慢（TLS 税）；RTT ≥1 ms 后三者收敛到网络延迟主导 |
+| 4 跨机 RTT 与 TLS 公平基准 | **本机等效闭环（待 bench-host 核对）** | 同 TLS 口径下 Dubbox 64 B / 256 KiB 的 mean、p99 均优于 Dubbo 3.3 TLS；256 KiB 对 Dubbo 明文仍慢（TLS 税）；RTT ≥1 ms 后三者收敛到网络延迟主导 |
 | 5 治理热路径开销与策略评估点 | **已测 + 优化 + SPI** | policy / telemetry / interceptor / GovernedClient 均 ≤+3%（64 B mean）；唯一 >5% 的是 **JSONL ledger（+16.9% mean / +28.2% p99）**；`AsyncCallLedger` 把 ledger 自身增量降到 ~+6.6 µs，但「全开 ≤5%」本地仍未达标（all-async mean +14.0% / p99 +13.1%） |
-| 6 真实控制面（Envoy/Istio）+ 影子自动化 | **阻塞，未开始** | 本机无 Docker / k8s，147 不可达；脚本化方案待环境 |
+| 6 真实控制面（Envoy/Istio）+ 影子自动化 | **阻塞，未开始** | 本机无 Docker / k8s，bench-host 不可达；脚本化方案待环境 |
 | 7 Dubbo 3.3 Triple 直连桥 | **未做（本轮解锁工具链）** | 已验证 Maven Central 3.3.8 可在本机构建并跑起 Triple（明文 + TLS）服务；下一轮可做 `TripleBridge` |
 
 ---
@@ -54,8 +54,8 @@ experiments/rtt-proxy/run-topic4.sh B     # ~5.9 min
 
 - **同 TLS（mTLS ↔ TLS）是公平口径**：64 B seq mean 98.9 vs 178.1（−44%）、p99 375.5 vs 1077.5（−65%）；
   256 KiB seq mean 517.1 vs 657.2（−21%）、p99 1000.2 vs 1869.3（−46%）；conc8 mean 2999 vs 6239（−52%）、p99 9863 vs 15831（−38%）。
-  → 与 P3 在 147 上「mTLS 对明文 +8.0%」形成对照：**只要把 TLS 拉平，256 KiB 也是 Dubbox 更快**，即 P3 的未达标确实主要是 R1（口径不对称）。
-- 对 **Dubbo 明文**：64 B 仍领先（98.9 vs 161.1）；256 KiB seq mean 517.1 vs 374.2（+38%）—— 与 147 的 +8% 同方向、幅度因 CPU 的 TLS 成本比例不同（M4 + 无 `UseAES` 历史问题见 `p3-results/P3-PERF-ANALYSIS.md` §2）。
+  → 与 P3 在 bench-host 上「mTLS 对明文 +8.0%」形成对照：**只要把 TLS 拉平，256 KiB 也是 Dubbox 更快**，即 P3 的未达标确实主要是 R1（口径不对称）。
+- 对 **Dubbo 明文**：64 B 仍领先（98.9 vs 161.1）；256 KiB seq mean 517.1 vs 374.2（+38%）—— 与 bench-host 的 +8% 同方向、幅度因 CPU 的 TLS 成本比例不同（M4 + 无 `UseAES` 历史问题见 `p3-results/P3-PERF-ANALYSIS.md` §2）。
 - 本机噪声：3 轮里 256 KiB 的 Dubbo TLS seq mean 为 657/846/595（p99 尾巴波动大），故取中位；单轮比较请谨慎。
 
 ### 1.3 B 段结果（DelayProxy RTT 扫描；1 轮；SEQ n=1000，CONC8 n=400）
@@ -89,13 +89,13 @@ rtt=1→1413 µs、rtt=10→11067 µs，见 P3-PERF-ANALYSIS §4 步骤 A）。�
 
 ### 1.4 边界与遗留
 
-- 本机不是 147：147 的同机/同 JDK（Java 21）数值可能与这里不同（尤其 64 B 绝对值和 256 KiB 的 TLS 比例）；
-  同一 `run-topic4.sh` 在 147 上把 `JAVA_HOME` 指向 `/usr/lib/jvm/java-21-openjdk-amd64` 即可复跑；
+- 本机不是 bench-host：bench-host 的同机/同 JDK（Java 21）数值可能与这里不同（尤其 64 B 绝对值和 256 KiB 的 TLS 比例）；
+  同一 `run-topic4.sh` 在 bench-host 上把 `JAVA_HOME` 指向 `/usr/lib/jvm/java-21-openjdk-amd64` 即可复跑；
   真 `tc netem` 跨机核对仍需第二台主机。
-- Dubbo 用 3.3.8 release 而非 147 的 3.3.8-SNAPSHOT 分支 HEAD（`0d6665ec23`）：预期不影响 Triple 路径相对结论，
-  但要在 147 上用同一版本重跑一次才算闭环。
+- Dubbo 用 3.3.8 release 而非 bench-host 的 3.3.8-SNAPSHOT 分支 HEAD（`0d6665ec23`）：预期不影响 Triple 路径相对结论，
+  但要在 bench-host 上用同一版本重跑一次才算闭环。
 - `DelayProxy` 只做字节转发，不模拟丢包/带宽限制（netem 的 loss/rate 未模拟）；B 段是 1 轮非 3 轮中位，p99 不作结论。
-- TLS 会话为长连接单次握手，未涉及握手摊销（ROADMAP 主题 4 的「握手摊销」通过在 147 的 `tc netem` 跨机实验补）。
+- TLS 会话为长连接单次握手，未涉及握手摊销（ROADMAP 主题 4 的「握手摊销」通过在 bench-host 的 `tc netem` 跨机实验补）。
 
 ---
 
@@ -152,7 +152,7 @@ p99 结论在小包上对机器噪声很敏感，见 §2.3 的单轮补充测量
 - **逐项成本表**已给出（上表）。按 ROADMAP 验收：
   - 「全开 sequential p99 增量 ≤5%（相对无治理基线）」→ **本地未达标**（`all` +17.3%，`all-async` +13.1% mean +14.0%）。
     其中 policy、telemetry、interceptor、GovernedClient 都在 ≤3% mean；**唯一超标项是 ledger**，且即使异步化后仍 ~+6.6 µs
-    （64 B 基线仅 ~72 µs，≈9%）。本地 64 B 的绝对基线很小，µs 级固定开销百分比就被放大（147 上基线 ~49 µs，比例会更差，需要 147 复测）。
+    （64 B 基线仅 ~72 µs，≈9%）。本地 64 B 的绝对基线很小，µs 级固定开销百分比就被放大（bench-host 上基线 ~49 µs，比例会更差，需要 bench-host 复测）。
   - 「逐项开关成本表」→ 已交付（上表 + ledger 归因）。
   - 「新增策略引擎 SPI 单测」→ 已交付（`PolicyEngineTest` 8、`AsyncCallLedgerTest` 3、`InterceptorHookTest` 2，全过）。
 - **未思议/下一步（按性价比）**：
@@ -161,7 +161,7 @@ p99 结论在小包上对机器噪声很敏感，见 §2.3 的单轮补充测量
      真正的 ~6 µs 主要在异步线程 CPU/IO 竞争与 GC：可把后台改成「批量 JSON 序列化 + 每 50 ms/512 条 flush 一次」（当前委托 `JsonlCallLedger` 仍逐条 `flush()`）；
   3. **远端引擎（OPA/Cedar）不计入默认热路径**：`HttpPolicyEngine` 是同步 HTTP 判定点（默认 200 ms 超时），
      应在本地缓存/批处理/仅敏感方法；本轮只做了适配与 fail-closed 测试，没有把它挂到 GovernanceBench 热路径；
-  4. 用 147（小包基线 ~49 µs）做同一张 8 配置表核对绝对增量。
+  4. 用 bench-host（小包基线 ~49 µs）做同一张 8 配置表核对绝对增量。
 - **Bench 可信度提示**：`base` 用直连 `HttpClientTransport` 并每次新建 headers/`Request`（与 KernelBench `call()` 一致）；
   `cgov` 通过 `GovernedClient` 预构建 `CallContext`。因此 `cgov` 的 P99 跳变（+22%）在逐轮噪声范围内，不作为「cgov 慢」的结论；
   但 mean +2.8% 是稳定可读的。
@@ -170,8 +170,8 @@ p99 结论在小包上对机器噪声很敏感，见 §2.3 的单轮补充测量
 
 ## 3. 边界与未完成
 
-- **主题 6（真实 Envoy/Istio + 影子流量自动化）**：本机无 Docker/kind/Istio，147 当晚不可达 → 未开始。
-  需要的环境：Linux + Docker（kind/k3s）+ Istio（`istioctl`），或 147 恢复后按其 README 起 kind 集群；
+- **主题 6（真实 Envoy/Istio + 影子流量自动化）**：本机无 Docker/kind/Istio，bench-host 当晚不可达 → 未开始。
+  需要的环境：Linux + Docker（kind/k3s）+ Istio（`istioctl`），或 bench-host 恢复后按其 README 起 kind 集群；
   验收四项（v1→v2 热更新 / stale NACK / removed 清空 / 控制面 kill -9 fail-static）+ 影子差异率 0 已有离线等效脚本
   （`experiments/shadow-drill/run.sh`）可直接接 CI nightly。
 - **主题 7（Dubbo 3.3 Triple 直连桥）**：未做；本轮已在本机解锁 `org.apache.dubbo:dubbo:3.3.8`（Central release）
@@ -179,7 +179,7 @@ p99 结论在小包上对机器噪声很敏感，见 §2.3 的单轮补充测量
   JSON → `DynamicMessage` 或已有 proto stub（`experiments/e6-dubbo-perf` 已有 `EchoService`），保留 2.7 泛化回退，
   建错误码矩阵（4xx/5xx/超时/Dubbo biz → `DUBBOX_*`），验收「相对 2.7 泛化延迟下降 ≥30%（同机同轮）」。
 - **主题 1 未达标**的分析与改进方案见 `p3-results/P3-PERF-ANALYSIS.md`（与本文 §1 配套）。
-- 147 复跑前，本文所有数字带「本机 M4 / Java 25 / Dubbo 3.3.8 release / 1 轮（B 段）」限定。
+- bench-host 复跑前，本文所有数字带「本机 M4 / Java 25 / Dubbo 3.3.8 release / 1 轮（B 段）」限定。
 
 内容由AI生成
 
@@ -196,7 +196,7 @@ AIGC:
 
 ---
 
-## 4. 147 实测：tc netem + 共享 CA mTLS（2026-12-25）
+## 4. bench-host 实测：tc netem + 共享 CA mTLS（2026-12-25）
 
 > 结论先行：在**同 TLS（mTLS）**条件下，Dubbox 在 0.1 / 1 ms RTT 的 64 B、4 KiB、256 KiB 三档 payload 上 mean/p50/p99 全面优于 Dubbo 3.3 Triple；10 ms RTT 下 sequential 三者收敛至 ~10.7–11.5 ms（RTT 主导），但 Dubbox concurrent8 出现 67–134 ms p99 尖刺，列为观察项。P3 主题 1 中「Dubbo 明文 vs Dubbox mTLS 不可比」的缺口已由同 CA mTLS 公平数据闭环。
 
@@ -204,9 +204,9 @@ AIGC:
 
 | 项 | 设置 |
 |---|---|
-| 主机 | 147（`192.168.3.147`）本机 loopback + `tc netem` 注入单向延迟 `d`，额外 RTT = `2d` |
+| 主机 | bench-host 本机 loopback + `tc netem` 注入单向延迟 `d`，额外 RTT = `2d` |
 | RTT 档 | `d = 0.05 / 0.5 / 5 ms` ⇒ 额外 RTT `0.1 / 1 / 10 ms`；每档结束 `tc qdisc del dev lo root` |
-| 证书 | 统一 CA `/root/dubbox-p3/certs-p4`，SAN 覆盖 `localhost`、`127.0.0.1`、`192.168.3.147`、`192.168.3.157`；TLS 1.3 mTLS + ALPN h2 |
+| 证书 | 统一 CA `/root/dubbox-p3/certs-p4`，SAN 覆盖 `localhost`、`127.0.0.1` 与两台测试机地址；TLS 1.3 mTLS + ALPN h2 |
 | 对端 | `FairBenchServer/Client`（Dubbox mTLS）、`DubboTripleBenchServer/Client`（`-Dssl=false|true`，`ProtocolConfig.setSslEnabled(true)` + `DubboBootstrap.ssl(SslConfig)`，URI `?ssl-enabled=true`） |
 | 契约 | 与 `KernelBench` 同口径：预热 `warmupN` → sequential `seqN` → concurrent8 `concPerThread × 8`，三实现共享 `KernelBenchHash` schema hash 与 `Bench/Echo` 方法名 |
 | 样本量/轮 | 0.1 ms `warmup=1000, seq=2000, conc=250`；1 ms `500 / 1000 / 125`；10 ms `200 / 400 / 50` |

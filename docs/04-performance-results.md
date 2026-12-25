@@ -14,7 +14,7 @@
 | 独立 JVM | 每个配置/变体启动独立进程（GovernanceBench 等） | 避免先跑的配置吃 JIT 预热 |
 | 预热充分 | KernelBench 预热 3000 次；GovernanceBench 同口径 | E2 实证 100 次预热不足以让 JDK HttpClient 路径 JIT 完全优化 |
 | 公平 TLS | 主对照用**同 TLS**（都 mTLS 或都明文）；"mTLS vs 明文"作为附注并明确标注 | P3 未达标归因 R1：口径不对称是 256 KiB 差距主因 |
-| 网络维度 | loopback（RTT≈0）+ `DelayProxy` 用户态延迟 + 147 `tc netem` 0.1/1/10 ms 额外 RTT | 零 RTT 同机差距在真实跨机高 RTT 下会被网络延迟稀释 |
+| 网络维度 | loopback（RTT≈0）+ `DelayProxy` 用户态延迟 + bench-host `tc netem` 0.1/1/10 ms 额外 RTT | 零 RTT 同机差距在真实跨机高 RTT 下会被网络延迟稀释 |
 | 负载定义 | 68 B protobuf 回显（wire ≈ 68 B）；sequential（单连接顺序）+ concurrent8（8 线程）；大包 payload 64 B / 4 KiB / 32 KiB / 256 KiB | 与 KernelBench / E6 同口径 |
 
 **吞吐口径提醒**：P2.10 之前记录的 concurrent8 吞吐（Dubbox ~8.4k–9.0k rps vs grpc ~69k–73k rps）**不可直接对比**——两侧 bench 客户端并发模型不同（grpc 客户端 8 线程在途 ≈8；Dubbox KernelBench concurrent8 由 Little 定律 `rps × mean ≈ 1` 可知在途 ≈1，8 worker 经连接池轮转）。该阶段验收口径是 p99，不是吞吐。引用吞吐时必须同时说明客户端模型。
@@ -23,11 +23,11 @@
 
 | 环境 | 配置 | 用于 |
 |---|---|---|
-| 远程 Linux 测试机（147；早期 E2/P0/P1 报告称 bench-host） | Linux x86_64，32 核，Java 21.0.13（默认）/ Java 17，Maven 3.8.7 | E2、P0、P1、E6、P2.10、P3、P4 147 段、P5 147 段 |
+| 远程 Linux 测试机 bench-host | Linux x86_64，32 核，Java 21.0.13（默认）/ Java 17，Maven 3.8.7 | E2、P0、P1、E6、P2.10、P3、P4、P5 各段 |
 | 本机 macOS | Apple M4（8 核 / 16 GB），Zulu JDK 25.0.3（`UseAES=true`）/ Zulu JDK 17.0.19（`UseAES=false`） | P4 本机段、P7、P8、P10、P3 本地归因 |
 | Dubbo 对照版本 | E6 v1：本地 `3.3` 分支 `4a3c652f29`（3.3.8-SNAPSHOT）；E6 v2：`origin/3.3` `0d6665ec23`（+52 提交）；P4/P7：Maven Central **3.3.8 release**；P7 测试基线另含 Dubbo 2.7.18 | 见各节 |
 
-> 147 在 2026-12-24 晚至 12-25 期间一度不可达；能在本机完成的实验已在本机完成，并在文中标注「本机」「待 147 复核」（清单 `../p4-results/PENDING-147.md`）。
+> bench-host 在 2026-12-24 晚至 12-25 期间一度不可达；能在本机完成的实验已在本机完成，并在文中标注「本机」「待 bench-host 复核」（清单 `../p4-results/PENDING-147.md`）。
 
 ## 4.3 与 Dubbo 3.3.8 的对比总览（核心）
 
@@ -35,13 +35,13 @@
 
 | 轮次 | 时间 / 环境 | Dubbo 版本与状态 | Dubbox 状态 | 结果落点 |
 |---|---|---|---|---|
-| E6 v1 | 2026-12-23，147 / Java 21.0.13 | 3.3 分支 HEAD `4a3c652f29`（3.3.8-SNAPSHOT），Triple **明文** | `main` @ `d14197a`，H2Server mTLS | `../experiments/e6-dubbo-perf/RESULTS.md` §1–§4 |
-| E6 v2 + P3 复测 | 2026-12-24，147 / Java 21.0.13 | `origin/3.3` `0d6665ec23`，Triple **明文** | E6 v2 基线 → P3 分片直写/流控后 | `../experiments/e6-dubbo-perf/RESULTS.md` §5；`../p3-results/P3-RESULTS.md` |
+| E6 v1 | 2026-12-23，bench-host / Java 21.0.13 | 3.3 分支 HEAD `4a3c652f29`（3.3.8-SNAPSHOT），Triple **明文** | `main` @ `d14197a`，H2Server mTLS | `../experiments/e6-dubbo-perf/RESULTS.md` §1–§4 |
+| E6 v2 + P3 复测 | 2026-12-24，bench-host / Java 21.0.13 | `origin/3.3` `0d6665ec23`，Triple **明文** | E6 v2 基线 → P3 分片直写/流控后 | `../experiments/e6-dubbo-perf/RESULTS.md` §5；`../p3-results/P3-RESULTS.md` |
 | P4 本机公平段 | 2026-12-24，本机 M4 / Java 25.0.3 | **3.3.8 release**；明文与 TLS 各一档 | mTLS | `../p4-results/P4-RESULTS.md` §1 |
-| P4 147 公平段 | 2026-12-25，147 / Java 21 | 3.3.8 Triple，明文与同 CA mTLS 各一档 | 同 CA mTLS | `../p4-results/P4-RESULTS.md` §4 |
+| P4 bench-host 公平段 | 2026-12-25，bench-host / Java 21 | 3.3.8 Triple，明文与同 CA mTLS 各一档 | 同 CA mTLS | `../p4-results/P4-RESULTS.md` §4 |
 | P7 错误/桥接实测 | 2026-12-25，本机 M4 / Java 25.0.3 | **3.3.8 release** Triple provider（对照 Dubbo 2.7.18 泛化桥） | `dubbox-bridge-dubbo-triple` | `../p7-results/P7-RESULTS.md` |
 
-### 4.3.2 E6 v1：64 B 端到端（147，3 轮中位）
+### 4.3.2 E6 v1：64 B 端到端（bench-host，3 轮中位）
 
 被测对象：Dubbox `H2Server`（JDK `ServerSocket` + TLS 1.3 mTLS，ALPN h2）+ `HttpClientTransport`（JDK HttpClient HTTP/2，默认 4 连接池）；Dubbo `DubboBootstrap` + `ProtocolConfig(TRIPLE)`（Netty 4.2 port-unification，明文）+ `ReferenceConfig` 直连 `tri://`（`retries=0`）。契约：`dubbox.bench.v1.Bench/Echo`（68 B 请求体回显）vs `EchoService/echo`（`EchoRequest{bytes payload=64B}`，wire ≈ 68 B）。
 
@@ -59,7 +59,7 @@
 
 读法：**Dubbox 在默认开启 mTLS（双向证书校验）的情况下，仍比 Dubbo 3.3 明文更快**——因此这是对 Dubbox 不利的保守口径，差距是保守下限。两端均使用各自原生客户端（端到端栈），不是只测服务端 handler。
 
-### 4.3.3 E6 v2：四档 payload（147，3 轮中位，µs）
+### 4.3.3 E6 v2：四档 payload（bench-host，3 轮中位，µs）
 
 | payload | 场景 | 指标 | Dubbox（mTLS） | Dubbo 3.3（明文） | 差距 |
 |---|---|---|---|---|---|
@@ -79,7 +79,7 @@
 
 **本轮顺带修复的缺陷**：32 KiB 首个调用即 `DUBBOX_UNAVAILABLE`——根因是 `H2Server.Writer.response()` 把响应体写成单个 DATA 帧，超过 HTTP/2 默认 max frame size 16384，JDK HttpClient 判 `FRAME_SIZE_ERROR` 断流。修复为按 16 KiB 分片、仅末帧 `END_STREAM`，`≤16 KiB` 保持单帧单 write 热路径；新增回归测试 `unaryResponseLargerThan16KiBIsFramed`。
 
-### 4.3.4 P3 复测：大包路径优化后（147，3 轮中位）
+### 4.3.4 P3 复测：大包路径优化后（bench-host，3 轮中位）
 
 | payload | 场景 | 指标 | Dubbox（mTLS） | Dubbo 3.3（明文） | 差距 | 对比 E6 v2 |
 |---|---|---|---|---|---|---|
@@ -91,7 +91,7 @@
 
 **结论**：P3-1 把 256 KiB sequential mean 从 487.2 → 451.7 µs（−7.3%）、conc8 p99 −39.4%；但「256 KiB seq mean ≤417 µs」与「p99 ≤ −20%」两项未达成（见 §4.3.6 归因与 §4.7 公平口径翻盘）。
 
-### 4.3.5 同 TLS 公平口径：P4 本机 + 147 跨机 RTT
+### 4.3.5 同 TLS 公平口径：P4 本机 + bench-host 跨机 RTT
 
 #### 本机 loopback（M4 / Java 25.0.3，3 轮中位，SEQ n=10000，CONC8 n=8×300）
 
@@ -104,11 +104,11 @@
 | 256 KiB | Dubbo 3.3.8 明文 | **374.2** | **303.7** | 1411.3 | 4123.2 | 10930.2 |
 | 256 KiB | Dubbo 3.3.8 TLS | 657.2 | 560.4 | 1869.3 | 6239.5 | 15830.6 |
 
-读法：**同 TLS 下 Dubbox 全面领先**——64 B seq mean −44%（98.9 vs 178.1）、p99 −65%；256 KiB seq mean −21%（517.1 vs 657.2）、p99 −46%；256 KiB conc8 mean −52%、p99 −38%。对 Dubbo 明文，64 B 仍领先（98.9 vs 161.1），256 KiB seq mean 仍慢 38%（TLS 税，与 147 的 +8% 同方向，幅度因 CPU 的 TLS 成本占比不同）。
+读法：**同 TLS 下 Dubbox 全面领先**——64 B seq mean −44%（98.9 vs 178.1）、p99 −65%；256 KiB seq mean −21%（517.1 vs 657.2）、p99 −46%；256 KiB conc8 mean −52%、p99 −38%。对 Dubbo 明文，64 B 仍领先（98.9 vs 161.1），256 KiB seq mean 仍慢 38%（TLS 税，与 bench-host 的 +8% 同方向，幅度因 CPU 的 TLS 成本占比不同）。
 
-#### 147 `tc netem` + 同 CA mTLS（3 轮中位，216 行原始数据）
+#### bench-host `tc netem` + 同 CA mTLS（3 轮中位，216 行原始数据）
 
-实验口径：147 本机 loopback + `tc netem` 注入单向延迟 `d`（额外 RTT = 2d）：`d = 0.05 / 0.5 / 5 ms` ⇒ 额外 RTT 0.1 / 1 / 10 ms；统一 CA `/root/dubbox-p3/certs-p4`（SAN 覆盖 `localhost`、`127.0.0.1`、`192.168.3.147`、`192.168.3.157`）；TLS 1.3 mTLS + ALPN h2；3 RTT × 3 payload × 3 实现 × 2 场景 × 3 轮。
+实验口径：bench-host 本机 loopback + `tc netem` 注入单向延迟 `d`（额外 RTT = 2d）：`d = 0.05 / 0.5 / 5 ms` ⇒ 额外 RTT 0.1 / 1 / 10 ms；统一 CA `/root/dubbox-p3/certs-p4`（SAN 覆盖 `localhost`、`127.0.0.1` 与两台测试机地址）；TLS 1.3 mTLS + ALPN h2；3 RTT × 3 payload × 3 实现 × 2 场景 × 3 轮。
 
 **RTT 0.1 ms（额外）— sequential（mean / p50 / p99，µs）**
 
@@ -118,7 +118,7 @@
 | 4096 B | **215.5 / 206.1 / 358.3** | 366.2 / 327.9 / 775.6 | 462.1 / 433.0 / 819.0 |
 | 262144 B | **594.4 / 553.4 / 991.7** | 658.4 / 605.9 / 1329.3 | 871.2 / 806.2 / 1527.3 |
 
-同 TLS（Dubbox mTLS vs Dubbo mTLS）：256 KiB sequential mean **−31.8%**（594.4 vs 871.2）、p99 **−35.1%**（991.7 vs 1527.3）；64 B sequential mean **−50.2%**（208.2 vs 418.1）。相对 Dubbo 明文 256 KiB sequential mean 仍 **−9.7%**——P3「同 TLS 下大包已反超」结论在 147 上成立。concurrent8（摘要）：64 B mean/p99 432.3/841.4（Dubbox）vs 605.5/1359.8（明文）vs 803.2/2044.7（mTLS）；256 KiB 1720.6/4705.6 vs 2212.7/4661.6 vs 4064.0/10830.7。
+同 TLS（Dubbox mTLS vs Dubbo mTLS）：256 KiB sequential mean **−31.8%**（594.4 vs 871.2）、p99 **−35.1%**（991.7 vs 1527.3）；64 B sequential mean **−50.2%**（208.2 vs 418.1）。相对 Dubbo 明文 256 KiB sequential mean 仍 **−9.7%**——P3「同 TLS 下大包已反超」结论在 bench-host 上成立。concurrent8（摘要）：64 B mean/p99 432.3/841.4（Dubbox）vs 605.5/1359.8（明文）vs 803.2/2044.7（mTLS）；256 KiB 1720.6/4705.6 vs 2212.7/4661.6 vs 4064.0/10830.7。
 
 **RTT 1 ms（额外）— sequential（mean / p50 / p99，µs）**
 
@@ -170,7 +170,7 @@
 
 | 指标 | Dubbox | Dubbo 3.3.8 | 证据 |
 |---|---|---|---|
-| 启动到 READY | **2–3 ms**（147，4 档 × 3 轮） | **437–453 ms**（同机同轮） | E6 v2 |
+| 启动到 READY | **2–3 ms**（bench-host，4 档 × 3 轮） | **437–453 ms**（同机同轮） | E6 v2 |
 | 单服务依赖体量 | 内核仅 JDK（0 第三方运行时依赖） | **63 个 jar / 30 MB**（Dubbo 一个依赖带入 Netty 4.2 全家桶 40+ jar） | E3（bench-host，JDK 17.0.21） |
 | 空载常驻内存 | 未测（E3 未测 Dubbox 空载 RSS；P10 本机 JVM G1 `-Xms64m -Xmx256m` RSS 148.8 MB，含 mTLS 服务与测量开销） | **RSS ≈ 240 MB** | E3 |
 | 服务端启动（进程内） | 2–3 ms | ≈ 0.5 s（`READY in_ms=481~509`） | E3 |
@@ -180,7 +180,7 @@
 ### 4.3.8 一句话读法
 
 1. **小包（64 B–32 KiB）**：Dubbox 全面领先，且在「Dubbox 含 mTLS、Dubbo 明文」的保守口径下仍领先（64 B seq mean −44%~−46%，p99 −56%）。
-2. **大包（256 KiB）sequential 明文口径**：Dubbox 在 E6 v2 / P3 的 mean 落后 +16.8% → +8.0%，p99 领先；**同 TLS 口径下反超**（147 0.1 ms RTT：−31.8%；本机：−21%）。差距的绝大部分是 TLS 税（JFR 60.1%），不是内核拷贝。
+2. **大包（256 KiB）sequential 明文口径**：Dubbox 在 E6 v2 / P3 的 mean 落后 +16.8% → +8.0%，p99 领先；**同 TLS 口径下反超**（bench-host 0.1 ms RTT：−31.8%；本机：−21%）。差距的绝大部分是 TLS 税（JFR 60.1%），不是内核拷贝。
 3. **跨机高 RTT**：RTT ≥ 1 ms 后 64 B 被网络延迟主导，三者差 2–5%；256 KiB Dubbox 在同 TLS 下仍领先；10 ms 时 sequential 收敛到 ~10.7–11.5 ms。
 4. **启动/体积/依赖**：2–3 ms vs ~450 ms；零第三方依赖 vs 63 jar / 30 MB / 240 MB RSS。
 5. **未解观察项**：10 ms netem concurrent8 Dubbox p99 67–134 ms 尖刺（待真实跨机复核）。
@@ -192,8 +192,8 @@
 | **P0 内核 Alpha**（2026-12-22） | bench-host / Java 21 + G1GC 1g，对照 grpc-java 21 同轮 3 轮；3 模块 1,644 行、32 测试 | 启动 2–3 ms；seq p50 34.7 vs grpc 40.7 µs；seq p99 **141.2 vs 192.8 µs（−27%）**；conc8 p99 **282.1 vs 293.6 µs（−4%，默认 pool=4，9 轮合并中位 277.0）**；Java 17 运行时 conc8 p99 238.2 µs |
 | **P0.2 连接池** | 同机同轮 | `pool=1`：conc8 p99 348 µs（不达标，JDK HttpClient 单连接多路复用上限）；`pool=4`：282.1 µs；`pool=8`：232.6 µs。默认取 **4**（每连接 2 路复用，p99 达标且不过重）；`-Ddubbox.http.pool=1` 可回退纯单连接 |
 | **P1 回归**（2026-12-23） | bench-host / Java 21 + G1GC 1g，3 轮中位，grpc-java 21 同轮 | seq p99 **137.6 vs 189.3 µs（−27%）**；conc8 p99 **267.8 vs 332.7 µs（−19.5%）**；启动 2 ms；治理钩子在 `ledger==NOOP && telemetry==NOOP && policySource==null` 时零额外解析 |
-| **P2.10 回归**（2026-12-24，147，8 轮） | 147 / Java 21 + G1GC，8 轮中位 | seq p99 **140.3 µs**、conc8 p99 **265.45 µs**；对比 P2.2（140.5 / 290.6）为 −0.1% / −8.6%，无回归 |
-| **P3 复测**（2026-12-24，147，3 轮） | 同上，含 P3-1/2/3 | 64 B seq mean/p50/p99 **49.2 / 38.9 / 131.2 µs**；conc8 **115.0 / 94.0 / 289.1 µs**；256 KiB seq **451.7 / 421.0 / 719.5 µs**；conc8 **1157.5 / 1027.6 / 2510.9 µs** |
+| **P2.10 回归**（2026-12-24，bench-host，8 轮） | bench-host / Java 21 + G1GC，8 轮中位 | seq p99 **140.3 µs**、conc8 p99 **265.45 µs**；对比 P2.2（140.5 / 290.6）为 −0.1% / −8.6%，无回归 |
+| **P3 复测**（2026-12-24，bench-host，3 轮） | 同上，含 P3-1/2/3 | 64 B seq mean/p50/p99 **49.2 / 38.9 / 131.2 µs**；conc8 **115.0 / 94.0 / 289.1 µs**；256 KiB seq **451.7 / 421.0 / 719.5 µs**；conc8 **1157.5 / 1027.6 / 2510.9 µs** |
 
 > 口径说明：P0/P1/P2.10 的 p99（~140 µs）与 P3/E6 的 mean/p99（~49/131 µs）来自不同轮次与不同预热/样本配置，绝对值不可直接拼接；表中按各自原始报告记录。
 
@@ -237,9 +237,9 @@
 
 结论：NIO 版 +165 有效行（211 → 361），并发 p50 持平略差（101.9 vs 97.5 µs）、吞吐持平略差（65.9k vs 66.8k rps）、**p99 恶化 36%**（416.7 vs 305.6 µs）；与 grpc 的 p50/吞吐差距（+39% / −17%）没有缩小 → **否决 NIO 追加预算**，归入内核实现质量优化。
 
-## 4.6 P3：流式、流控、互操作与大包（147）
+## 4.6 P3：流式、流控、互操作与大包（bench-host）
 
-### 4.6.1 真实 gRPC 对端互操作（147，mTLS）
+### 4.6.1 真实 gRPC 对端互操作（bench-host，mTLS）
 
 同一 `InteropServer`（H2Server）由两种官方客户端驱动：
 
@@ -263,14 +263,14 @@
 详见 §4.3.5。补充实验方法：
 
 - **本机等效**：`experiments/rtt-proxy/DelayProxy.java` 用户态 TCP 延迟代理（每方向有序队列，`due = 读到时刻 + RTT/2`；无 root 依赖）；Dubbo 3.3.8 加可选 TLS（`-De6.ssl=true -De6.certDir=<dir>`，`ProtocolConfig.setSslEnabled(true)` + `bootstrap.ssl(SslConfig)`，客户端 `ssl-enabled=true`）；`gen_certs.sh` 把本机 LAN IP 写入服务端 SAN（Dubbo 3.3 Triple 客户端 TLS 在本机按 LAN IP 校验 hostname，否则握手失败）。
-- **147 实测**：`tc netem` 注入单向延迟（额外 RTT = 2d），统一 CA mTLS；`experiments/e6-dubbo-perf/run-p4-rtt-tls.sh`；原始 216 行 JSONL `../p4-results/p4-rtt-tls.jsonl`，`analyze_p4.py` 按键去重后取 3 轮中位。
-- **修复/观察**：本机 `DelayProxy` 实测有效 RTT ≈ configured + 0.2–0.6 ms（两条 TCP 跳 + 线程调度），两方走同一代理，相对比较公平；147 10 ms netem concurrent8 p99 尖刺见 §4.3.5。
+- **bench-host 实测**：`tc netem` 注入单向延迟（额外 RTT = 2d），统一 CA mTLS；`experiments/e6-dubbo-perf/run-p4-rtt-tls.sh`；原始 216 行 JSONL `../p4-results/p4-rtt-tls.jsonl`，`analyze_p4.py` 按键去重后取 3 轮中位。
+- **修复/观察**：本机 `DelayProxy` 实测有效 RTT ≈ configured + 0.2–0.6 ms（两条 TCP 跳 + 线程调度），两方走同一代理，相对比较公平；bench-host 10 ms netem concurrent8 p99 尖刺见 §4.3.5。
 
-## 4.8 P5：治理热路径开销（147，96 行开关矩阵）
+## 4.8 P5：治理热路径开销（bench-host，96 行开关矩阵）
 
-实验：`GovernanceFlagBench`，与 KernelBench 同口径（预热 3000 → sequential 20000 → concurrent8 8×3000），147 / Java 21 G1GC `-Xms1g -Xmx1g`，同一 mTLS 连接；8 档开关 × 2 payload（64 / 4096 B）× 2 场景 × 3 轮 = 96 行（`../p5-results/gov-bench.jsonl`）。
+实验：`GovernanceFlagBench`，与 KernelBench 同口径（预热 3000 → sequential 20000 → concurrent8 8×3000），bench-host / Java 21 G1GC `-Xms1g -Xmx1g`，同一 mTLS 连接；8 档开关 × 2 payload（64 / 4096 B）× 2 场景 × 3 轮 = 96 行（`../p5-results/gov-bench.jsonl`）。
 
-### 147 逐项开关成本表（3 轮中位）
+### bench-host 逐项开关成本表（3 轮中位）
 
 | payload | 场景 | flags | mean (µs) | p50 (µs) | p99 (µs) | p99 增量 | rps |
 |---|---|---|---|---|---|---|---|
@@ -316,7 +316,7 @@
 | `ledger` / `telemetry`（同步 sink，每条 synchronized write + flush，阻塞服务端读线程） | **+11~25%**，全开 p99 主因 |
 | `all-async`（异步批量账本 + 采样遥测 + 惰性 SHA-256 + 无锁 RetryBudget + ThreadLocal Builder + Map.of） | sequential p99 增量 **−3.3%（64 B）/ −1.6%（4096 B）**，达 ≤5% 验收；mean 增量 +5.4% / +6.4% |
 
-**本地首轮（P4 本机 M4 / Java 25，64 B sequential，3 轮中位）**：`base` 71.5 µs；`cgov` +2.8% mean；`policy` +0.8%；`telemetry` +2.9%；`interceptor` +2.2%；`ledger` **+16.9% mean / +28.2% p99**（83.6 µs）；`all` +18.5%；`all-async` +14.0%（81.5 µs）。本地未达标是 64 B 绝对基线仅 ~72 µs，µs 级固定开销百分比被放大；147 的 8 档矩阵 + 优化后达标。`AsyncCallLedger` 把 ledger 增量从 ~+19 µs 压到 ~+6.6 µs（−65%）。
+**本地首轮（P4 本机 M4 / Java 25，64 B sequential，3 轮中位）**：`base` 71.5 µs；`cgov` +2.8% mean；`policy` +0.8%；`telemetry` +2.9%；`interceptor` +2.2%；`ledger` **+16.9% mean / +28.2% p99**（83.6 µs）；`all` +18.5%；`all-async` +14.0%（81.5 µs）。本地未达标是 64 B 绝对基线仅 ~72 µs，µs 级固定开销百分比被放大；bench-host 的 8 档矩阵 + 优化后达标。`AsyncCallLedger` 把 ledger 增量从 ~+19 µs 压到 ~+6.6 µs（−65%）。
 
 **观察项**：`all-async` 64 B concurrent8 p99 +10.5%（8 路下 `ArrayBlockingQueue` 锁竞争 + 后台写线程与请求线程争 CPU）；后续可用 MPSC 无锁队列收敛。`all`（同步 sink）不建议生产全开。
 
@@ -345,7 +345,7 @@
 | 客户端实现优化过程 | 初版 `GrpcTripleClient` 用 JDK HttpClient：64 B 56 µs、16 KiB 169 µs（落后 2.7）；加入内核 `GrpcH2Client` 后 64 B 42 µs（−25%）、16 KiB 142 µs；`TripleJson` 无转义快路径后 16 KiB JSON parse 40→20 µs、write 26→18 µs |
 | 2.7 侧为何不慢 | 基准契约是单个 String 参数：`PojoUtils.realize` 对 String 无转换成本；若换嵌套 POJO/Map，泛化转换成本会更高（未测） |
 
-验收：16 KiB p50 −32.3% / 复测 −31.2% 达标，mean −24.2% / −26.1% 未达「≥30%」；4 KiB −21%；64 B 持平。147 复核（Dubo 3.3.8-SNAPSHOT / JDK 21）pending（PENDING-147 P6）。
+验收：16 KiB p50 −32.3% / 复测 −31.2% 达标，mean −24.2% / −26.1% 未达「≥30%」；4 KiB −21%；64 B 持平。bench-host 复核（Dubo 3.3.8-SNAPSHOT / JDK 21）pending（PENDING-147 P6）。
 
 ## 4.10 P8：WASM 策略判定性能（本机 M4 / Zulu JDK 25.0.3）
 
@@ -384,11 +384,11 @@
 | 2026-12-23 | P1 回归 | seq p99 137.6 vs 189.3（−27%）；conc8 p99 267.8 vs 332.7（−19.5%）；无治理开销泄漏到裸内核路径 |
 | 2026-12-23 | E6 v1（vs Dubbo 3.3） | 64 B：45.6 vs 83.7 µs（−45.5%）；启动 2–4 ms vs 441–454 ms |
 | 2026-12-24 | E6 v2（vs Dubbo 3.3） | 四档 payload：≤32 KiB 领先；256 KiB明文口径 mean +16.8%；修 >16 KiB 未分帧缺陷 |
-| 2026-12-24 | P2.10 回归（147，8 轮） | seq p99 140.3、conc8 p99 265.45，无回归 |
-| 2026-12-24 | P3（147） | 256 KiB seq mean 487.2→451.7（−7.3%），p99 −10.1%，conc8 p99 −39.4%；同 TLS 口径在 P4 闭环；流式吞吐 92–103% grpc-java |
+| 2026-12-24 | P2.10 回归（bench-host，8 轮） | seq p99 140.3、conc8 p99 265.45，无回归 |
+| 2026-12-24 | P3（bench-host） | 256 KiB seq mean 487.2→451.7（−7.3%），p99 −10.1%，conc8 p99 −39.4%；同 TLS 口径在 P4 闭环；流式吞吐 92–103% grpc-java |
 | 2026-12-24 | P4 本机 / P5 本机 | 同 TLS 下 Dubbox 64 B −44%、256 KiB −21%；同步 ledger +16.9% 是治理主因 |
-| 2026-12-25 | P4 147（netem × 同 CA mTLS） | 0.1 ms RTT 64 B −50.2%、256 KiB −31.8%；1 ms RTT 全面领先；10 ms 收敛；concurrent8 尖刺观察项 |
-| 2026-12-25 | P5 147（96 行矩阵） | `all-async` sequential p99 −3.3% / −1.6% 达 ≤5%；同步 sink 是 p99 主因；concurrent8 +10.5% 观察项 |
+| 2026-12-25 | P4 bench-host（netem × 同 CA mTLS） | 0.1 ms RTT 64 B −50.2%、256 KiB −31.8%；1 ms RTT 全面领先；10 ms 收敛；concurrent8 尖刺观察项 |
+| 2026-12-25 | P5 bench-host（96 行矩阵） | `all-async` sequential p99 −3.3% / −1.6% 达 ≤5%；同步 sink 是 p99 主因；concurrent8 +10.5% 观察项 |
 | 2026-12-25 | P7 桥接（本机） | 16 KiB handler p50 −32.3% / mean −26.1%；4 KiB −21%；64 B 持平 |
 | 2026-12-25 | P8 WASM（本机） | 单次判定 75.8–211.3 ns（<1 µs） |
 | 2026-12-25 | P10 冷启动（本机） | native-image 启动 30 ms / RSS 99 MB / 64 B p99 −53%，但 256 KiB p99 +330% → 大包场景不建议 |
@@ -398,11 +398,11 @@
 **必须一起引用的限定条件**：
 
 1. **TLS 口径**：E6 v1/v2/P3 的 Dubbo 侧是明文，Dubbox 侧是 mTLS；公平结论看 P4 同 TLS 数据。
-2. **运行时**：147 Java 21.0.13（x86_64，`UseAES=true`）；本机 M4 Zulu 25.0.3（`UseAES=true`）与 Zulu 17.0.19（`UseAES=false`）。Zulu 17 的 256 KiB 6.69 ms 不可当作 Dubbox 能力结论。
-3. **网络**：E2/E6/P3 为同机 loopback（RTT≈0）；P4 本机用 `DelayProxy`、147 用 `tc netem`；真实跨机（两台主机）尚未做。
-4. **噪声**：本机为共享开发机，跨 pass 均值漂移可达 ±15%；单轮 p99 尾巴波动大（如 P4 本机 256 KiB Dubbo TLS seq mean 657/846/595），故取中位。147 10 ms netem concurrent8 p99 尖刺需真实跨机复核。
+2. **运行时**：bench-host Java 21.0.13（x86_64，`UseAES=true`）；本机 M4 Zulu 25.0.3（`UseAES=true`）与 Zulu 17.0.19（`UseAES=false`）。Zulu 17 的 256 KiB 6.69 ms 不可当作 Dubbox 能力结论。
+3. **网络**：E2/E6/P3 为同机 loopback（RTT≈0）；P4 本机用 `DelayProxy`、bench-host 用 `tc netem`；真实跨机（两台主机）尚未做。
+4. **噪声**：本机为共享开发机，跨 pass 均值漂移可达 ±15%；单轮 p99 尾巴波动大（如 P4 本机 256 KiB Dubbo TLS seq mean 657/846/595），故取中位。bench-host 10 ms netem concurrent8 p99 尖刺需真实跨机复核。
 5. **负载范围**：主基准是 unary 回显（64 B–256 KiB）；流式吞吐另测（4 KiB/64 KiB/1 MiB）；未做带压缩、HTTP/1.1 回落、HTTP/3、NUMA/绑核/关 turbo 的 JMH 级微基准。
-6. **未完成复核**：P6（TripleBridge 在 147 上 3.3.8-SNAPSHOT / JDK 21 对照）、P7（native-image Linux/x86 AES 加速）、P11（Go/TS 跨主机 conformance）、P12（E6 v2 四档在 P3/P4 之后刷新）、P13（流式吞吐与取消释放 147 复测）——147 恢复后按 `../p4-results/PENDING-147.md` 执行。
+6. **未完成复核**：P6（TripleBridge 在 bench-host 上 3.3.8-SNAPSHOT / JDK 21 对照）、P7（native-image Linux/x86 AES 加速）、P11（Go/TS 跨主机 conformance）、P12（E6 v2 四档在 P3/P4 之后刷新）、P13（流式吞吐与取消释放 bench-host 复测）——bench-host 恢复后按 `../p4-results/PENDING-147.md` 执行。
 7. **吞吐口径**：见 §4.1 提醒；不要把 P2.10 之前的 rps 与 grpc 直接对比。
 
 **后续优化候选（已写入归因，尚未全部实施）**：
@@ -421,9 +421,9 @@
 | 与 Dubbo 3.3 对照（v1/v2） | `experiments/e6-dubbo-perf/`（`DubboTripleBenchServer/Client`） | `experiments/e6-dubbo-perf/results/147-*.txt` |
 | P3 流式 / gRPC 互操作 | `experiments/p3-grpc-interop/README.md` | `../p3-results/interop-*.txt`、`stream-bench3.txt` |
 | P4 RTT/TLS（本机） | `experiments/rtt-proxy/run-topic4.sh A\|B` | `../p4-results/p4.1-local-tls-rtt-*.txt` |
-| P4 RTT/TLS（147 netem） | `experiments/e6-dubbo-perf/run-p4-rtt-tls.sh` | `../p4-results/p4-rtt-tls.jsonl` |
+| P4 RTT/TLS（bench-host netem） | `experiments/e6-dubbo-perf/run-p4-rtt-tls.sh` | `../p4-results/p4-rtt-tls.jsonl` |
 | P5 治理热路径（本机） | `experiments/governance-bench/run.sh` | `../p4-results/p4.2-governance-local-*.txt` |
-| P5 治理热路径（147） | `experiments/e6-dubbo-perf/run-p5-governance.sh` | `../p5-results/gov-bench.jsonl` |
+| P5 治理热路径（bench-host） | `experiments/e6-dubbo-perf/run-p5-governance.sh` | `../p5-results/gov-bench.jsonl` |
 | P7 桥接 | `experiments/triple-bridge/run.sh <outDir> 1000 3 4000 "64 4096 16384"` | `../p7-results/*.jsonl` |
 | P8 WASM 判定 | `experiments/wasm-policy/WasmBench.java` | `../p8-results/wasm-bench.txt` |
 | P10 冷启动矩阵 | `experiments/e7-coldstart/run.sh results 2` | `../p10-results/startup-matrix.jsonl` |

@@ -60,7 +60,7 @@
 - 若场景是**小包 + 启动敏感**（CLI/边缘函数/sidecar 控制面）：native-image 有明确收益（启动 −66%、RSS −33%、64 B p99 −53%），
   可配 `--enable-https` 构建（43.6 s）。
 - jlink（32 MB 运行时）适合只想要更小分发体积的场景；三项指标不改。
-- 未验证：Linux/x86 GraalVM native-image 的 AES 加速（147 不可达；`PENDING-147.md` P7 保留）、
+- 未验证：Linux/x86 GraalVM native-image 的 AES 加速（bench-host 不可达；`PENDING-147.md` P7 保留）、
   native-image 的 `-march`/PGO/堆上限调优、`--enable-monitoring` 可观测性。
 
 ## 4. 复现

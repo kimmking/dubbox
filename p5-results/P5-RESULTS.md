@@ -1,7 +1,7 @@
 # P5：ROADMAP 主题 9「三语言 SDK 差分测试与 wire fuzz」结果（2026-12-24）
 
 > 环境：本机 macOS（M4）· Java 17.0.19（测试）/ Java 25（差分 runner 也可）· Go 1.25.x · Node v24.21.0。
-> **147 不可达 → 一切需要 147 的验证都记在 `p4-results/PENDING-147.md`，本文件不做 147 结论。**
+> **bench-host 不可达 → 一切需要 bench-host 的验证都记在 `p4-results/PENDING-147.md`，本文件不做 bench-host 结论。**
 > 本轮范围：主题 9（全在本机闭环）。主题 7 / 8 / 10 的「本机可做部分」见 ROADMAP 状态列。
 
 ## 0. 一句话结论
@@ -92,13 +92,13 @@ wire_fuzz: seed=20261224 n=1000 langs=go,java,ts  ok采用例=257  oracle 偏差
 
 ---
 
-## 8. 147 实测：治理热路径逐项开关与优化（2026-12-25）
+## 8. bench-host 实测：治理热路径逐项开关与优化（2026-12-25）
 
 > 结论先行：逐项开关矩阵已量化；同步 `JsonlCallLedger` / `JsonlTelemetrySink` 是全开 p99 的主要来源（sequential +13.5%/+19.1%、+15.0%/+11.4%）。经「异步批量账本 + 采样遥测 + 惰性摘要 + 无锁 RetryBudget + ThreadLocal Builder」优化后，**`all-async` 全开 sequential p99 增量为 −3.3%（64 B）/ −1.6%（4096 B），达成 ≤5% 验收**；同时给出 `PolicyEngine` 本地 YAML / OPA / Cedar 三种评估点 SPI 与单测。
 
 ### 8.1 实验口径
 
-- 基准：`dubbox-transport-http/.../GovernanceFlagBench.java`，与 `KernelBench` 同口径（预热 3000 → sequential 20000 → concurrent8 8×3000），147 上 Java 21 G1GC `-Xms1g -Xmx1g`，同一 mTLS 连接（`/root/dubbox-p3/certs-p4`）。
+- 基准：`dubbox-transport-http/.../GovernanceFlagBench.java`，与 `KernelBench` 同口径（预热 3000 → sequential 20000 → concurrent8 8×3000），bench-host 上 Java 21 G1GC `-Xms1g -Xmx1g`，同一 mTLS 连接（`/root/dubbox-p3/certs-p4`）。
 - 开关矩阵（8 档）：`none`（裸内核）、`gov-empty`（`GovernedClient` 全 NOOP）、`policy`、`ledger`、`telemetry`、`interceptor`、`all`（策略+账本+遥测+WASM 拦截器，同步 sink）、`all-async`（同 `all` 但账本/遥测用异步批量 sink）。
 - 矩阵：payload 64 / 4096 B × 8 flags × 2 场景 × 3 轮，96 条数据行在 `p5-results/gov-bench.jsonl`，原始运行日志 `p5-results/run.log`，一键脚本 `experiments/e6-dubbo-perf/run-p5-governance.sh`，汇总脚本 `p5-results/analyze_p5.py`。
 

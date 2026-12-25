@@ -45,11 +45,11 @@ Dubbo 的经验是：一旦治理规则可以写在进程内，它就会不断�
 
 ## 2.2 模块与行数预算
 
-| 模块（artifact） | 职责 | 预算 | 当前主代码（2026-12-25） | 依赖纪律 |
+| 模块（artifact） | 职责 | 预算 | 当前主代码（2026-12-26） | 依赖纪律 |
 |---|---|---|---|---|
 | `dubbox-core` | Client / Server / Call / CallContext / Interceptor / 信封校验 / 一次尝试状态机 / 治理执行点 | ≤ 6,000 | 2,788 行 / 49 文件 | 仅 JDK，0 第三方运行时依赖 |
 | `dubbox-codec-proto` | Protobuf 编解码、schema-hash、JSON 映射 | ≤ 3,000 | 124 行 / 2 文件 | 仅 `protobuf-java`（设计内唯一例外） |
-| `dubbox-transport-http` | 手写 HTTP/2 服务端（帧/HPACK/流控/流式）、JDK HttpClient 客户端、`GrpcH2Client` | ≤ 4,000 | 3,692 行 / 11 文件 | 仅 JDK，不引入 Netty |
+| `dubbox-transport-http` | 手写 HTTP/2 服务端（帧/HPACK/流控/流式/抗 DoS 限额）、JDK HttpClient 客户端、`GrpcH2Client` | ≤ 4,000 | 3,959 行 / 11 文件 | 仅 JDK，不引入 Netty |
 | `dubbox-resolver-xds` | delta xDS 客户端（`DubboxPolicy` 与 EDS `ClusterLoadAssignment`） | ≤ 3,000 | 684 行 / 4 文件 | 独立可选依赖（envoy proto / gRPC 仅在此模块） |
 | `dubbox-telemetry-otel` | OTLP/HTTP JSON 指标导出 | ≤ 1,500 | 279 行 / 1 文件 | 仅 JDK HttpClient |
 | `dubbox-telemetry-otel-grpc` | OTLP/gRPC `:4317` + `CallRecord` → Span/Log 桥接 | ≤ 1,500 | 619 行 / 4 文件 | 独立可选；唯一带 gRPC 依赖的模块 |
@@ -58,7 +58,7 @@ Dubbo 的经验是：一旦治理规则可以写在进程内，它就会不断�
 | `dubbox-bridge-dubbo` | Dubbox/1 JSON → Dubbo 2.7 泛化调用 `$invoke` | 不计内核预算 | 414 行 / 4 文件 | 独立可选；允许被废弃 |
 | `dubbox-bridge-dubbo-triple` | 直连 Dubbo 3.3 Triple（gRPC 兼容）桥 + JSON↔protobuf `DynamicMessage` + 错误矩阵 | 不计内核预算 | 1,067 行 / 7 文件 | 主代码唯一新增依赖 `protobuf-java`；**不依赖 Dubbo 客户端 / Netty** |
 | `dubbox-wasm-interceptor` | 零依赖 WASM 解析/解释器 + 策略拦截器 | 独立可选 | 1,379 行 / 2 文件 | 零第三方依赖 |
-| **合计** | **11 个 Maven 模块** | 内核 ≤ 20,000 | **13,809 行 Java** | `core + codec + transport` = 6,604 行，预算内 |
+| **合计** | **11 个 Maven 模块** | 内核 ≤ 20,000 | **14,076 行 Java** | `core + codec + transport` = 6,871 行，预算内 |
 
 **为什么有预算而不是"尽量精简"？**  
 "轻量级"如果没有数字，就只是口号。Dubbox 把轻量写成 CI 可检查的预算表（单 PR ≤ 800 行、扩展点 ≤ 12、core 传递依赖 = 0、启动 ≤ 200 ms 等），超预算的 PR 要么拆分，要么回到归属表回答"这件事该不该在内核里"。
@@ -178,7 +178,7 @@ sig = HMAC-SHA256(控制面密钥, 前述字段规范序列化)
 3. `depth` 在信封中逐跳递减，减至 0 后的再调用拒绝；跨服务环路检测属控制面职责（基于 trace 图），不塞进单进程 SDK。
 4. E4 实测中，`calls=3` 的令牌第 4–8 次调用稳定返回上述错误体，模型正确停止重试——这验证了"预算在数据面执行 + 错误体面向模型"的设计。
 
-### 策略限额的数据面执行语义（规范 0.3 §4.5）
+### 策略限额的数据面执行语义（规范 0.3 引入 §4.5，0.4/0.5 沿用）
 
 控制面 `DubboxPolicy` 的两个限额字段从 0.3 起必须由数据面执行：
 
@@ -270,7 +270,7 @@ E5 实测场景：`SIGKILL` 控制面后 3 秒窗口内 60/60 判定仍按 v2（
 - 未知键直接启动失败（不静默忽略）；默认值变更是破坏性变更，等同改 API，必须走大版本。
 - 来源可追溯：启动打印 effective config 表，每个键标注胜出来源（`file` / `env`）与是否默认值填充。
 - 启动不做事：不扫描 classpath、不阻塞 DNS、不预建连接池、不初始化指标注册表；目标 ≤ 200 ms 可服务。
-- 实测：147 上 2–3 ms 启动到 READY（对照 Dubbo 3.3 437–453 ms）；本机 JVM G1 进程内 93 ms / wall 142 ms、Serial 93.5 ms / wall 155 ms（见 04 文档 §4.11）。
+- 实测：bench-host 上 2–3 ms 启动到 READY（对照 Dubbo 3.3 437–453 ms）；本机 JVM G1 进程内 93 ms / wall 142 ms、Serial 93.5 ms / wall 155 ms（见 04 文档 §4.11）。
 
 **为什么把配置限死在两层？**  
 6 层合并 + 动态配置 + 3 层 Scope 的直接副作用是"没人能说清一个值最终为什么是这个值"。两层 + 显式打印来源，是能把配置当作可运维对象的最小机制。
@@ -303,7 +303,7 @@ E5 实测场景：`SIGKILL` 控制面后 3 秒窗口内 60/60 判定仍按 v2（
 实现分两层：
 
 - `dubbox-telemetry-otel`：OTLP/HTTP JSON（`/v1/metrics`，仅 JDK HttpClient，0 第三方依赖）；emit 入队无锁，后台 daemon 线程按 `flushIntervalMs` 批量导出，有界缓冲（默认 10,000 点）与失败计数，不重试、不反噬数据面。
-- `dubbox-telemetry-otel-grpc`：OTLP/gRPC `:4317` gauge + `CallRecord` → Span/Log 桥接（traceId 由 `request_sha256` 前 32 hex 派生、spanId 确定性派生，client/server 同 trace，log 与 span 关联）。147 上对真实 `otel/opentelemetry-collector-contrib:0.116.1` 端到端联调：20 指标点 / 4 spans / 4 logs，0 失败导出。
+- `dubbox-telemetry-otel-grpc`：OTLP/gRPC `:4317` gauge + `CallRecord` → Span/Log 桥接（traceId 由 `request_sha256` 前 32 hex 派生、spanId 确定性派生，client/server 同 trace，log 与 span 关联）。bench-host 上对真实 `otel/opentelemetry-collector-contrib:0.116.1` 端到端联调：20 指标点 / 4 spans / 4 logs，0 失败导出。
 
 **为什么基线指标只有这几个？**  
 P5 治理热路径实测显示：同步 telemetry sink 是 p99 主因（sequential +11~25%）。把指标集合做小、维度做受控、默认采样、异步批量导出，是让"可观测"不反噬延迟的前提。
@@ -418,6 +418,9 @@ Dubbox 不承诺 `dubbo://` 与 hessian2 兼容——那等于把 L1/L5 两层�
 | P8 | 恶意 WASM 模块可死循环 | 每次 invoke 燃料预算（默认 100k 步）+ 调用深度 64；超限失败关闭 `DUBBOX_INTERNAL`；只读宿主 ABI |
 | P9 | 畸形 trailer 头三语言行为完全不同（Java 449/1000 抛异常、Go fail-open） | 规范 §4.4.1 客户端容错读取 + 三语言统一 + wire fuzz CI 门禁 |
 | P10 | native-image 大包退化 +330%（平台无 AES-GCM 硬件加速，`-XX:-UseAES` 对照 +4.1×） | **负结论**：mTLS + 大包场景不建议 native-image；jlink 只省体积 |
+| P11 | HTTP/2 服务端无并发流/头块/速率限额，8 类 DoS 攻击全部无拦截 | 规范 §2 新增抗 DoS 默认限额（0.4）；`H2Server` 强制 100 并发流、16 KiB 头块/头列表、128 头、RST/PING 100 帧/秒、默认 4 MiB 单消息（不依赖 `PolicySource`） |
+| P12 | 仅凭 `spec/` 可实现互通 server，但暴露 25 条规范缺口/歧义（含 runner 5 字节 SETTINGS 帧缺陷） | 规范 0.5 固定 schema-hash 口径（整份 FileDescriptorSet 字节 SHA-256）、Echo 契约、错误 trailer 与流式语义；中立 `runner.py` 22/22；5 项设计决策留清单 |
+| P13 | 规范 MUST 条款无到实现的映射，存在「规范写了但未实现」与「实现了但没测试」 | `spec/compliance.json` 36 条 ↔ `compliance_check.py` CI 门禁；P12 后 36/36 covered |
 
 内容由AI生成
 

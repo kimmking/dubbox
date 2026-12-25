@@ -108,4 +108,4 @@ python3 analyze_p7.py results
 - 仅 unary；不做 stream / 服务端推送；`h2c` 轻量客户端不实现 TLS（走 JDK HttpClient）与 CONTINUATION。
 - 响应单消息 ≤ 1 GiB（流级窗口）；发送单请求 > 32 KiB 回落 JDK HttpClient。
 - JSON↔protobuf 只覆盖 proto3 常规字段（无 Any/oneof 特判、无 proto2 扩展/group）。
-- 三方框架/真实跨机（147）复核为 pending，见 `p4-results/PENDING-147.md` P6。
+- 三方框架/真实跨机（bench-host）复核为 pending，见 `p4-results/PENDING-147.md` P6。

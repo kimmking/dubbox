@@ -126,12 +126,12 @@ Dubbo 的臃肿 = **九年的功能叠加 × 无限兼容窗口 × 进程内治�
 
 | 指标 | Dubbo 3.3 现状 | Dubbox 预算 | 结果 |
 |---|---|---|---|
-| 主代码行 | 331,080 | ≤ 20,000（内核） | 当前全仓 13,809 行 Java（含可选模块，11 模块） |
+| 主代码行 | 331,080 | ≤ 20,000（内核） | 当前全仓 14,076 行 Java（94 文件，含可选模块，11 模块；2026-12-26） |
 | 构建模块 | 121 个 POM | ≤ 15 个 | 11 个 |
 | 扩展点 | 102 个 SPI | ≤ 12 个 | 设计上限 12 |
 | core 运行时传递依赖 | 数十个 | 0（仅 JDK） | 达成 |
 | 配置来源层数 | 6 + 动态 + 3 层 Scope | 2 + 1 | 设计达成 |
-| 冷启动到可服务 | 秒级 | ≤ 200 ms | 实测 2–3 ms（147）/ 进程内 30 ms（native-image） |
+| 冷启动到可服务 | 秒级 | ≤ 200 ms | 实测 2–3 ms（bench-host）/ 进程内 30 ms（native-image） |
 | 新增治理能力的内核代码 | 数百至数千行 | 0 行（在控制面） | P1 治理全部在 core 执行点 + xDS 可选模块 |
 
 ## 1.7 方法论：先证伪，再动工
@@ -179,14 +179,15 @@ Dubbo 的臃肿 = **九年的功能叠加 × 无限兼容窗口 × 进程内治�
 | 阶段 | 目标 | 交付物（当前状态） |
 |---|---|---|
 | E1–E6 先行实验 | 用最小程序证伪或校正设计假设 | ✅ 4 项通过 / E3 有条件通过 / E2 根因修复后通过（`experiments/`） |
-| **P-1 规范** | 把 Dubbox/1 写到可互操作 | ✅ 0.3：`spec/dubbox-1.md` + JSON Schema + conformance 夹具（22 用例 + 2 黄金帧，ALL PASS；见 `../spec/`） |
+| **P-1 规范** | 把 Dubbox/1 写到可互操作 | ✅ 0.5：`spec/dubbox-1.md` + JSON Schema + conformance 夹具（22 用例 + 2 黄金帧，ALL PASS）+ Echo `echo.proto`/`echo.pb` + `runner.py` 中立执行器；符合性矩阵 36/36 covered；隔离代理洁净室 Node 标准库 server 22/22（见 `../spec/`、`../p12-results/P12-RESULTS.md`）；**真实未参与工程师复验仍待做** |
 | **P0 内核 Alpha** | 薄内核 + 三种形态 + 静态模式 | ✅ 三模块，1,644 行起；实测 p99 优于 grpc-java（`../P0-RESULTS.md`） |
 | **P1 生产就绪** | 安全、可观测、外置治理闭环 | ✅ mTLS/SPIFFE、LKG、RetryBudget、xDS 策略 + EDS、OTLP HTTP/gRPC、影子演练（`../P1-RESULTS.md`、`../P1.3-RESULTS.md`） |
 | **P2 生态** | 多语言与 Agent 闭环 | ✅ TS/Go SDK、三语言 conformance、`dubbox-agent`（MCP/A2A）、schema registry、迁移桥（2.7）、WASM 原型（`../p2-results/P2-RESULTS.md`） |
 | **P3 内核深水区** | 大包、流控、全双工流式、gRPC 互操作 | ✅ 交付并实测（含 256 KiB 内容未达标与后续归因，`../p3-results/`） |
 | **P4–P10 后续方向** | 跨机 RTT/TLS 公平、治理热路径、WASM 生产化、三语言差分 fuzz、冷启动/native-image、Dubbo 3.3 Triple 直连桥 | 除主题 6（Envoy/Istio，环境阻塞）外均已有结果；详见 `../ROADMAP.md` 与 04/05 文档 |
+| **P11–P13 下一阶段方向** | HTTP/2 抗 DoS 加固、规范洁净室复现、规范↔实现符合性矩阵 | ✅ 主题 11/12/13 已处理（`../p11-results/P11-RESULTS.md`、`../p12-results/P12-RESULTS.md`）：规范 0.5、矩阵 36/36 covered、隔离代理洁净室 22/22；主题 14–19 见 `../ROADMAP-NEXT.md` |
 
-> 下一步、未闭环项与 147 pending 的完整清单见 [05-verification-and-roadmap.md](05-verification-and-roadmap.md)。
+> 下一步、未闭环项与 bench-host pending 的完整清单见 [05-verification-and-roadmap.md](05-verification-and-roadmap.md)。
 
 内容由AI生成
 

@@ -9,12 +9,12 @@
 | 1 | 大包响应拷贝路径优化 | P0 | 256 KiB seq mean 487.2 vs Dubbo 417.3 µs（+16.8%）、p50 +24.8% | 内核改动 + 基准刷新 | **已处理（2026-12-24）**：mean 451.7 vs 418.1（+8.0%，未达 ≤417）、p99 −15.4%、64 B 无回归；见 `p3-results/P3-RESULTS.md` |
 | 2 | HTTP/2 发送流控与多路复用公平性 | P0 | 服务端忽略 `WINDOW_UPDATE`；实测到 1 MiB 可通，但无窗口管理 | 流控实现 + 对照实验 | **已处理**：连接/流级窗口 + 轮转调度；gRPC-Java/Go 1.66.0 对端全 PASS；`FlowControlTest` 4 用例 |
 | 3 | 全双工流式与取消/超时语义 | P0 | 现为 half-duplex bidi，无 client-stream、无 RST_STREAM 取消语义 | 内核 + 三语言 SDK + conformance 用例 | **已处理**：`DuplexStreamHandler` + RST_STREAM(CANCEL)/grpc-timeout；cases.json 21；吞吐 92–103% grpc-java；取消释放 1.9–3 ms |
-| 4 | 跨机 RTT 与 TLS 公平基准 | P1 | 现有对照同机 loopback、Dubbo 明文（对 Dubbox 不利但只测了一种网络） | netem 曲线 + 归因报告 | **已处理（2026-12-24/25）**：本机 `DelayProxy`+Dubbo TLS 等效闭环（§1）+ 147 `tc netem`+同 CA mTLS 公平基准（§4），同 TLS 下 Dubbox 全面领先；见 `p4-results/P4-RESULTS.md`、`p4-results/PENDING-147.md` |
-| 5 | 治理热路径开销与策略评估点 | P1 | 治理/遥测/ledger 开启后的 p99 增量未量化 | 开销基线 + 优化 + OPA/Cedar 评估点 | **已处理（2026-12-24/25）**：本机 8 配置成本表（§2）+ 147 8 档开关矩阵与热路径优化（§8），`all-async` seq p99 −3.3%/−1.6% 达 ≤5%；`PolicyEngine` 快照/本地 YAML/OPA/Cedar；见 `p5-results/P5-RESULTS.md` |
+| 4 | 跨机 RTT 与 TLS 公平基准 | P1 | 现有对照同机 loopback、Dubbo 明文（对 Dubbox 不利但只测了一种网络） | netem 曲线 + 归因报告 | **已处理（2026-12-24/25）**：本机 `DelayProxy`+Dubbo TLS 等效闭环（§1）+ bench-host `tc netem`+同 CA mTLS 公平基准（§4），同 TLS 下 Dubbox 全面领先；见 `p4-results/P4-RESULTS.md`、`p4-results/PENDING-147.md` |
+| 5 | 治理热路径开销与策略评估点 | P1 | 治理/遥测/ledger 开启后的 p99 增量未量化 | 开销基线 + 优化 + OPA/Cedar 评估点 | **已处理（2026-12-24/25）**：本机 8 配置成本表（§2）+ bench-host 8 档开关矩阵与热路径优化（§8），`all-async` seq p99 −3.3%/−1.6% 达 ≤5%；`PolicyEngine` 快照/本地 YAML/OPA/Cedar；见 `p5-results/P5-RESULTS.md` |
 | 6 | 真实控制面联调（Envoy/Istio）与影子流量自动化 | P1 | 仅离线等效演练与本地控制面；真实 Envoy/Istio 未联调 | 联调脚本 + 演练报告 | **阻塞**：本机无 Docker/k8s；离线等效演练脚本已有 |
-| 7 | Dubbo 3.3 Triple 直连桥 | P1 | 现桥走 Dubbo 2.7 `GenericService.$invoke`；3.3 错误体无 `ErrorInfo` | 新桥实现 + 错误码矩阵 | **已处理（2026-12-25）**：新可选模块 `dubbox-bridge-dubbo-triple`（schema 驱动 JSON↔protobuf + h2c 轻量客户端 `GrpcH2Client` + 结构化错误矩阵 16 条）；真实 3.3.8 provider 直连通过；延迟验收 **部分达成**（16 KiB p50 −32%、mean −26%；4 KiB −21%；64 B 持平）；见 `p7-results/P7-RESULTS.md`，147 复核 pending |
+| 7 | Dubbo 3.3 Triple 直连桥 | P1 | 现桥走 Dubbo 2.7 `GenericService.$invoke`；3.3 错误体无 `ErrorInfo` | 新桥实现 + 错误码矩阵 | **已处理（2026-12-25）**：新可选模块 `dubbox-bridge-dubbo-triple`（schema 驱动 JSON↔protobuf + h2c 轻量客户端 `GrpcH2Client` + 结构化错误矩阵 16 条）；真实 3.3.8 provider 直连通过；延迟验收 **部分达成**（16 KiB p50 −32%、mean −26%；4 KiB −21%；64 B 持平）；见 `p7-results/P7-RESULTS.md`，bench-host 复核 pending |
 | 8 | WASM 策略沙箱生产化 | P2 | 手写解释器仅 i32 子集（if/else/call），无 loop/memory/gas | 解释器扩展 + 工具链互操作 | **已处理（2026-12-25）**：控制流 block/loop/br/br_table、线性内存 data/load/store/grow、i64、global、导入函数 + 只读宿主 ABI、燃料预算 100k 步（死循环截断失败关闭）、SHA-256 解析缓存；真实 Rust wasm32 策略模块 allow/deny + 宿主 ABI 判定；单次判定 76–211 ns（<1 µs）；新增 14 测试；见 `p8-results/P8-RESULTS.md` |
-| 9 | 三语言 SDK 差分测试与 wire fuzz | P2 | 三语言同跑 17 用例；无随机/属性测试 | 差分 fuzz 套件 + CI 门禁 | **已处理（2026-12-24/25）**：wire fuzz 1000 例 0 差异（§1–§7，修复 6 类容错缺陷）+ 信封 fuzz 1000 例 0 差异（修复 HTTP/2 头值合法性）；CI 步骤 6/7；见 `p5-results/P5-RESULTS.md`、`p9-results/P9-RESULTS.md` |
+| 9 | 三语言 SDK 差分测试与 wire fuzz | P2 | 三语言同跑 17 用例；无随机/属性测试 | 差分 fuzz 套件 + CI 门禁 | **已处理（2026-12-24/25）**：wire fuzz 1000 例 0 差异（§1–§7，修复 6 类容错缺陷）+ 信封 fuzz 1000 例 0 差异（修复 HTTP/2 头值合法性）；CI 步骤 7/8（当时 6/7，P13 在步骤 2 插入 compliance）；见 `p5-results/P5-RESULTS.md`、`p9-results/P9-RESULTS.md` |
 | 10 | 冷启动 / 体积 / 内存与 native-image | P2 | 启动 2–3 ms vs Dubbo ~450 ms；未测 RSS/镜像体积/AOT | 裁剪与 AOT 实验报告 | **已处理（2026-12-25）**：五形态对比（JVM G1/ZGC/Serial、jlink 32 MB、native-image 30.9 MB）；native-image 启动 30 ms（wall 47.8）、RSS 99 MB、64 B p99 −53%，但 256 KiB p99 +330%（无 AES-GCM 硬件加速，`-XX:-UseAES` 对照 +4.1×）→ **不建议**用于 mTLS 大包场景；见 `p10-results/P10-RESULTS.md` |
 
 ---
@@ -25,7 +25,7 @@
 
 - **现状依据**：E6 v2 四档 payload 中，256 KiB sequential mean 487.2 µs（Dubbo 417.3，+16.8%）、p50 462.9 vs 371.0 µs（+24.8%）；但 p99 800.0 vs 841.4 µs 仍优，concurrent8 p99 2783.6 vs 3990.2 µs（−30.2%）。32 KiB 段 seq p50 也已出现 +12.1% 的交叉点。根因候选：`Writer.response` 把整个响应体拷入写缓冲（一次 `ensure` + `arraycopy`），随后经 TLS 整块写出；客户端 JDK HttpClient 读路径同样整包落地。
 - **要回答的问题**：拷贝占 256 KiB 响应的多少时间？分片直写（HEADERS 后逐片 `arraycopy` + write，跳过整包缓冲）能回收多少？缓冲池化（ThreadLocal / 有界池）是否值得复杂度？
-- **做法**：① 用 JFR/async-profiler 在 147 上采 256 KiB 场景，定位 copy/TLS record/GC 占比；② 实现「大响应分片直写」路径（阈值如 >32 KiB 走直写，小响应保持单帧单次 write 的热路径）；③ 客户端侧复用读缓冲、避免 `ByteArrayOutputStream`。
+- **做法**：① 用 JFR/async-profiler 在 bench-host 上采 256 KiB 场景，定位 copy/TLS record/GC 占比；② 实现「大响应分片直写」路径（阈值如 >32 KiB 走直写，小响应保持单帧单次 write 的热路径）；③ 客户端侧复用读缓冲、避免 `ByteArrayOutputStream`。
 - **验收**：256 KiB sequential mean ≤ Dubbo 3.3 同轮（≤417 µs），p99 仍 ≤ −20%；64 B 热路径零回归（p99 波动 <3%）；新增 >16 KiB 分片与直写路径测试。
 - **成本与风险**：改动集中在 `H2Server.Writer`，风险是破坏现有「小响应单次 write」优化；需用 KernelBench + E6 v2 脚本回归。
 
@@ -51,13 +51,13 @@
 
 ## 4. 跨机 RTT 与 TLS 公平基准（P1）— 已处理（结果见 `p4-results/P4-RESULTS.md`）
 
-- **结果**：147 上 `tc netem` 注入额外 RTT 0.1 / 1 / 10 ms，统一 CA mTLS 证书（SAN 覆盖双机 IP），3 payload（64 / 4096 / 262144 B）× 3 实现 × 2 场景 × 3 轮，216 行 JSONL 在 `p4-results/`。**同 TLS 下 Dubbox 全面领先**：0.1 ms 256 KiB seq mean 594.4 vs Dubbo mTLS 871.2（−31.8%）、64 B seq 208.2 vs 418.1（−50.2%）；1 ms 256 KiB seq 1609.5 vs 1970.8（−18.3%）；10 ms RTT seq 三者收敛至 ~10.7–11.5 ms（RTT 主导）。观察项：10 ms `netem` concurrent8 Dubbox p99 67–134 ms 尖刺，与 payload 无关，指向排队/调度，需真实跨机复核。P3 主题 1「Dubbo 明文 vs Dubbox mTLS 不可比」已闭环。本机等效路径（`DelayProxy` + Dubbo 3.3.8 Triple TLS）见 `p4-results/P4-RESULTS.md` §1–§3，两条路径结论同向。
+- **结果**：bench-host 上 `tc netem` 注入额外 RTT 0.1 / 1 / 10 ms，统一 CA mTLS 证书（SAN 覆盖双机 IP），3 payload（64 / 4096 / 262144 B）× 3 实现 × 2 场景 × 3 轮，216 行 JSONL 在 `p4-results/`。**同 TLS 下 Dubbox 全面领先**：0.1 ms 256 KiB seq mean 594.4 vs Dubbo mTLS 871.2（−31.8%）、64 B seq 208.2 vs 418.1（−50.2%）；1 ms 256 KiB seq 1609.5 vs 1970.8（−18.3%）；10 ms RTT seq 三者收敛至 ~10.7–11.5 ms（RTT 主导）。观察项：10 ms `netem` concurrent8 Dubbox p99 67–134 ms 尖刺，与 payload 无关，指向排队/调度，需真实跨机复核。P3 主题 1「Dubbo 明文 vs Dubbox mTLS 不可比」已闭环。本机等效路径（`DelayProxy` + Dubbo 3.3.8 Triple TLS）见 `p4-results/P4-RESULTS.md` §1–§3，两条路径结论同向。
 
 - **现状依据**：E6 v1/v2 均为同机 loopback、Dubbo 侧明文；差距（64 B seq mean −44%）对 Dubbox 不利，但无法回答「跨机 RTT 10 ms 时差异还剩多少」「Dubbo 开 TLS 后差距如何」。
 - **要回答的问题**：RTT 0.1 / 1 / 10 ms 下两者 mean/p99 如何变化？TLS 握手摊销（长连接）对两者的影响？连接池大小（pool=1/4/8）敏感性？
 - **做法**：① 两台 LAN 主机用 `tc netem` 注入 RTT 与 0.1% 丢包；② Dubbo 侧开 `ssl-enabled` + 自签证书；③ 矩阵：{RTT 3 档} × {TLS 2 档} × {payload 3 档}，各 3 轮；④ 结果写 `experiments/e6-dubbo-perf/`。
 - **验收**：给出 RTT 曲线与归因（序列化、framing、TLS record、调度各占多少）；结论在 README 与 index 同步。
-- **成本与风险**：需要第二台测试机（147 与另一台）；netem 需要 root（147 有）。
+- **成本与风险**：需要第二台测试机（bench-host 与另一台）；netem 需要 root（bench-host 有）。
 
 ## 5. 治理热路径开销与策略评估点（P1）— 已处理（结果见 `p5-results/P5-RESULTS.md`）
 
@@ -73,13 +73,13 @@
 
 - **现状依据**：xDS 客户端只对自写控制面（Go `controlplane-eds`）演练过；真实 Envoy/Istio 的 delta ADS 行为（nonce、TTL、资源版本、NACK 细节）未验证。影子流量只有离线等效演练（15 s × 100 QPS、1,501 请求、0 不一致）。
 - **要回答的问题**：Istio 的 `EnvoyFilter`/`WorkloadEntry` 能否直接下发 `DubboxPolicy`/`ClusterLoadAssignment`？与真实控制面断连/重连/版本回退行为是否一致？影子流量如何做成可重复的 CI 任务？
-- **做法**：① 在 147 上起 kind/k3s + Istio，注册自定义 xDS type URL；② 用真实服务做 24h 影子（回放录制的生产流量样本，至少 3 个服务）；③ 把离线演练脚本化为 `experiments/shadow-drill/run.sh` 并接入 CI（可选 nightly）。
+- **做法**：① 在 bench-host 上起 kind/k3s + Istio，注册自定义 xDS type URL；② 用真实服务做 24h 影子（回放录制的生产流量样本，至少 3 个服务）；③ 把离线演练脚本化为 `experiments/shadow-drill/run.sh` 并接入 CI（可选 nightly）。
 - **验收**：Istio 下 v1→v2 热更新 / stale NACK / removed 清空 / 控制面 `kill -9` fail-static 四项演练通过；影子差异率 0 且有报告。
 - **成本与风险**：需要集群环境与真实服务样本；外部依赖最多，但这是 P1 退出条件的唯一缺口。
 
 ## 7. Dubbo 3.3 Triple 直连桥（P1）— 已处理（结果见 `p7-results/P7-RESULTS.md`）
 
-- **结果**：新增可选模块 `dubbox-bridge-dubbo-triple`（`TripleBridge` + `ProtoSchema`/`ProtoJson`（JSON↔`DynamicMessage`）+ `GrpcTripleClient` + `TripleErrors` + CLI），**不依赖 Dubbo 客户端 / Netty**（唯一新依赖 `protobuf-java`）；内核新增 `dev.dubbox.transport.GrpcH2Client`（h2c 轻量 unary gRPC 兼容客户端，复用 Hpack）。错误矩阵 16 条全覆盖并测试（gRPC 3/4/5/7/8/12/13/14/16/2/1/其它 + 超时/传输/坏响应 → `DUBBOX_*`；Dubbo 3.3 业务异常实测为 grpc 2 UNKNOWN、未知方法 12 UNIMPLEMENTED、trailers-only）；**真实 Dubbo 3.3.8 Triple provider 直连通过**（echo / 业务异常 / 未知方法 / mTLS H2Server 桥端点），新增 14 测试。基准（本机 M4 / JDK 25，Dubbo 2.7.18 泛化 vs 3.3.8 Triple，同机同轮，payload 64/4096/16384 B）：handler 级 16 KiB **p50 −32.3%（复测 −31.2%）、mean −24.2%（复测 −26.1%）**；4 KiB mean −20.9% / p50 −22.7%；64 B 持平（±10% 噪声内）。**延迟验收「≥30%」部分达成**（p50 达标、mean 未达；小包被 loopback 往返主导，2.7 单 String 泛化成本本就不高）。147 复核（3.3.8-SNAPSHOT / JDK 21）见 PENDING-147 P6。
+- **结果**：新增可选模块 `dubbox-bridge-dubbo-triple`（`TripleBridge` + `ProtoSchema`/`ProtoJson`（JSON↔`DynamicMessage`）+ `GrpcTripleClient` + `TripleErrors` + CLI），**不依赖 Dubbo 客户端 / Netty**（唯一新依赖 `protobuf-java`）；内核新增 `dev.dubbox.transport.GrpcH2Client`（h2c 轻量 unary gRPC 兼容客户端，复用 Hpack）。错误矩阵 16 条全覆盖并测试（gRPC 3/4/5/7/8/12/13/14/16/2/1/其它 + 超时/传输/坏响应 → `DUBBOX_*`；Dubbo 3.3 业务异常实测为 grpc 2 UNKNOWN、未知方法 12 UNIMPLEMENTED、trailers-only）；**真实 Dubbo 3.3.8 Triple provider 直连通过**（echo / 业务异常 / 未知方法 / mTLS H2Server 桥端点），新增 14 测试。基准（本机 M4 / JDK 25，Dubbo 2.7.18 泛化 vs 3.3.8 Triple，同机同轮，payload 64/4096/16384 B）：handler 级 16 KiB **p50 −32.3%（复测 −31.2%）、mean −24.2%（复测 −26.1%）**；4 KiB mean −20.9% / p50 −22.7%；64 B 持平（±10% 噪声内）。**延迟验收「≥30%」部分达成**（p50 达标、mean 未达；小包被 loopback 往返主导，2.7 单 String 泛化成本本就不高）。bench-host 复核（3.3.8-SNAPSHOT / JDK 21）见 PENDING-147 P6。
 
 - **现状依据**：`dubbox-bridge-dubbo` 走 Dubbo 2.7.18 `GenericService.$invoke`，8 个测试含真实 2.7 provider；E3 实验暴露 3.3 的错误体无 `ErrorInfo`、JSON 状态码与 gRPC 码分叉。
 - **要回答的问题**：桥直接调 Dubbo 3.3 Triple（gRPC 兼容形态）能否去掉 2.7 泛化层的序列化开销？3.3 的 `tri://` 服务端错误体如何映射到 `DUBBOX_*` 结构化错误？双向（Dubbo 调 Dubbox）是否对称？
@@ -109,7 +109,7 @@
 
 ## 10. 冷启动 / 体积 / 内存与 native-image（P2）— 已处理（结果见 `p10-results/P10-RESULTS.md`）
 
-- **结果**：本机 M4 / Zulu 25.0.3 / Oracle GraalVM 25.0.4 native-image，五形态矩阵（每形态 2 轮，`experiments/e7-coldstart/run.sh`）：JVM G1/ZGC/Serial（ready wall 142/170/155 ms、RSS 149/270/126 MB）、jlink 32 MB 运行时（186 ms / 153 MB / 延迟持平）、**native-image 30.9 MB**（构建 43.6 s；ready wall **47.8 ms**、进程内 30 ms、RSS **99 MB**）。**验收拆分**：启动 <50 ms ✔（wall 39.3/56.2 ms 贴线；进程内 23–37 ms）；p99 退化 ≤20% ◐——64 B p99 164 vs 346 µs（−53%，更好），**256 KiB p99 7872 vs 1756 µs（+330%，不达标）**。归因：native-image 在该平台无 TLS AES-GCM 硬件加速（对照：JVM `-XX:-UseAES` 让 256 KiB mean 735 → 3010 µs，+4.1×；native 7.5 ms 同向）。**结论：mTLS 默认开 + 大包场景不建议 native-image**；小包/启动敏感场景有收益；jlink 只省体积。147（Linux/x86）AES 加速与 native-image 复核 pending。
+- **结果**：本机 M4 / Zulu 25.0.3 / Oracle GraalVM 25.0.4 native-image，五形态矩阵（每形态 2 轮，`experiments/e7-coldstart/run.sh`）：JVM G1/ZGC/Serial（ready wall 142/170/155 ms、RSS 149/270/126 MB）、jlink 32 MB 运行时（186 ms / 153 MB / 延迟持平）、**native-image 30.9 MB**（构建 43.6 s；ready wall **47.8 ms**、进程内 30 ms、RSS **99 MB**）。**验收拆分**：启动 <50 ms ✔（wall 39.3/56.2 ms 贴线；进程内 23–37 ms）；p99 退化 ≤20% ◐——64 B p99 164 vs 346 µs（−53%，更好），**256 KiB p99 7872 vs 1756 µs（+330%，不达标）**。归因：native-image 在该平台无 TLS AES-GCM 硬件加速（对照：JVM `-XX:-UseAES` 让 256 KiB mean 735 → 3010 µs，+4.1×；native 7.5 ms 同向）。**结论：mTLS 默认开 + 大包场景不建议 native-image**；小包/启动敏感场景有收益；jlink 只省体积。bench-host（Linux/x86）AES 加速与 native-image 复核 pending。
 
 - **现状依据**：启动到 READY 2–3 ms vs Dubbo 3.3 ~450 ms（E6 v2）；但未测 RSS、jar 体积、镜像大小，也未尝试 GraalVM native-image / AOT / jlink。
 - **要回答的问题**：native-image 后启动能到 sub-ms 吗？TLS（JDK SSLContext + mTLS）在 native-image 下的反射/安全提供者配置成本多大？内核 0 第三方依赖（除可选模块）对镜像裁剪的帮助有多大？
@@ -119,7 +119,7 @@
 
 ## 建议执行顺序
 
-> 进度：1 / 2 / 3 已处理（`p3-results/P3-RESULTS.md`）；**4 / 5 / 9 已处理**（本机等效 + 147 实测双路径：`p4-results/P4-RESULTS.md`、`p5-results/P5-RESULTS.md`、`p9-results/P9-RESULTS.md`，147 待办 `p4-results/PENDING-147.md` 已核对闭环）；**7 / 8 / 10 已处理**（`p7-results/P7-RESULTS.md`：延迟验收部分达成；`p8-results/P8-RESULTS.md`：验收全达成；`p10-results/P10-RESULTS.md`：大包负结论）。剩余：6（环境阻塞，无 Docker/k8s）与 147 pending 项。
+> 进度：1 / 2 / 3 已处理（`p3-results/P3-RESULTS.md`）；**4 / 5 / 9 已处理**（本机等效 + bench-host 实测双路径：`p4-results/P4-RESULTS.md`、`p5-results/P5-RESULTS.md`、`p9-results/P9-RESULTS.md`，bench-host 待办 `p4-results/PENDING-147.md` 已核对闭环）；**7 / 8 / 10 已处理**（`p7-results/P7-RESULTS.md`：延迟验收部分达成；`p8-results/P8-RESULTS.md`：验收全达成；`p10-results/P10-RESULTS.md`：大包负结论）。剩余：6（环境阻塞，无 Docker/k8s）与 bench-host pending 项。
 
 1. **先做 1 + 2（一起设计）**：大包直写与发送流控共用 `Writer` 改造，一次回归 KernelBench + E6 v2。
 2. **再做 3**：流式语义是内核协议面最后一块短板，做完 conformance 可扩到 21+ 用例。

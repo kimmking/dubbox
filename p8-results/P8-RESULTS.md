@@ -85,7 +85,7 @@ locals/stack/块栈，避免每调用分配）、3 次 FNV-1a、少量数组查�
 - 不支持：f32/f64 及浮点转换、table/`call_indirect`、SIMD/atomics、多值块类型、bulk-memory/reference-types 指令、start 段（解析期拒绝）。
 - 线性内存/global 是模块实例状态：`WasmModule` 解析产物并发共享，策略模块必须无状态（只读内存），否则需调用方串行化。
 - Rust 模块默认 target feature 含 bulk-memory/sign-ext 等；本策略模块实际只用到 i32 比较/select/block/br_if/call（已被支持与测试覆盖）；更大模块可能触发未支持指令 → 解析期拒绝（fail-closed）。
-- TinyGo 未测（工具链未安装；ROADMAP 写「TinyGo / Rust」，Rust 已闭环）；147 复核无新增项（纯本机 CPU 测试）。
+- TinyGo 未测（工具链未安装；ROADMAP 写「TinyGo / Rust」，Rust 已闭环）；bench-host 复核无新增项（纯本机 CPU 测试）。
 - 燃料按 step 计（非精确 gas 定价）；无 AOT 代码生成（只做解析+跳转表缓存）。
 
 ## 7. 复现

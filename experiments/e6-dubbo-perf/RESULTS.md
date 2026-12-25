@@ -1,4 +1,4 @@
-# E6：Dubbox vs Dubbo 3.3 branch 同口径性能对照（147，2026-12-23 / 刷新 2026-12-24）
+# E6：Dubbox vs Dubbo 3.3 branch 同口径性能对照（bench-host，2026-12-23 / 刷新 2026-12-24）
 
 > **2026-12-24 刷新（v2）**：Dubbo 3.3 快进到 `origin/3.3` 最新 `0d6665ec23`（+52 提交），并新增 payload 维度 64 B / 4 KiB / 32 KiB / 256 KiB。64 B 结论不变（seq mean 48.8 vs 87.5 µs、p99 145.5 vs 336.1 µs；conc8 mean 109.1 vs 173.0 µs、p99 284.1 vs 432.0 µs），≤32 KiB Dubbox 领先，**256 KiB 段 Dubbo 在 sequential mean/p50 反超**（487.2 vs 417.3 µs / 462.9 vs 371.0 µs）。详见 §5；扩展大包时顺带修复 H2Server unary 响应 >16 KiB 未分帧的缺陷（§5.3）。下文 §1–§4 为 2026-12-23 首轮（v1）记录，保留可对照。
 
@@ -15,7 +15,7 @@ concurrent8 中位 mean 112.8 vs 158.1 µs（低 29%）、p99 269.7 vs 403.3 µs
 | 服务端 | `H2Server`（JDK `ServerSocket` + TLS1.3 mTLS，ALPN h2），`-Xms1g -Xmx1g -XX:+UseG1GC` | `DubboBootstrap` + `ProtocolConfig(TRIPLE, port)`（Netty 4.2 port-unification，明文），同 JVM 参数 |
 | 客户端 | `HttpClientTransport`（JDK `HttpClient` HTTP/2，mTLS，4 连接池），同 JVM 参数 | `ReferenceConfig<EchoService>` 直连 `tri://127.0.0.1:port`（Netty 4.2，明文，`retries=0`），同 JVM 参数 |
 | 契约/消息 | `dubbox.bench.v1.Bench/Echo`，68 B 请求体回显 | `dubbox.bench.v1.EchoService/echo`，`EchoRequest{bytes payload=64B}` 回显（wire ≈ 68 B） |
-| 环境 | 147（Linux x86_64，32 核），Java 21.0.13，`dubbox-otelcol` 已停 | 同左 |
+| 环境 | bench-host（Linux x86_64，32 核），Java 21.0.13，`dubbox-otelcol` 已停 | 同左 |
 
 注：本地 `3.3` 分支比 `origin/3.3` 落后 24 个提交（未拉取）；该 24 个提交以 Triple 错误处理/连接清理为主，未含本基准路径的吞吐优化。
 
@@ -29,7 +29,7 @@ concurrent8 中位 mean 112.8 vs 158.1 µs（低 29%）、p99 269.7 vs 403.3 µs
 
 原始输出：`results/147-3rounds.txt`。
 
-## 3. 结果（147，3 轮中位数）
+## 3. 结果（bench-host，3 轮中位数）
 
 | 指标 | Dubbox（mTLS） | Dubbo 3.3 Triple（明文） | 差距（Dubbox 相对 Dubbo） |
 |---|---|---|---|
@@ -49,9 +49,9 @@ concurrent8 中位 mean 112.8 vs 158.1 µs（低 29%）、p99 269.7 vs 403.3 µs
 - 两端均用各自原生客户端（端到端栈）：Dubbox 是 JDK HttpClient + H2Server，Dubbo 是 Netty 4.2 + Triple 泛化/代理链路；不是只测服务端 handler。
 - Dubbo 服务端保留出厂默认（port unification、QoS 关闭、`retries=0` 直连 `tri://`，无注册中心/无治理过滤器）；Dubbox 无治理策略（纯内核 H2Server + HttpClientTransport）。
 - 消息维度只有 64 B 小包；大包/流式/带策略/带治理的对比未覆盖。
-- 复现前提：本地 `~/git/apache/dubbo`（3.3）先 `mvn -DskipTests -pl dubbo-distribution/dubbo-all -am install`；本目录 `mvn -B -DskipTests package dependency:build-classpath -Dmdep.outputFile=target/cp.txt`，把所有 jar 拷到 `lib/`（已 gitignore），即可在 147 上按 §2 命令运行。
+- 复现前提：本地 `~/git/apache/dubbo`（3.3）先 `mvn -DskipTests -pl dubbo-distribution/dubbo-all -am install`；本目录 `mvn -B -DskipTests package dependency:build-classpath -Dmdep.outputFile=target/cp.txt`，把所有 jar 拷到 `lib/`（已 gitignore），即可在 bench-host 上按 §2 命令运行。
 
-## 5. v2 刷新：Dubbo 3.3 origin/3.3 最新 + 四档 payload（2026-12-24，147）
+## 5. v2 刷新：Dubbo 3.3 origin/3.3 最新 + 四档 payload（2026-12-24，bench-host）
 
 ### 5.1 被测对象变化
 

@@ -1,6 +1,6 @@
 # P3：ROADMAP 前三个 P0 主题结果（2026-12-24）
 
-> 代码基线：`main`（P3-1/P3-2/P3-3 提交序列，最终 `p3-results/` 同批提交）。环境：147（Linux x86_64，32 核，Java 21.0.13），本地 macOS（Java 17 编译/测试）。原始输出见同目录 `kb-final.txt` / `dubbo-final.txt` / `stream-bench3.txt` / `interop-java.txt` / `interop-go.txt`。
+> 代码基线：`main`（P3-1/P3-2/P3-3 提交序列，最终 `p3-results/` 同批提交）。环境：bench-host（Linux x86_64，32 核，Java 21.0.13），本地 macOS（Java 17 编译/测试）。原始输出见同目录 `kb-final.txt` / `dubbo-final.txt` / `stream-bench3.txt` / `interop-java.txt` / `interop-go.txt`。
 
 ## 0. 验收总览
 
@@ -29,11 +29,11 @@
 - `Hpack.responseHeaders(int)`：静态索引 `content-length` 拼装头块。
 - 新增 gRPC 兼容响应头块（`GRPC_RESPONSE_HEADERS` / `grpcResponseHeaders`），供主题 2 的真实 gRPC 客户端使用。
 
-### 1.2 JFR 归因（147，256 KiB sequential）
+### 1.2 JFR 归因（bench-host，256 KiB sequential）
 
 `jdk.ExecutionSample` 采样：客户端 JDK TLS 解密路径 `SSLFlowDelegate$Reader.unwrapBuffer` 合计约 33% 样本（125 + 69），服务端 `H2Server.serve` 约 15 个样本；服务端拷贝路径已不是主要热点。即 256 KiB 的剩余差距主要来自 **客户端 JDK HttpClient 的 TLS 1.3 解密**，而 Dubbo 3.3 对照为**明文**。
 
-### 1.3 147 同轮实测（3 轮中位数，KernelBench / DubboTripleBenchClient）
+### 1.3 bench-host 同轮实测（3 轮中位数，KernelBench / DubboTripleBenchClient）
 
 | 指标 | Dubbox（mTLS） | Dubbo 3.3（明文） | 差距 |
 |---|---|---|---|
@@ -62,7 +62,7 @@ P3-1 前基线（E6 v2）：256 KiB seq mean 487.2 µs / p50 462.9 / p99 800.0 �
 - 流级背压水位 `STREAM_HIGH_WATER = 1 MiB`；接收侧初始流窗口 1 MiB、连接接收窗口扩到 1 MiB，按 DATA payload 记账补回。
 - 对端兼容：请求 `content-type` 以 `application/grpc` 开头时，响应头回 `content-type: application/grpc`，unary 成功为 `HEADERS + DATA + trailers(grpc-status: 0)`，错误 trailers-only 亦带 gRPC content-type（`GrpcCompatTest` 4 用例）。
 
-### 2.2 真实 gRPC 客户端对端验证（147，mTLS，`experiments/p3-grpc-interop/`）
+### 2.2 真实 gRPC 客户端对端验证（bench-host，mTLS，`experiments/p3-grpc-interop/`）
 
 同一 `InteropServer`（H2Server）由两种官方客户端驱动：
 
@@ -105,9 +105,9 @@ P3-1 前基线（E6 v2）：256 KiB seq mean 487.2 µs / p50 462.9 / p99 800.0 �
 | TS SDK | **28 / 28**（conformance 23 + sdk 5），`node --test` 全绿 |
 | 夹具自检 | `python3 spec/conformance/validate.py`：21 用例 + 2 黄金帧 ALL PASS |
 
-取消资源释放可观测：`DuplexStreamTest.cancelPropagatesOnCancelAndReleasesWithin100ms` 断言 `onCancel` 与 `activeStreams` 在 100 ms 内归零且 `sink.send` 抛 `IOException`；Go/TS conformance 通过 `Echo/StreamStats`（`active=..;cancelled=..`）轮询观测，147 上实测 1.9–3 ms。
+取消资源释放可观测：`DuplexStreamTest.cancelPropagatesOnCancelAndReleasesWithin100ms` 断言 `onCancel` 与 `activeStreams` 在 100 ms 内归零且 `sink.send` 抛 `IOException`；Go/TS conformance 通过 `Echo/StreamStats`（`active=..;cancelled=..`）轮询观测，bench-host 上实测 1.9–3 ms。
 
-### 3.3 流式吞吐对照（147，同机同轮，3 轮中位数）
+### 3.3 流式吞吐对照（bench-host，同机同轮，3 轮中位数）
 
 同一 gRPC-Java 客户端（窗口 16 条在途，mTLS）分别驱动 **Dubbox H2Server** 与 **grpc-java 1.66.0 服务端**（`Grpc/StreamEcho` full-duplex 逐条回显；`StreamBenchServer` / `StreamBenchClient`）：
 
@@ -131,11 +131,11 @@ cd sdks/go && GOTOOLCHAIN=go1.25.0 go test -count=1 ./...
 cd sdks/typescript && node --test test/conformance.test.ts test/sdk.test.ts
 python3 spec/conformance/validate.py
 
-# 147：内核基准（64 B / 256 KiB）
+# bench-host：内核基准（64 B / 256 KiB）
 cd /root/dubbox-p3
 /usr/lib/jvm/java-21-openjdk-amd64/bin/java -Xms1g -Xmx1g -XX:+UseG1GC \
   -cp "transport:core:codec:e6" dev.dubbox.transport.KernelBench 9461 certs/server.pem certs/server.key certs/ca.pem 64
-# 147：gRPC-Java / gRPC-Go 对端 + 流式吞吐（详见 experiments/p3-grpc-interop/README.md）
+# bench-host：gRPC-Java / gRPC-Go 对端 + 流式吞吐（详见 experiments/p3-grpc-interop/README.md）
 ```
 
 ## 5. 变更文件
