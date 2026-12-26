@@ -29,9 +29,9 @@
 | 维度 | 实测/交付 | 证据 |
 |---|---|---|
 | 定义 | ≤ 20,000 行内核、≤ 12 个扩展点、0 运行时传递依赖的 HTTP 语义 RPC 框架 | `../README.md`、`../index.html` 第 05 节 |
-| 当前规模 | 13 个 Maven 模块（+根 POM 共 14 个 POM），主代码 **17,416** 行 Java / 110 文件（2026-12-26 spec 0.9 统计）；测试 9,704 行 / 63 文件、**328** 用例；Go/TS SDK 共 2,682 行；内核三模块 0 第三方运行时依赖（codec 仅 protobuf-java 为设计内例外） | 本文档 §03 §3.12，命令可复核 |
+| 当前规模 | 13 个 Maven 模块（+根 POM 共 14 个 POM），主代码 **17,493** 行 Java / 110 文件（2026-12-26 spec 0.9 统计）；测试 9,780 行 / 63 文件、**330** 用例；Go/TS SDK 共 2,682 行；内核三模块 0 第三方运行时依赖（codec 仅 protobuf-java 为设计内例外） | 本文档 §03 §3.12，命令可复核 |
 | 协议规范 | Dubbox/1 规范 0.9：一种 wire 三种形态（Binary / gRPC 兼容 / JSON 映射）、信封头与固定判定优先级、两层错误模型（21 条 reason）、预算令牌 HMAC-SHA256/`kid`/`exp` 验签、幂等重放契约、策略限额执行语义、抗 DoS 默认限额、`@dubbox: method-kind=write` 注解、覆盖边界与验证锚点、资料性附录 A（HTTP/3 映射）与附录 B（WASM 拦截器宿主 ABI） | `../spec/dubbox-1.md` |
-| 一致性 | 28 个夹具用例 + 2 个黄金帧 + 4 预算令牌向量 ALL PASS（`runner.py` 28/28）；Java **328/328**、Go **34 PASS + 1 SKIP**、TS **40 pass + 1 skipped**、Rust **26 pass**；规范↔实现矩阵 **61/61 covered**；洁净室（隔离代理，仅读 `spec/`）Node 标准库 server 0.5 时点 22/22；`scripts/ci.sh` **11/11 PASS** | `../spec/conformance/`、`../experiments/p12-cleanroom/`、`../scripts/ci.sh` |
+| 一致性 | 28 个夹具用例 + 2 个黄金帧 + 4 预算令牌向量 ALL PASS（`runner.py` 28/28）；Java **330/330**、Go **34 PASS + 1 SKIP**、TS **40 pass + 1 skipped**、Rust **26 pass**；规范↔实现矩阵 **61/61 covered**；洁净室（隔离代理，仅读 `spec/`）Node 标准库 server 0.5 时点 22/22；`scripts/ci.sh` **11/11 PASS** | `../spec/conformance/`、`../experiments/p12-cleanroom/`、`../scripts/ci.sh` |
 | 性能（vs Dubbo 3.3.8，同机同轮，bench-host） | 64 B sequential：Dubbox（含 mTLS）mean 45.6–49.2 µs vs Dubbo 3.3 Triple（明文）83.7–87.5 µs；E6 v2 的 10 个 sequential/concurrent8 对比指标中，除 32 KiB sequential p50 与 256 KiB sequential mean/p50（均为 Dubbo 明文口径）外，Dubbox 均不慢于 Dubbo（详见 04 文档；同 TLS 公平口径见下表） | `../experiments/e6-dubbo-perf/RESULTS.md`、`../p3-results/P3-RESULTS.md` |
 | 公平 TLS 口径（bench-host，同 CA mTLS） | 0.1 ms RTT：64 B seq mean 208.2 vs 418.1 µs（−50.2%）；256 KiB seq mean 594.4 vs 871.2 µs（−31.8%）；1 ms RTT 256 KiB seq −18.3%；10 ms RTT sequential 收敛至 ~10.7–11.5 ms | `../p4-results/P4-RESULTS.md` §4 |
 | 启动 | Dubbox 2–3 ms vs Dubbo 3.3 437–453 ms（约 150×） | `../experiments/e6-dubbo-perf/RESULTS.md` §5 |

@@ -1,0 +1,178 @@
+TAP version 13
+# Subtest: golden: TS 编码的 unary 帧（前缀+消息）与黄金帧逐字节相等（请求与响应同形）
+ok 1 - golden: TS 编码的 unary 帧（前缀+消息）与黄金帧逐字节相等（请求与响应同形）
+  ---
+  duration_ms: 1.068875
+  type: 'test'
+  ...
+# Subtest: unary_get_ok: 信封齐全回显（夹具头逐字发送）
+ok 2 - unary_get_ok: 信封齐全回显（夹具头逐字发送）
+  ---
+  duration_ms: 72.944916
+  type: 'test'
+  ...
+# Subtest: unary_create_idempotent: 同幂等键重放返回同一对象
+ok 3 - unary_create_idempotent: 同幂等键重放返回同一对象
+  ---
+  duration_ms: 12.762458
+  type: 'test'
+  ...
+# Subtest: missing_deadline: 缺 dubbox-deadline 拒绝
+ok 4 - missing_deadline: 缺 dubbox-deadline 拒绝
+  ---
+  duration_ms: 7.617625
+  type: 'test'
+  ...
+# Subtest: expired_deadline: 过期 deadline 拒绝
+ok 5 - expired_deadline: 过期 deadline 拒绝
+  ---
+  duration_ms: 4.036334
+  type: 'test'
+  ...
+# Subtest: unknown_dubbox_header: 未知 dubbox-* 头拒绝（不静默忽略）
+ok 6 - unknown_dubbox_header: 未知 dubbox-* 头拒绝（不静默忽略）
+  ---
+  duration_ms: 5.912584
+  type: 'test'
+  ...
+# Subtest: client_supplied_principal: 客户端自设 principal 拒绝
+ok 7 - client_supplied_principal: 客户端自设 principal 拒绝
+  ---
+  duration_ms: 5.335708
+  type: 'test'
+  ...
+# Subtest: schema_hash_mismatch: descriptor 哈希不一致拒绝并回 expected/actual
+ok 8 - schema_hash_mismatch: descriptor 哈希不一致拒绝并回 expected/actual
+  ---
+  duration_ms: 17.160584
+  type: 'test'
+  ...
+# Subtest: write_missing_idempotency_key: 写方法缺幂等键拒绝
+ok 9 - write_missing_idempotency_key: 写方法缺幂等键拒绝
+  ---
+  duration_ms: 5.317916
+  type: 'test'
+  ...
+# Subtest: message_too_large: 5 MiB > 策略 4 MiB 上限（413 语义，流级流控可承载大请求体）
+ok 10 - message_too_large: 5 MiB > 策略 4 MiB 上限（413 语义，流级流控可承载大请求体）
+  ---
+  duration_ms: 525.177334
+  type: 'test'
+  ...
+# Subtest: rate_limited_per_principal: 突发打满 50 qps 令牌桶后稳定 429（retryable=true）
+ok 11 - rate_limited_per_principal: 突发打满 50 qps 令牌桶后稳定 429（retryable=true）
+  ---
+  duration_ms: 462.737583
+  type: 'test'
+  ...
+# Subtest: error_policy_denied: 控制面策略拒绝（policy_id 回传）
+ok 12 - error_policy_denied: 控制面策略拒绝（policy_id 回传）
+  ---
+  duration_ms: 6.75825
+  type: 'test'
+  ...
+# Subtest: error_budget_exhausted: 预算耗尽（scope/limit/policy_id 逐字段对齐）
+ok 13 - error_budget_exhausted: 预算耗尽（scope/limit/policy_id 逐字段对齐）
+  ---
+  duration_ms: 4.782333
+  type: 'test'
+  ...
+# Subtest: error_grpc_code_passthrough: 后端 grpc 码透传（unknown=2）
+ok 14 - error_grpc_code_passthrough: 后端 grpc 码透传（unknown=2）
+  ---
+  duration_ms: 5.940916
+  type: 'test'
+  ...
+# Subtest: unknown_method: 未注册方法拒绝（not_found=5，与 Java 侧对齐的附加用例）
+ok 15 - unknown_method: 未注册方法拒绝（not_found=5，与 Java 侧对齐的附加用例）
+  ---
+  duration_ms: 5.291333
+  type: 'test'
+  ...
+# Subtest: server_stream_ok: server-stream 至少 3 条消息帧（信封齐全）
+ok 16 - server_stream_ok: server-stream 至少 3 条消息帧（信封齐全）
+  ---
+  duration_ms: 11.393959
+  type: 'test'
+  ...
+# Subtest: bidi_chat_ok: 客户端 3 条消息帧 → 服务端逐条回显
+ok 17 - bidi_chat_ok: 客户端 3 条消息帧 → 服务端逐条回显
+  ---
+  duration_ms: 7.729167
+  type: 'test'
+  ...
+# Subtest: budget_calls_exhausted: calls=3 令牌前 3 次成功，第 4 次起稳定拒绝（E4 repeat 口径）
+ok 18 - budget_calls_exhausted: calls=3 令牌前 3 次成功，第 4 次起稳定拒绝（E4 repeat 口径）
+  ---
+  duration_ms: 46.763208
+  type: 'test'
+  ...
+# Subtest: legacy_no_envelope: 桥端点无信封可通；原生端点必须拒绝空信封
+ok 19 - legacy_no_envelope: 桥端点无信封可通；原生端点必须拒绝空信封
+  ---
+  duration_ms: 37.033041
+  type: 'test'
+  ...
+# Subtest: client_stream_ok: 客户端多条消息 + 半关闭 → 服务端单条聚合响应
+ok 20 - client_stream_ok: 客户端多条消息 + 半关闭 → 服务端单条聚合响应
+  ---
+  duration_ms: 15.157334
+  type: 'test'
+  ...
+# Subtest: full_duplex_ok: 客户端未半关闭即收到逐条回显（消息级增量交错）
+ok 21 - full_duplex_ok: 客户端未半关闭即收到逐条回显（消息级增量交错）
+  ---
+  duration_ms: 25.746916
+  type: 'test'
+  ...
+# Subtest: cancel_stream_ok: RST_STREAM(CANCEL) 后服务端释放流资源且不再写 trailers
+ok 22 - cancel_stream_ok: RST_STREAM(CANCEL) 后服务端释放流资源且不再写 trailers
+  ---
+  duration_ms: 31.613625
+  type: 'test'
+  ...
+# Subtest: deadline_stream_ok: grpc-timeout 到期返回 DEADLINE_EXCEEDED(4) 并释放流资源
+ok 23 - deadline_stream_ok: grpc-timeout 到期返回 DEADLINE_EXCEEDED(4) 并释放流资源
+  ---
+  duration_ms: 214.628792
+  type: 'test'
+  ...
+# Subtest: wire_ctrl_char_rejected: 控制字符头值客户端一致拒绝（fuzz 高价值种子 fz-0867）
+ok 24 - wire_ctrl_char_rejected: 控制字符头值客户端一致拒绝（fuzz 高价值种子 fz-0867）
+  ---
+  duration_ms: 0.655542
+  type: 'test'
+  ...
+# Subtest: priority risk: version 缺失先于 deadline 缺失；客户端自设 principal 先于未知 dubbox-* 头（GA-22）
+ok 25 - priority risk: version 缺失先于 deadline 缺失；客户端自设 principal 先于未知 dubbox-* 头（GA-22）
+  ---
+  duration_ms: 10.285875
+  type: 'test'
+  ...
+# Subtest: budget_invalid_signature / budget_expired: 验签失败与过期均 fail-closed → DUBBOX_BUDGET_INVALID（GA-16）
+ok 26 - budget_invalid_signature / budget_expired: 验签失败与过期均 fail-closed → DUBBOX_BUDGET_INVALID（GA-16）
+  ---
+  duration_ms: 11.063458
+  type: 'test'
+  ...
+# Subtest: idempotent_replay_ok: 首次无 replay 头，同键同 payload 重放带 dubbox-idempotent-replay: true（GA-23）
+ok 27 - idempotent_replay_ok: 首次无 replay 头，同键同 payload 重放带 dubbox-idempotent-replay: true（GA-23）
+  ---
+  duration_ms: 17.846292
+  type: 'test'
+  ...
+# Subtest: idempotency_conflict: 同键不同 payload → DUBBOX_IDEMPOTENCY_CONFLICT(6/409)（GA-23）
+ok 28 - idempotency_conflict: 同键不同 payload → DUBBOX_IDEMPOTENCY_CONFLICT(6/409)（GA-23）
+  ---
+  duration_ms: 11.448541
+  type: 'test'
+  ...
+1..28
+# tests 28
+# suites 0
+# pass 28
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1678.3005

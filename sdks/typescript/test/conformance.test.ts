@@ -280,11 +280,12 @@ test('legacy_no_envelope: 桥端点无信封可通；原生端点必须拒绝空
     // 外部目标模式：可用 DUBBOX_CONFORMANCE_BRIDGE_TARGET 指定桥端点
     const bt = process.env.DUBBOX_CONFORMANCE_BRIDGE_TARGET
     if (!bt) return
+    const bcerts = process.env.DUBBOX_CONFORMANCE_CERTS ?? CERTS
     bridgeClient = new DubboxClient({
       address: bt,
-      ca: fs.readFileSync(path.join(CERTS, 'ca.pem')),
-      cert: fs.readFileSync(path.join(CERTS, 'client.pem')),
-      key: fs.readFileSync(path.join(CERTS, 'client.key')),
+      ca: fs.readFileSync(path.join(bcerts, 'ca.pem')),
+      cert: fs.readFileSync(path.join(bcerts, 'client.pem')),
+      key: fs.readFileSync(path.join(bcerts, 'client.key')),
     })
   }
   const r = await bridgeClient.unary(c.request.path, c.request.headers, MSG)

@@ -30,6 +30,8 @@ class GrpcCompatTest {
         }
         server = new H2Server(port, HASH);
         server.register("dubbox.test.v1.Grpc/Echo", (c, b) -> b);
+        // 只收不回显（4 MiB 边界用例：避免响应侧流控需要对端补窗）
+        server.register("dubbox.test.v1.Grpc/Ack", (c, b) -> new byte[]{7});
         server.registerStream("dubbox.test.v1.Grpc/StreamN", (c, b, sink) -> {
             sink.send(b);
             sink.end();
@@ -151,6 +153,44 @@ class GrpcCompatTest {
             List<byte[]> frames = parseFrames(c.body(1));
             assertEquals(1, frames.size());
             assertArrayEquals(f, frames.get(0), "StreamN 原样回显请求体（含 gRPC 帧前缀）");
+        }
+    }
+
+    /**
+     * 主题 14 复核（P13 gRPC-Java 4 MiB 档发现）：单消息上限 4 MiB 约束「消息体」，
+     * gRPC 兼容形态的 5 字节帧前缀不计入 → 4 MiB 消息（HTTP 请求体 4194304+5）必须通过；
+     * 4 MiB + 1 消息体（4194310）必须被拒 DUBBOX_MESSAGE_TOO_LARGE 且 actual_bytes 报原始请求体字节。
+     */
+    @Test
+    void grpcMessageAt4MiBExcludingFramePrefixIsAcceptedAndOverIsRejected() throws Exception {
+        int limit = H2Server.DEFAULT_MAX_MESSAGE_BYTES;
+        byte[] body = frame(new byte[limit]); // 5 + 4194304
+        try (RawH2Client c = new RawH2Client(port, 1 << 20, 1 << 20)) {
+            c.sendHeaders(1, grpcHeaders("/dubbox.test.v1.Grpc/Ack"), false);
+            int off = 0;
+            while (off < body.length) {
+                int n = Math.min(16384, body.length - off);
+                c.sendData(1, body, off, n, off + n == body.length);
+                off += n;
+            }
+            assertTrue(c.await(() -> c.ended(1), 15000), "4 MiB gRPC 消息应被接受");
+            assertEquals("0", c.lastHeaders(1).get("grpc-status"),
+                    "4 MiB 消息体（不含 5 字节帧前缀）应通过默认单消息上限");
+        }
+        byte[] over = frame(new byte[limit + 1]); // 消息体超 1 字节
+        try (RawH2Client c2 = new RawH2Client(port, 1 << 20, 1 << 20)) {
+            c2.sendHeaders(1, grpcHeaders("/dubbox.test.v1.Grpc/Ack"), false);
+            int off = 0;
+            while (off < over.length) {
+                int n = Math.min(16384, over.length - off);
+                c2.sendData(1, over, off, n, off + n == over.length);
+                off += n;
+            }
+            assertTrue(c2.await(() -> !c2.headerBlocks(1).isEmpty(), 15000));
+            Map<String, String> err = c2.lastHeaders(1);
+            assertEquals("DUBBOX_MESSAGE_TOO_LARGE", err.get("dubbox-error-code"));
+            assertEquals(String.valueOf(limit + 1 + 5), err.get("dubbox-error-details-actual_bytes"),
+                    "actual_bytes 报原始请求体字节（含 5 字节 gRPC 前缀）");
         }
     }
 }

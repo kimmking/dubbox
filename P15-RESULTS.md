@@ -51,6 +51,13 @@
 
 **判定**：本机 `load average` 持续 3–6（其他任务占 CPU），端到端 p99 逐轮自波动 ±60%，无法给出可信的「≤5% 增量」结论。**待 bench-host 恢复后用 `experiments/e6-dubbo-perf/run-p5-governance.sh` 复跑判定**（写入 `p4-results/PENDING-147.md`）。
 
+## bench-host 复核（2026-12-26，`P20-RESULTS.md` §2）
+
+- 96 行开关矩阵刷新（bench-host Java 21，`p20-results/p5-gov-matrix.jsonl`）：64 B seq `all-async` p99 **+9.8%** / mean +8.6%；4096 B seq p99 +5.9%；64 B conc8 p99 +9.5%；4096 B conc8 p99 +1.8%。
+- 5 轮交替 `none` vs `all-async`（64 B，`p20-results/p5-focus.jsonl`）：**seq mean 53.0→54.6（+3.0%）、p99 154.4→159.0（+3.0%）→ ≤5% 达标**；**conc8 mean 117.4→125.8（+7.2%）、p99 308.8→339.0（+9.8%）→ 未达 ≤5%**。
+- 拆分（`p20-results/p5-split.jsonl`）：`async-ledger` seq p99 +6.9% / conc8 +8.7%；`async-telemetry` seq −0.5% / conc8 +9.9%；单项在噪声量级（同机 12-25 同一脚本 `all-async` 64 B seq p99 为 −3.3%，符号相反）→ **不再追改**，已改的入队路径改善（96–153→85–99 ns/rec）保留。
+- 结论：**sequential ≤5% 达成；concurrent8 p99 +9.8% 未达，登记为残留观察项**（需更长稳统计/独立机复核，不是本机可判别）。
+
 ## 5. 剩余（bench-host 恢复后）
 
 1. `run-p5-governance.sh` 3 轮 × 8 档开关（64/4096 B）复跑，刷新 96 行 `gov-bench.jsonl` 与 `P5-RESULTS.md` §8 表；

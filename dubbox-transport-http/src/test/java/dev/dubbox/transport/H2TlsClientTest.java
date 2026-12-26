@@ -160,7 +160,9 @@ class H2TlsClientTest {
     }
 
     @Test
-    void concurrent8SharesSingleConnection() {
+    void concurrent8UsesThreadBoundPool() {
+        // bench-host 发现单连接写锁在 256 KiB 并发下完全串行化（吞吐 ~3.4k rps 封顶），
+        // 故默认连接池 = 4（与 HttpClientTransport -Ddubbox.http.pool 同口径），按线程绑定、连接内多路复用。
         int before = client.connectCount();
         int threads = 8, per = 200;
         java.util.List<Throwable> errors = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
@@ -185,7 +187,41 @@ class H2TlsClientTest {
             Thread.currentThread().interrupt();
         }
         assertTrue(errors.isEmpty(), "errors: " + errors);
-        assertEquals(before, client.connectCount(), "8 路并发应复用同一条连接（单连接多路复用）");
+        int added = client.connectCount() - before;
+        assertTrue(added >= 1 && added <= 4, "8 路并发应按线程绑定到池中连接（新增 " + added + "，池大小 4）");
+    }
+
+    @Test
+    void explicitSingleConnectionPoolSharesOneConnection() throws Exception {
+        // 显式 poolSize=1：8 路并发复用同一条连接（单连接多路复用），connectCount 不变。
+        javax.net.ssl.SSLContext clientCtx = Pem.context("certs/client.pem", "certs/client.key", "certs/ca.pem");
+        try (H2TlsTransport single = new H2TlsTransport("https://127.0.0.1:" + port, clientCtx, 1)) {
+            int before = single.connectCount();
+            int threads = 8, per = 100;
+            java.util.List<Throwable> errors = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+            java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(threads);
+            for (int t = 0; t < threads; t++) {
+                new Thread(() -> {
+                    try {
+                        for (int i = 0; i < per; i++) {
+                            assertArrayEquals(echoBody(),
+                                    single.call("dubbox.conformance.v1.Echo/Echo", ctx(future()), echoBody()));
+                        }
+                    } catch (Throwable e) {
+                        errors.add(e);
+                    } finally {
+                        done.countDown();
+                    }
+                }).start();
+            }
+            try {
+                assertTrue(done.await(60, java.util.concurrent.TimeUnit.SECONDS), "concurrent calls timed out");
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            assertTrue(errors.isEmpty(), "errors: " + errors);
+            assertEquals(1, single.connectCount(), "poolSize=1 时 8 路并发应复用同一条连接（仅建连一次）");
+        }
     }
 
     @Test

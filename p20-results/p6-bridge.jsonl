@@ -1,0 +1,12 @@
+{"mode":"bridge","bridge":"dubbo27","payload":64,"round":1,"n":600,"errors":0,"mean_us":148.25,"p50_us":131,"p99_us":335,"rps":6745}
+{"mode":"bridge","bridge":"triple33","payload":64,"round":1,"n":600,"errors":0,"mean_us":160.49,"p50_us":141,"p99_us":331,"rps":6230}
+{"mode":"bridge","bridge":"triple33","payload":64,"round":2,"n":600,"errors":0,"mean_us":161.04,"p50_us":162,"p99_us":283,"rps":6209}
+{"mode":"bridge","bridge":"dubbo27","payload":64,"round":2,"n":600,"errors":0,"mean_us":168.71,"p50_us":153,"p99_us":463,"rps":5927}
+{"mode":"bridge","bridge":"dubbo27","payload":64,"round":3,"n":600,"errors":0,"mean_us":176.96,"p50_us":171,"p99_us":362,"rps":5650}
+{"mode":"bridge","bridge":"triple33","payload":64,"round":3,"n":600,"errors":0,"mean_us":128.48,"p50_us":115,"p99_us":275,"rps":7783}
+{"mode":"bridge","bridge":"dubbo27","payload":4096,"round":1,"n":600,"errors":0,"mean_us":182.98,"p50_us":176,"p99_us":333,"rps":5465}
+{"mode":"bridge","bridge":"triple33","payload":4096,"round":1,"n":600,"errors":0,"mean_us":165.07,"p50_us":118,"p99_us":420,"rps":6058}
+{"mode":"bridge","bridge":"triple33","payload":4096,"round":2,"n":600,"errors":0,"mean_us":182.60,"p50_us":139,"p99_us":432,"rps":5476}
+{"mode":"bridge","bridge":"dubbo27","payload":4096,"round":2,"n":600,"errors":0,"mean_us":166.81,"p50_us":149,"p99_us":310,"rps":5994}
+{"mode":"bridge","bridge":"dubbo27","payload":4096,"round":3,"n":600,"errors":0,"mean_us":257.94,"p50_us":243,"p99_us":489,"rps":3876}
+{"mode":"bridge","bridge":"triple33","payload":4096,"round":3,"n":600,"errors":0,"mean_us":122.26,"p50_us":109,"p99_us":297,"rps":8179}

@@ -1,0 +1,10 @@
+{"form":"jvm-g1","round":1,"ready_wall_ms":96.0,"ready_inproc_ms":77,"p64_mean_us":83.6,"p64_p50_us":81,"p64_p99_us":207,"p262144_mean_us":776.0,"p262144_p50_us":725,"p262144_p99_us":2151,"rss_mb":152.5,"rc":0}
+{"form":"jvm-zgc","round":1,"ready_wall_ms":115.3,"ready_inproc_ms":77,"p64_mean_us":89.2,"p64_p50_us":86,"p64_p99_us":215,"p262144_mean_us":878.2,"p262144_p50_us":850,"p262144_p99_us":1874,"rss_mb":250.2,"rc":0}
+{"form":"jvm-serial","round":1,"ready_wall_ms":109.2,"ready_inproc_ms":85,"p64_mean_us":93.5,"p64_p50_us":86,"p64_p99_us":211,"p262144_mean_us":864.2,"p262144_p50_us":824,"p262144_p99_us":1457,"rss_mb":112.5,"rc":0}
+{"form":"jlink-g1","round":1,"ready_wall_ms":164.9,"ready_inproc_ms":104,"p64_mean_us":107.3,"p64_p50_us":93,"p64_p99_us":236,"p262144_mean_us":974.6,"p262144_p50_us":926,"p262144_p99_us":1672,"rss_mb":334.3,"rc":0}
+{"form":"native-image","round":1,"ready_wall_ms":9.4,"ready_inproc_ms":6,"p64_mean_us":81.7,"p64_p50_us":79,"p64_p99_us":187,"p262144_mean_us":966.7,"p262144_p50_us":872,"p262144_p99_us":1988,"rss_mb":99.7,"rc":0}
+{"form":"jvm-g1","round":2,"ready_wall_ms":98.1,"ready_inproc_ms":79,"p64_mean_us":80.8,"p64_p50_us":74,"p64_p99_us":216,"p262144_mean_us":895.1,"p262144_p50_us":806,"p262144_p99_us":2302,"rss_mb":155.2,"rc":0}
+{"form":"jvm-zgc","round":2,"ready_wall_ms":134.5,"ready_inproc_ms":86,"p64_mean_us":82.5,"p64_p50_us":79,"p64_p99_us":182,"p262144_mean_us":900.7,"p262144_p50_us":856,"p262144_p99_us":1863,"rss_mb":235.7,"rc":0}
+{"form":"jvm-serial","round":2,"ready_wall_ms":106.7,"ready_inproc_ms":85,"p64_mean_us":83.3,"p64_p50_us":69,"p64_p99_us":199,"p262144_mean_us":829.0,"p262144_p50_us":767,"p262144_p99_us":1435,"rss_mb":130.4,"rc":0}
+{"form":"jlink-g1","round":2,"ready_wall_ms":153.8,"ready_inproc_ms":97,"p64_mean_us":111.5,"p64_p50_us":99,"p64_p99_us":242,"p262144_mean_us":943.6,"p262144_p50_us":898,"p262144_p99_us":1711,"rss_mb":388.6,"rc":0}
+{"form":"native-image","round":2,"ready_wall_ms":10.3,"ready_inproc_ms":7,"p64_mean_us":82.4,"p64_p50_us":74,"p64_p99_us":182,"p262144_mean_us":969.7,"p262144_p50_us":867,"p262144_p99_us":1843,"rss_mb":99.7,"rc":0}

@@ -1,0 +1,49 @@
+=== interop-java ===
+PASS grpc-java unary 262144 bytes (135 ms)
+PASS grpc-java client-stream 262144 bytes (4 messages)
+PASS grpc-java server-stream 262144 bytes x3
+PASS grpc-java full-duplex 262144 + 65536 bytes
+PASS grpc-java unary 1048576 bytes (28 ms)
+PASS grpc-java client-stream 1048576 bytes (4 messages)
+PASS grpc-java server-stream 1048576 bytes x3
+PASS grpc-java full-duplex 1048576 + 262144 bytes
+PASS grpc-java unary 4194304 bytes (35 ms)
+PASS grpc-java client-stream 4194304 bytes (4 messages)
+PASS grpc-java server-stream 4194304 bytes x3
+PASS grpc-java full-duplex 4194304 + 1048576 bytes
+PASS grpc-java deadline -> DEADLINE_EXCEEDED (252 ms)
+ALL PASS grpc-java
+=== interop-go ===
+PASS grpc-go unary 262144 bytes (21 ms)
+PASS grpc-go client-stream 262144 bytes (4 messages)
+PASS grpc-go server-stream 262144 bytes x3
+PASS grpc-go full-duplex 262144 + 65536 bytes
+PASS grpc-go unary 1048576 bytes (5 ms)
+PASS grpc-go client-stream 1048576 bytes (4 messages)
+PASS grpc-go server-stream 1048576 bytes x3
+PASS grpc-go full-duplex 1048576 + 262144 bytes
+PASS grpc-go unary 4194304 bytes (13 ms)
+PASS grpc-go client-stream 4194304 bytes (4 messages)
+PASS grpc-go server-stream 4194304 bytes x3
+PASS grpc-go full-duplex 4194304 + 1048576 bytes
+PASS grpc-go deadline -> DeadlineExceeded (250 ms)
+ALL PASS grpc-go
+=== stream bench 3 rounds ===
+RESULT label=dubbox payload=4096 messages=50000 mbps=209.0 msgps=53503 elapsedMs=934.5
+RESULT label=grpc-java payload=4096 messages=50000 mbps=196.9 msgps=50410 elapsedMs=991.9
+RESULT label=dubbox payload=65536 messages=5000 mbps=555.9 msgps=8895 elapsedMs=562.1
+RESULT label=grpc-java payload=65536 messages=5000 mbps=553.8 msgps=8860 elapsedMs=564.3
+RESULT label=dubbox payload=1048576 messages=300 mbps=745.3 msgps=745 elapsedMs=402.5
+RESULT label=grpc-java payload=1048576 messages=300 mbps=618.8 msgps=619 elapsedMs=484.8
+RESULT label=grpc-java payload=4096 messages=50000 mbps=230.7 msgps=59059 elapsedMs=846.6
+RESULT label=dubbox payload=4096 messages=50000 mbps=211.2 msgps=54059 elapsedMs=924.9
+RESULT label=grpc-java payload=65536 messages=5000 mbps=572.2 msgps=9155 elapsedMs=546.2
+RESULT label=dubbox payload=65536 messages=5000 mbps=526.2 msgps=8419 elapsedMs=593.9
+RESULT label=grpc-java payload=1048576 messages=300 mbps=745.7 msgps=746 elapsedMs=402.3
+RESULT label=dubbox payload=1048576 messages=300 mbps=667.0 msgps=667 elapsedMs=449.8
+RESULT label=dubbox payload=4096 messages=50000 mbps=212.4 msgps=54365 elapsedMs=919.7
+RESULT label=grpc-java payload=4096 messages=50000 mbps=221.9 msgps=56801 elapsedMs=880.3
+RESULT label=dubbox payload=65536 messages=5000 mbps=581.5 msgps=9303 elapsedMs=537.4
+RESULT label=grpc-java payload=65536 messages=5000 mbps=640.0 msgps=10241 elapsedMs=488.2
+RESULT label=dubbox payload=1048576 messages=300 mbps=663.4 msgps=663 elapsedMs=452.2
+RESULT label=grpc-java payload=1048576 messages=300 mbps=797.8 msgps=798 elapsedMs=376.0

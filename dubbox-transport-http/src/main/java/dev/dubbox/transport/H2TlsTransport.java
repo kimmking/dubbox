@@ -35,9 +35,14 @@ public final class H2TlsTransport implements Transport, Client, StreamClient, Au
 
     /** {@code sslContext != null} → TLS+ALPN h2（mTLS 时含客户端证书）；{@code null} → 明文 h2c prior-knowledge。 */
     public H2TlsTransport(String baseUri, javax.net.ssl.SSLContext sslContext) {
+        this(baseUri, sslContext, H2TlsClient.poolSize());
+    }
+
+    /** 指定连接池大小的构造（默认 4，与 {@link HttpClientTransport} 同口径；1 = 纯单连接多路复用）。 */
+    public H2TlsTransport(String baseUri, javax.net.ssl.SSLContext sslContext, int poolSize) {
         this.baseUri = baseUri.endsWith("/") ? baseUri.substring(0, baseUri.length() - 1) : baseUri;
         this.sslContext = sslContext;
-        this.client = new H2TlsClient(this.baseUri, sslContext);
+        this.client = new H2TlsClient(this.baseUri, sslContext, poolSize);
     }
 
     public int connectCount() { return client.connectCount(); }

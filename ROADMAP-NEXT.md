@@ -12,8 +12,8 @@ ROADMAP 1–10 主题除 6（Envoy/Istio，环境阻塞）外均已处理；剩�
 | 11 | HTTP/2 攻击面与资源耗尽评估（DoS 安全基线） | P0 | 规范 §2 规则 4 要求「单连接并发流上限默认 100（抗 DoS，不受策略放宽）」，`H2Server` **未实现**；无 `SETTINGS_MAX_CONCURRENT_STREAMS` / `MAX_HEADER_LIST_SIZE`；`CONTINUATION` 直接断连；请求体累计无上限 | **已处理（2026-12-25；合并 P12 后当前 230/230）**：8 类攻击 before/after 实测（修改前全部无拦截，修改后全部 GOAWAY/RST 合规拒绝）；`H2HardeningTest` 11 新增、本阶段 Java 229/229（当前全仓 230/230）；spec 0.4 §2 规则 5；见 `p11-results/P11-RESULTS.md` | 本机已闭环；bench-host 复核 pending |
 | 12 | 规范洁净室复现实验（P-1 退出条件） | P0 | 退出条件「未参与设计的工程师 1 天内写出互通 server」未验证；`dubbox-schema-hash` 定义与实现不一致、conformance Echo 服务无 proto/descriptor 集 | **已处理（2026-12-26）**：隔离代理仅读 `spec/` 用 Node 标准库实现 `experiments/p12-cleanroom/server.mjs`，中立 `runner.py` 22/22 PASS；`SPEC-GAPS.md` 25 条（16 已修 / 4 文档待修 / 5 需设计决策）；spec 0.5；Echo `echo.proto`/`echo.pb`；符合性矩阵 36/36；见 `p12-results/P12-RESULTS.md` | 本机闭环（代理非真人，真人复验仍待 GA-24） |
 | 13 | 规范 ↔ 实现符合性矩阵（compliance matrix） | P1 | 规范 39 处 MUST（含 5 处 MUST NOT）无到代码/测试的映射；已发现 §2 规则 4 未执行、§8 仍写「14 个用例」而 `cases.json` 已 22 | **已处理（2026-12-25；P12 后 36/36 covered）**：`spec/compliance.json` 36 条（P11 阶段 34 covered / 1 partial / 1 gap；P12 关闭 C09/C33 后 **36/36 covered**），`compliance_check.py` + `ci.sh` 步骤 2 门禁上线；F1/F2/F3/F5 关闭 | 本机已闭环 |
-| 14 | 客户端 `H2TlsClient`（SSLEngine）与服务端 TLS 写合并 | P1 | P3 归因：JFR 中 JDK HttpClient 内部 23.5%、TLS/crypto 60.1%、自有代码 5.5%；改进项 B/C/E 尚未实施 | 内核改动 + 本机等效基准 + 改进项 A–E 收尾 | 本机等效闭环；bench-host 复核 pending |
-| 15 | 尾延迟收敛：治理 concurrent8 +10.5% 与 10 ms RTT 尖刺 | P1 | `all-async` 64 B concurrent8 p99 +10.5%（`ArrayBlockingQueue` 竞争 + 写线程争 CPU）；bench-host 10 ms netem concurrent8 p99 67–134 ms 尖刺未归因 | MPSC 无锁化或每线程批量 + 尖刺归因报告 | 本机 DelayProxy 可复现/部分归因；bench-host 复核 pending |
+| 14 | 客户端 `H2TlsClient`（SSLEngine）与服务端 TLS 写合并 | P1 | **已完成**：本机 `P14` + bench-host `P20` §1（并修连接池缺陷）：4 场景全胜（64 B mean −61%/p99 −56%；256 KiB mean −26.4%/−24.2%） | 残余仅非阻塞 SSLEngine 管线 | 完成 |
+| 15 | 尾延迟收敛：治理 concurrent8 +10.5% 与 10 ms RTT 尖刺 | P1 | 已改每线程 64 条批量入队（`P15`）；bench-host 复核 `P20` §2：seq p99 +3.0% 达标、conc8 +9.8% 未达（同机跨轮 ±9.8%，无判别力） | 剩余：concurrent8 p99 需长稳/独立复核；10 ms netem 尖刺仍未归因（P4 §4.4 观察项） | 残留 |
 | 16 | 控制面规范与预算令牌签发（spec 0.6 已定验签；剩余签发端点/轮换） | P1 | §5 已在 spec 0.6 定 `exp`/`kid`/HMAC-SHA256/±30s/`DUBBOX_BUDGET_INVALID` 与固定向量（GA-16 关闭）；签发端点（请求/响应/授权/审计）、密钥轮换与跨副本扣减存储未实现 | 控制面签发 Schema + 参考实现 + 轮换演练 | 本机可闭环 |
 | 17 | WASM 拦截器主路径接入与恶意模块健壮性 | P2 | `H2Server.interceptor(...)` 接入点已有但主路径未默认装配；解释器不支持 f32/f64、table/call_indirect、bulk-memory；无恶意模块矩阵 | 主路径开关 + 延迟成本表 + 恶意模块失败关闭测试 + 宿主 ABI 入规范 | 本机可闭环 |
 | 18 | 反向互操作与发现集成（Dubbo 3.3 consumer → Dubbox；ZK/Nacos） | P2 | 主题 7 只做 Dubbox 桥 → Dubbo provider 单向；Dubbo 3.3 Triple 客户端调 Dubbox 服务端未验证；ZK/Nacos 发现未验证（P2 已知边界） | 双向互通矩阵 + 发现热更新实验 | 本机可做直连；ZK/Nacos 需外部组件 |
@@ -65,14 +65,14 @@ ROADMAP 1–10 主题除 6（Envoy/Istio，环境阻塞）外均已处理；剩�
 - **验收**：矩阵覆盖率 100%（未实现的显式标注 `gap` 并排期）；CI 门禁上线；本轮至少关闭 F1/F3/F5。
 - **成本与风险**：低风险；注意别把 `SHOULD`/`MAY` 误标成 MUST。
 
-## 14 · 客户端 `H2TlsClient` 与服务端 TLS 写合并（**已处理 2026-12-26，见 `P14-RESULTS.md`；bench-host 复核 pending**）
+## 14 · 客户端 `H2TlsClient` 与服务端 TLS 写合并（**已处理 2026-12-26，见 `P14-RESULTS.md`；bench-host 已复核 `P20-RESULTS.md` §1**）
 
 - **已做**：① `H2TlsClient`（581 行）：`SSLSocket`（TLSv1.3 + ALPN h2 + mTLS）直连，绕开 JDK `HttpClient`；单连接多路复用、读线程→各流 `CompletableFuture`、小请求 HEADERS+DATA 合并一次写、连接/流发送流控窗口与 `WINDOW_UPDATE` 补给、h2c 同口径；② `H2TlsTransport`（113 行）以 `Transport`/`Client`/`StreamClient` 形式复用 `validateHeaderValues`/`wireError`/`parseGrpcStatus`/`H2ClientStream` 同一口径，保留 `HttpClientTransport` 回退路径；③ 服务端既有 `Writer.response` 小响应（≤16 KiB）已合并单次写（HEADERS+DATA+trailers）+ 仅在 `in.available()==0` 时 flush，未改服务端代码；④ `KernelBench` 加 `-Dkb.client=h2tls|httpclient`。
 - **实测（本机 Java 25.0.3，mTLS，`p14-results/compare.jsonl` 3 轮交替取中位）**：**64 B seq mean 97.5→38.7 µs（−60.3%）、p99 −74.0%；conc8 mean 358.8→139.0 µs（−61.3%）、p99 −67.8%**；**256 KiB seq mean 621.3→457.2 µs（−26.4%）、p99 −19.7%**；256 KiB conc8 mean +8.3% 在噪声内（同配置逐轮 ±25%）、p99 −31.3%。噪声：load 4–6、逐轮 ±25–60%，同主题 15 口径。
 - **顺带修复 2 处真实缺陷**：`KernelBench` 就绪等待 `currentTimeMillis() < currentTimeMillis()+5000` 恒真→服务端失败时永久挂起（改固定截止时刻+抛错）；`H2TlsClient.readLoop` 未捕 `RuntimeException`（HPACK/帧异常）→读线程静默退出、在途流永不完成（改转 `IOException` 失败关闭并完成所有 future）。
 - **验收**：256 KiB seq mean ≥10% 降幅达标（−26.4%）；64 B 无回归且大幅优化；新增 `H2TlsClientTest` 9 用例（328/328 PASS）。残余：未做非阻塞 `SSLEngine` 管线（当前收益已达标）、bench-host `run-p4-rtt-tls.sh` 同口径复核 pending。
 
-## 15 · 尾延迟收敛（**已处理 2026-12-26，见 `P15-RESULTS.md`；bench-host 复核 pending**）
+## 15 · 尾延迟收敛（**已处理 2026-12-26，见 `P15-RESULTS.md`；bench-host 已复核 `P20-RESULTS.md` §2：seq p99 +3.0% 达标、conc8 +9.8% 未达残留**）
 
 - **要回答的问题**：(a) `all-async` 64 B concurrent8 p99 +10.5% 的锁竞争/调度占比；(b) bench-host 10 ms netem concurrent8 p99 67–134 ms 尖刺来自写队列、调度、`flush` 时机还是 GC？
 - **做法（已做）**：① `AsyncJsonlCallLedger` / `SamplingJsonlTelemetrySink` 改为**每线程 64 条本地聚合 → 一次整批入队**（热路径无锁、无共享写；`close()` 冲刷尾批）；② 归因开关 `async-ledger` / `async-telemetry` 进 `GovernanceFlagBench`；③ 隔离微基准 `p15-results/EnqueuePathBench.java`（逐条 `ABQ.offer` vs 批量入队）。
@@ -119,7 +119,7 @@ ROADMAP 1–10 主题除 6（Envoy/Istio，环境阻塞）外均已处理；剩�
 4. **16 → 17**：控制面预算令牌签发端点实现（spec 0.6 已定验签；GA-16 关闭）与 WASM 主路径接入。
 5. **18 / 19**：生态扩展，按外部组件可得性排。
 
-> bench-host 恢复后第一件事仍是 pending 复核（`p4-results/PENDING-147.md`）：P6 → P7 → P11 → P12 → P13 → P3，再做主题 6（kind/k3s + Istio）。在此之前不得把 bench-host 项写成已通过。
+> bench-host 已恢复（2026-12-26）：`p4-results/PENDING-147.md` 的 P3/P6/P7/P11/P12/P13 已复核并闭环（`P20-RESULTS.md`）；仅 **P8（真实 Envoy/Istio，已备 kind/Envoy 镜像未起集群）** 与 **P9/P10（真实影子流量样本）** 仍 pending。不得把未跑的写成已通过。
 
 ---
 

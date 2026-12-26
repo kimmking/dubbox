@@ -1,0 +1,6 @@
+{"mode":"bridge","bridge":"dubbo27","payload":16384,"round":1,"n":600,"errors":0,"mean_us":362.12,"p50_us":339,"p99_us":639,"rps":2761}
+{"mode":"bridge","bridge":"triple33","payload":16384,"round":1,"n":600,"errors":0,"mean_us":426.01,"p50_us":381,"p99_us":777,"rps":2347}
+{"mode":"bridge","bridge":"triple33","payload":16384,"round":2,"n":600,"errors":0,"mean_us":344.79,"p50_us":325,"p99_us":581,"rps":2900}
+{"mode":"bridge","bridge":"dubbo27","payload":16384,"round":2,"n":600,"errors":0,"mean_us":360.60,"p50_us":319,"p99_us":701,"rps":2773}
+{"mode":"bridge","bridge":"dubbo27","payload":16384,"round":3,"n":600,"errors":0,"mean_us":428.67,"p50_us":399,"p99_us":715,"rps":2332}
+{"mode":"bridge","bridge":"triple33","payload":16384,"round":3,"n":600,"errors":0,"mean_us":348.74,"p50_us":325,"p99_us":633,"rps":2867}

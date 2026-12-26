@@ -1,0 +1,1 @@
+SIZES: app_jar=256904 jlink=92136k native=31656200

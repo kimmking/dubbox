@@ -12,12 +12,14 @@ import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLSocket;
@@ -28,8 +30,10 @@ import javax.net.ssl.SSLSocketFactory;
  * <ul>
  *   <li><b>TLS 直连</b>：{@link SSLSocket}（TLSv1.3 + ALPN h2 + mTLS 客户端证书）直连对端，
  *       绕开 JDK {@code HttpClient} 的调度器 / 可重启任务 / Flow 订阅包装（P3 JFR：客户端线程 37.8% 耗在这层）；</li>
- *   <li><b>单连接多路复用</b>：奇数流号递增、并发 {@code send} 由 {@code writeLock} 串行化写帧；
- *       响应由单读线程解码并投递到各流 {@link CompletableFuture}；</li>
+ *   <li><b>按线程绑定的小连接池</b>（默认 4 条连接，与 {@link HttpClientTransport} 的
+ *       {@code -Ddubbox.http.pool=N} 同口径；{@code -Ddubbox.h2.pool=N} 优先）：bench-host 实测单连接在
+ *       256 KiB 并发下写锁完全串行化（8/16 线程吞吐封顶 ~3.4k rps，而 JDK 4 连接池可到 ~6.1k），
+ *       故并发大包需要多条连接；每连接内仍是多路复用（奇数流号递增、单写锁串行化写帧）；</li>
  *   <li><b>零拷贝读取路径</b>：响应按 {@code content-length} 预分配目标数组（可选中途倍增），
  *       DATA 帧直接拷入目标数组（仅 1 次拷贝，API 要求返回 {@code byte[]}）；</li>
  *   <li><b>写合并</b>：小请求（HEADERS + DATA ≤ 16 KiB）合并为一次 socket 写（一次 TLS record）；
@@ -59,61 +63,100 @@ public final class H2TlsClient implements AutoCloseable {
     private final boolean tls;
     private final String authority;
     private final SSLContext sslContext;
-    private final Object writeLock = new Object();
-    private final AtomicInteger nextStream = new AtomicInteger(1);
-    private final ConcurrentHashMap<Integer, Pending> pending = new ConcurrentHashMap<>();
-    private volatile Conn conn;
-    private volatile boolean closed;
+    private final AtomicReferenceArray<Conn> slots;
+    private final Object[] slotLocks;
+    private final ThreadLocal<Integer> bound;
+    private final Set<Conn> allConns = ConcurrentHashMap.newKeySet();
     private final AtomicInteger connectCount = new AtomicInteger();
+    private volatile boolean closed;
 
     /** TLS 模式（ALPN h2）；{@code sslContext == null} → 明文 h2c prior-knowledge。 */
     public H2TlsClient(String host, int port, SSLContext sslContext) {
+        this(host, port, sslContext, poolSize());
+    }
+
+    /** 指定连接池大小的构造（测试/基准用）。 */
+    public H2TlsClient(String host, int port, SSLContext sslContext, int poolSize) {
         this.host = host;
         this.port = port;
         this.sslContext = sslContext;
         this.tls = sslContext != null;
         this.authority = host + ":" + port;
+        int n = Math.max(1, poolSize);
+        this.slots = new AtomicReferenceArray<>(n);
+        this.slotLocks = new Object[n];
+        for (int i = 0; i < n; i++) this.slotLocks[i] = new Object();
+        final AtomicInteger next = new AtomicInteger();
+        this.bound = ThreadLocal.withInitial(() -> Math.floorMod(next.getAndIncrement(), n));
     }
 
     /** 从 baseUri（{@code http://host:port} / {@code https://host:port}）构造。 */
     public H2TlsClient(String baseUri, SSLContext sslContext) {
+        this(baseUri, sslContext, poolSize());
+    }
+
+    public H2TlsClient(String baseUri, SSLContext sslContext, int poolSize) {
         String u = baseUri;
-        if (u.startsWith("https://")) { this.tls = true; u = u.substring(8); }
-        else if (u.startsWith("http://")) { this.tls = false; u = u.substring(7); }
-        else { this.tls = sslContext != null; }
+        boolean t;
+        if (u.startsWith("https://")) { t = true; u = u.substring(8); }
+        else if (u.startsWith("http://")) { t = false; u = u.substring(7); }
+        else { t = sslContext != null; }
         int slash = u.indexOf('/');
         if (slash >= 0) u = u.substring(0, slash);
         int colon = u.lastIndexOf(':');
         this.host = colon > 0 ? u.substring(0, colon) : u;
-        this.port = colon > 0 ? Integer.parseInt(u.substring(colon + 1)) : (tls ? 443 : 80);
+        this.port = colon > 0 ? Integer.parseInt(u.substring(colon + 1)) : (t ? 443 : 80);
         this.sslContext = sslContext;
+        this.tls = t;
         this.authority = host + ":" + port;
+        int n = Math.max(1, poolSize);
+        this.slots = new AtomicReferenceArray<>(n);
+        this.slotLocks = new Object[n];
+        for (int i = 0; i < n; i++) this.slotLocks[i] = new Object();
+        final AtomicInteger next = new AtomicInteger();
+        this.bound = ThreadLocal.withInitial(() -> Math.floorMod(next.getAndIncrement(), n));
+    }
+
+    /** 连接池大小：{@code -Ddubbox.h2.pool} 优先，其次 {@code -Ddubbox.http.pool}，默认 4（与 JDK 客户端同口径）。 */
+    public static int poolSize() {
+        int n = Integer.getInteger("dubbox.h2.pool", Integer.getInteger("dubbox.http.pool", 4));
+        return Math.max(1, n);
     }
 
     public int connectCount() { return connectCount.get(); }
+
+    /** 当前存活的连接数（诊断/测试用）。 */
+    public int liveConnections() {
+        int n = 0;
+        for (int i = 0; i < slots.length(); i++) {
+            Conn c = slots.get(i);
+            if (c != null && c.alive) n++;
+        }
+        return n;
+    }
 
     /** 发送一次 unary 请求并等待响应；{@code deadlineMs <= 0} 时用默认 10s 超时。 */
     public RawResponse send(dev.dubbox.core.Request request, long deadlineMs)
             throws IOException, InterruptedException {
         if (closed) throw new IOException("client closed");
         Conn c = ensureConn();
-        int sid = nextStream.getAndAdd(2);
+        int sid = c.nextStream.getAndAdd(2);
         Pending p = new Pending();
-        synchronized (writeLock) {
+        synchronized (c.lock) {
             p.sendWindow = c.peerInitialWindow;
         }
-        pending.put(sid, p);
+        c.pending.put(sid, p);
         try {
             sendRequest(c, sid, request, p.sendWindow, deadlineMs);
         } catch (IOException e) {
-            pending.remove(sid);
+            c.pending.remove(sid);
             throw e;
         }
         long waitMs = deadlineMs > 0 ? Math.max(1, deadlineMs - System.currentTimeMillis()) : DEFAULT_TIMEOUT_MS;
         try {
             return p.future.get(waitMs, TimeUnit.MILLISECONDS);
         } catch (TimeoutException e) {
-            if (pending.remove(sid) != null) {
+            if (c.pending.remove(sid, p)) {
                 resetStream(c, sid);
                 throw new SocketTimeoutException("timed out waiting for response on stream " + sid);
             }
@@ -128,49 +171,58 @@ public final class H2TlsClient implements AutoCloseable {
             if (cause instanceof IOException io) throw io;
             throw new IOException("h2 call failed: " + cause, cause);
         } catch (InterruptedException e) {
-            if (pending.remove(sid) != null) resetStream(c, sid);
+            if (c.pending.remove(sid, p)) resetStream(c, sid);
             throw e;
         }
     }
 
-    // ================= 连接 =================
+    // ================= 连接池 =================
 
     private Conn ensureConn() throws IOException {
-        Conn c = conn;
+        if (closed) throw new IOException("client closed");
+        int i = bound.get();
+        Conn c = slots.get(i);
         if (c != null && c.alive) return c;
-        synchronized (this) {
-            c = conn;
+        synchronized (slotLocks[i]) {
+            c = slots.get(i);
             if (c != null && c.alive) return c;
-            Socket s;
-            if (tls) {
-                SSLSocketFactory f = sslContext.getSocketFactory();
-                SSLSocket ssl = (SSLSocket) f.createSocket();
-                ssl.connect(new InetSocketAddress(host, port), 5000);
-                ssl.setTcpNoDelay(true);
-                SSLParameters params = ssl.getSSLParameters();
-                params.setProtocols(new String[]{"TLSv1.3"});
-                params.setApplicationProtocols(new String[]{"h2"});
-                ssl.setSSLParameters(params);
-                ssl.startHandshake();
-                s = ssl;
-            } else {
-                s = new Socket(host, port);
-                s.setTcpNoDelay(true);
-            }
-            s.setSoTimeout(0);
-            Conn nc = new Conn(s);
-            writePreface(nc);
-            conn = nc;
-            connectCount.incrementAndGet();
-            Thread t = new Thread(() -> readLoop(nc), "dubbox-h2-client-reader");
-            t.setDaemon(true);
-            t.start();
-            return nc;
+            if (closed) throw new IOException("client closed");
+            c = connect();
+            slots.set(i, c);
+            return c;
         }
     }
 
+    private Conn connect() throws IOException {
+        Socket s;
+        if (tls) {
+            SSLSocketFactory f = sslContext.getSocketFactory();
+            SSLSocket ssl = (SSLSocket) f.createSocket();
+            ssl.connect(new InetSocketAddress(host, port), 5000);
+            ssl.setTcpNoDelay(true);
+            SSLParameters params = ssl.getSSLParameters();
+            params.setProtocols(new String[]{"TLSv1.3"});
+            params.setApplicationProtocols(new String[]{"h2"});
+            ssl.setSSLParameters(params);
+            ssl.startHandshake();
+            s = ssl;
+        } else {
+            s = new Socket(host, port);
+            s.setTcpNoDelay(true);
+        }
+        s.setSoTimeout(0);
+        Conn nc = new Conn(s);
+        writePreface(nc);
+        allConns.add(nc);
+        connectCount.incrementAndGet();
+        Thread t = new Thread(() -> readLoop(nc), "dubbox-h2-client-reader");
+        t.setDaemon(true);
+        t.start();
+        return nc;
+    }
+
     private void writePreface(Conn c) throws IOException {
-        synchronized (writeLock) {
+        synchronized (c.lock) {
             c.out.write(PREFACE);
             // SETTINGS: HEADER_TABLE_SIZE=4096, INITIAL_WINDOW_SIZE=1 GiB（与 GrpcH2Client 同口径）
             byte[] settings = {
@@ -194,7 +246,7 @@ public final class H2TlsClient implements AutoCloseable {
         byte[] headers = encodeHeaders(req);
         byte[] body = req.body() == null ? EMPTY : req.body();
         int total = body.length;
-        synchronized (writeLock) {
+        synchronized (c.lock) {
             if (!c.alive) throw new IOException("connection closed");
             if (total == 0) {
                 // 小请求合并：HEADERS + 空 DATA(END_STREAM) 一次写（一次 TLS record）
@@ -226,17 +278,17 @@ public final class H2TlsClient implements AutoCloseable {
             writeFrameLocked(c, 0x01, 0x04, sid, headers, 0, headers.length);
             int off = 0;
             while (off < total) {
-                int avail = Math.min(c.connSendWindow, streamWindow(sid, initialStreamWindow, c));
+                int avail = Math.min(c.connSendWindow, streamWindow(c, sid, initialStreamWindow));
                 if (avail <= 0) {
                     c.out.flush(); // 先把已写数据推给对端，否则对端无数据可消费→永不补窗
-                    waitWindow(c, sid, deadlineMs);
+                    waitWindow(c, deadlineMs);
                     continue;
                 }
                 int n = Math.min(MAX_FRAME, Math.min(total - off, avail));
                 boolean last = off + n == total;
                 writeFrameLocked(c, 0x00, last ? 0x01 : 0x00, sid, body, off, n);
                 c.connSendWindow -= n;
-                Pending p = pending.get(sid);
+                Pending p = c.pending.get(sid);
                 if (p != null) p.sendWindow -= n;
                 off += n;
             }
@@ -245,16 +297,16 @@ public final class H2TlsClient implements AutoCloseable {
     }
 
     /** 取该流当前发送窗口（记录在 Pending 上，SETTINGS 变更时由读线程调整）。 */
-    private int streamWindow(int sid, int fallback, Conn c) {
-        Pending p = pending.get(sid);
+    private int streamWindow(Conn c, int sid, int fallback) {
+        Pending p = c.pending.get(sid);
         return p == null ? fallback : p.sendWindow;
     }
 
-    private void waitWindow(Conn c, int sid, long deadlineMs) throws IOException, InterruptedException {
+    private void waitWindow(Conn c, long deadlineMs) throws IOException, InterruptedException {
         long remain = deadlineMs <= 0 ? DEFAULT_TIMEOUT_MS : deadlineMs - System.currentTimeMillis();
         if (remain <= 0) throw new SocketTimeoutException("deadline exceeded waiting for send window");
         try {
-            writeLock.wait(Math.min(remain, 20));
+            c.lock.wait(Math.min(remain, 20));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw e;
@@ -263,7 +315,7 @@ public final class H2TlsClient implements AutoCloseable {
     }
 
     private void resetStream(Conn c, int sid) {
-        synchronized (writeLock) {
+        synchronized (c.lock) {
             if (!c.alive) return;
             try {
                 byte[] rst = new byte[]{0, 0, 0, 8}; // CANCEL
@@ -355,7 +407,7 @@ public final class H2TlsClient implements AutoCloseable {
                 switch (type) {
                     case 0x01 -> onHeaders(c, sid, flags, payload);
                     case 0x00 -> onData(c, sid, flags, payload);
-                    case 0x03 -> onReset(sid, payload);
+                    case 0x03 -> onReset(c, sid, payload);
                     case 0x04 -> onSettings(c, flags, payload);
                     case 0x06 -> onPing(c, flags, payload);
                     case 0x07 -> { onGoaway(c); return; }
@@ -374,12 +426,12 @@ public final class H2TlsClient implements AutoCloseable {
             c.alive = false;
             try { c.socket.close(); } catch (IOException ignored) { }
             IOException f = failure == null ? new IOException("connection closed") : failure;
-            for (Integer id : pending.keySet()) {
-                Pending p = pending.remove(id);
+            for (Integer id : c.pending.keySet()) {
+                Pending p = c.pending.remove(id);
                 if (p != null) p.future.completeExceptionally(f);
             }
-            synchronized (writeLock) {
-                writeLock.notifyAll();
+            synchronized (c.lock) {
+                c.lock.notifyAll();
             }
         }
     }
@@ -399,14 +451,14 @@ public final class H2TlsClient implements AutoCloseable {
         } catch (RuntimeException e) {
             throw new RuntimeException("header decode failed: " + e.getMessage(), e);
         }
-        Pending p = c.owner.pending.get(sid);
+        Pending p = c.pending.get(sid);
         if (p == null) return;
         p.headers.putAll(h);
         String st = h.get(":status");
         if (st != null) {
             try { p.httpStatus = Integer.parseInt(st); } catch (NumberFormatException ignored) { }
         }
-        if ((flags & 0x01) != 0) complete(sid, p);
+        if ((flags & 0x01) != 0) complete(c, sid, p);
     }
 
     private void onData(Conn c, int sid, int flags, byte[] payload) {
@@ -417,7 +469,7 @@ public final class H2TlsClient implements AutoCloseable {
             off = 1;
             len -= 1 + pad;
         }
-        Pending p = c.owner.pending.get(sid);
+        Pending p = c.pending.get(sid);
         if (p != null && len > 0) p.append(payload, off, len);
         // 连接级接收窗口补充（流级已宣告 1 GiB）
         c.recvSinceUpdate += payload.length;
@@ -425,7 +477,7 @@ public final class H2TlsClient implements AutoCloseable {
             int inc = (int) c.recvSinceUpdate;
             c.recvSinceUpdate = 0;
             byte[] w = new byte[]{(byte) ((inc >>> 24) & 0x7F), (byte) (inc >>> 16), (byte) (inc >>> 8), (byte) inc};
-            synchronized (c.owner.writeLock) {
+            synchronized (c.lock) {
                 if (c.alive) {
                     try {
                         writeFrameLocked(c, 0x08, 0x00, 0, w, 0, 4);
@@ -435,11 +487,11 @@ public final class H2TlsClient implements AutoCloseable {
                 }
             }
         }
-        if ((flags & 0x01) != 0 && p != null) complete(sid, p);
+        if ((flags & 0x01) != 0 && p != null) complete(c, sid, p);
     }
 
-    private void onReset(int sid, byte[] payload) {
-        Pending p = pending.remove(sid);
+    private void onReset(Conn c, int sid, byte[] payload) {
+        Pending p = c.pending.remove(sid);
         if (p != null) {
             String reason = payload.length >= 4
                     ? "error_code=" + (((payload[0] & 0xFF) << 24) | ((payload[1] & 0xFF) << 16)
@@ -451,7 +503,7 @@ public final class H2TlsClient implements AutoCloseable {
 
     private void onSettings(Conn c, int flags, byte[] payload) {
         if ((flags & 0x01) != 0) return; // ACK
-        synchronized (writeLock) {
+        synchronized (c.lock) {
             for (int off = 0; off + 6 <= payload.length; off += 6) {
                 int id = ((payload[off] & 0xFF) << 8) | (payload[off + 1] & 0xFF);
                 int val = ((payload[off + 2] & 0xFF) << 24) | ((payload[off + 3] & 0xFF) << 16)
@@ -459,7 +511,7 @@ public final class H2TlsClient implements AutoCloseable {
                 if (id == 0x04) { // SETTINGS_INITIAL_WINDOW_SIZE：增量作用于所有在途流
                     int delta = val - c.peerInitialWindow;
                     c.peerInitialWindow = val;
-                    for (Pending p : pending.values()) p.sendWindow += delta;
+                    for (Pending p : c.pending.values()) p.sendWindow += delta;
                 }
             }
             try {
@@ -467,13 +519,13 @@ public final class H2TlsClient implements AutoCloseable {
                 c.out.flush();
             } catch (IOException ignored) {
             }
-            writeLock.notifyAll();
+            c.lock.notifyAll();
         }
     }
 
     private void onPing(Conn c, int flags, byte[] payload) {
         if ((flags & 0x01) != 0) return;
-        synchronized (writeLock) {
+        synchronized (c.lock) {
             try {
                 writeFrameLocked(c, 0x06, 0x01, 0, payload, 0, payload.length);
                 c.out.flush();
@@ -485,8 +537,8 @@ public final class H2TlsClient implements AutoCloseable {
     private void onGoaway(Conn c) {
         c.alive = false;
         IOException e = new IOException("GOAWAY from peer");
-        for (Integer id : pending.keySet()) {
-            Pending p = pending.remove(id);
+        for (Integer id : c.pending.keySet()) {
+            Pending p = c.pending.remove(id);
             if (p != null) p.future.completeExceptionally(e);
         }
     }
@@ -496,19 +548,19 @@ public final class H2TlsClient implements AutoCloseable {
         int inc = ((payload[0] & 0x7F) << 24) | ((payload[1] & 0xFF) << 16)
                 | ((payload[2] & 0xFF) << 8) | (payload[3] & 0xFF);
         if (inc <= 0) return;
-        synchronized (writeLock) {
+        synchronized (c.lock) {
             if (sid == 0) {
                 c.connSendWindow += inc;
             } else {
-                Pending p = pending.get(sid);
+                Pending p = c.pending.get(sid);
                 if (p != null) p.sendWindow += inc;
             }
-            writeLock.notifyAll();
+            c.lock.notifyAll();
         }
     }
 
-    private void complete(int sid, Pending p) {
-        pending.remove(sid, p);
+    private void complete(Conn c, int sid, Pending p) {
+        c.pending.remove(sid, p);
         p.future.complete(new RawResponse(p.httpStatus, p.headers, p.bodyBytes()));
     }
 
@@ -525,11 +577,11 @@ public final class H2TlsClient implements AutoCloseable {
     @Override
     public void close() {
         closed = true;
-        Conn c = conn;
-        if (c != null) {
+        for (Conn c : allConns) {
             c.alive = false;
             try { c.socket.close(); } catch (IOException ignored) { }
         }
+        allConns.clear();
     }
 
     private final class Conn {
@@ -537,7 +589,9 @@ public final class H2TlsClient implements AutoCloseable {
         final InputStream in;
         final OutputStream out;
         final Hpack hpack = new Hpack();
-        final H2TlsClient owner = H2TlsClient.this;
+        final Object lock = new Object();
+        final ConcurrentHashMap<Integer, Pending> pending = new ConcurrentHashMap<>();
+        final AtomicInteger nextStream = new AtomicInteger(1);
         volatile boolean alive = true;
         int connSendWindow = INITIAL_WINDOW;
         int peerInitialWindow = INITIAL_WINDOW;

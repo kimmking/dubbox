@@ -33,7 +33,12 @@
 | concurrent8 | 3069.3 µs / 13084.4 µs | 3324.7 µs / **8985.6 µs** | mean **+8.3%**、p99 **−31.3%** |
 
 - **结论**：256 KiB sequential mean **−26.4% ≥ 10% 达标**、p99 −19.7%；64 B 无回归且 mean/p99 均降 60–74%（超预期）。concurrent8 256 KiB 的 mean +8.3% 在轮间噪声内（同配置 JDK 侧 mean 2815–3516 µs 波动 ±25%，H2Tls 侧 2462–3449 µs），p99 反而 −31.3%；**2 位小数的 mean 差异不可作结论**。
-- **噪声声明**：本机 `load average` 4–6，同配置逐轮波动 ±25–60%，与主题 15 同口径；bench-host 复核 pending（`run-p4-rtt-tls.sh` / `run-p5-governance.sh`）。
+- **噪声声明**：本机 `load average` 4–6，同配置逐轮波动 ±25–60%，与主题 15 同口径。
+
+## bench-host 复核（2026-12-26，`P20-RESULTS.md` §1）
+
+- **发现并修复一个连接池缺陷**：本机 M4 未暴露；bench-host 上单连接 256 KiB conc8 从 4 线程起吞吐封顶 ~3.4k rps（写锁串行化），JDK 客户端 4 连接池 6.0k。`H2TlsClient` 改为**按线程绑定 4 连接池**（`-Ddubbox.h2.pool` / 复用 `-Ddubbox.http.pool`，与 `HttpClientTransport` 同口径）；`H2TlsTransport` 增 `poolSize` 构造；`H2TlsClientTest` 10 用例（默认池并发 + 显式 `poolSize=1` 单连接复用）。
+- **连接池版 bench-host 实测（OpenJDK 21，3 轮交替中位，`p20-results/p14-h2tls-pool.jsonl`）**：64 B seq mean 76.6→29.9（−61.0%）、p99 191.5→84.4（−55.9%）；conc8 mean 215.7→82.1（−61.9%）、p99 488.9→190.3（−61.1%）；256 KiB seq mean 473.2→348.3（−26.4%）、p99 855.0→699.6（−18.2%）；conc8 mean 1317.1→998.8（**−24.2%**，本机曾 +8.3% 的退化已消失）、p99 3218.2→2341.0（−27.3%）。
 
 ## 3. 过程中的两个真实修复
 

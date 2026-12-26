@@ -517,7 +517,7 @@ public final class H2Server implements Server {
                             } else {
                                 connBodyBytes -= acc.len;
                                 actualLen = acc.total + len;
-                                if (actualLen > DEFAULT_MAX_MESSAGE_BYTES) { // 超默认上限：只读掉不累积（结束时回 DUBBOX_MESSAGE_TOO_LARGE）
+                                if (actualLen > maxRequestBodyBytes(pending.get(streamId))) { // 超默认上限：只读掉不累积（结束时回 DUBBOX_MESSAGE_TOO_LARGE）
                                     if (len > 0) {
                                         if (len > payload.length) payload = new byte[Math.max(len, payload.length * 2)];
                                         if (!readFully(in, payload, 0, len)) return;
@@ -541,7 +541,7 @@ public final class H2Server implements Server {
                                 bodies.put(streamId, acc);
                             }
                             long next = acc.total + len;
-                            if (next > DEFAULT_MAX_MESSAGE_BYTES) {
+                            if (next > maxRequestBodyBytes(pending.get(streamId))) {
                                 // 单流超默认上限：保留已收字节（用于错误体 actual_bytes），后续数据读掉不累积
                                 acc.total = next;
                                 if (len > 0) {
@@ -656,7 +656,7 @@ public final class H2Server implements Server {
                                 } else {
                                     connBodyBytes -= acc.len;
                                     actualLen = acc.total + len;
-                                    if (actualLen > DEFAULT_MAX_MESSAGE_BYTES) {
+                                    if (actualLen > maxRequestBodyBytes(pending.get(streamId))) {
                                         body = acc.finish();
                                     } else {
                                         acc.append(payload, 0, len);
@@ -674,7 +674,7 @@ public final class H2Server implements Server {
                                     bodies.put(streamId, acc);
                                 }
                                 long next = acc.total + len;
-                                if (next > DEFAULT_MAX_MESSAGE_BYTES) {
+                                if (next > maxRequestBodyBytes(pending.get(streamId))) {
                                     acc.total = next;
                                 } else if (connBodyBytes + len > MAX_CONN_BODY_BYTES) {
                                     bodies.remove(streamId);
@@ -1163,7 +1163,8 @@ public final class H2Server implements Server {
                     ic.onRequest(new Request(path, h, body));
                 }
                 // 主题 11：规范 §2 规则 4 默认单消息上限 4 MiB，不依赖 PolicySource（超限已在上游丢弃数据，不占内存）
-                if (actualBodyLen > DEFAULT_MAX_MESSAGE_BYTES) {
+                // gRPC 兼容形态：上限约束消息体（HTTP 请求体 = 5 字节帧前缀 + 消息体），actual_bytes 仍报原始请求体字节
+                if (messageBodyBytes(actualBodyLen, grpc) > DEFAULT_MAX_MESSAGE_BYTES) {
                     throw DubboxException.messageTooLarge(DEFAULT_MAX_MESSAGE_BYTES,
                             (int) Math.min(actualBodyLen, Integer.MAX_VALUE));
                 }
@@ -1175,7 +1176,7 @@ public final class H2Server implements Server {
                         throw DubboxException.policyDenied(mp.policyId(), mp.fixHint());
                     }
                     // spec §4.5：判定顺序 deny → max_message_bytes → max_qps_per_principal → handler
-                    if (body.length > snap.maxMessageBytes()) {
+                    if (messageBodyBytes(body.length, grpc) > snap.maxMessageBytes()) {
                         throw DubboxException.messageTooLarge(snap.maxMessageBytes(), body.length);
                     }
                     if (mp != null && mp.maxQpsPerPrincipal() > 0
@@ -2077,6 +2078,23 @@ public final class H2Server implements Server {
         }
         appendErrorFields(out, e);
         return out.toByteArray();
+    }
+
+    /** gRPC 兼容形态的 5 字节帧前缀：不计入「单消息」上限（spec §4.5 澄清）。 */
+    private static final int GRPC_FRAME_PREFIX = 5;
+
+    /**
+     * 请求体的原始字节上限（读路径累积用）：非 gRPC = 4 MiB；gRPC = 4 MiB + 5（帧前缀）。
+     * 单消息上限约束的是消息体，不是 HTTP 请求体（spec §4.5：actual_bytes 仍报告原始请求体字节）。
+     */
+    private static int maxRequestBodyBytes(Map<String, String> headers) {
+        return DEFAULT_MAX_MESSAGE_BYTES + (isGrpc(headers) ? GRPC_FRAME_PREFIX : 0);
+    }
+
+    /** 该请求体的「消息体」字节数（gRPC 兼容形态扣除 5 字节帧前缀；不足 5 按 0）。 */
+    private static long messageBodyBytes(long actualBodyLen, boolean grpc) {
+        if (!grpc) return actualBodyLen;
+        return actualBodyLen > GRPC_FRAME_PREFIX ? actualBodyLen - GRPC_FRAME_PREFIX : 0;
     }
 
     /** 请求 content-type 以 application/grpc 开头即按 gRPC 兼容形态响应（spec §2）。 */
