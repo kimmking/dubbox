@@ -37,9 +37,16 @@ public final class WasmInterceptor implements Interceptor {
         this.export = export;
     }
 
-    /** 从 wasm 字节构造（解析/编译结果按模块 SHA-256 缓存）。 */
+    /**
+     * 从 wasm 字节构造（解析/编译结果按模块 SHA-256 缓存）。
+     * 恶意/畸形模块在解析期即失败关闭：统一转为 {@code DUBBOX_INTERNAL}，不向上抛出未受检异常。
+     */
     public static WasmInterceptor load(String name, byte[] wasm) {
-        return new WasmInterceptor(name, WasmModule.parseCached(wasm));
+        try {
+            return new WasmInterceptor(name, WasmModule.parseCached(wasm));
+        } catch (RuntimeException e) {
+            throw DubboxException.internal("wasm interceptor '" + name + "' rejected: " + e.getMessage());
+        }
     }
 
     public WasmModule module() {

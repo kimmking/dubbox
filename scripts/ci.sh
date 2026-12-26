@@ -10,6 +10,7 @@
 #   8) 多方信封差分 fuzz     scripts/fuzz.sh（DUBBOX_FUZZ_COUNT 默认 50，nightly 1000；含 Rust runner）
 #   9) Rust SDK              cd sdks/rust && cargo test（conformance 18 + 单元 8；缺 cargo 记 SKIP）
 #  10) Rust 服务端           scripts/rust_server_check.sh（dubbox-server × runner.py 28 用例）
+#  11) WASM 恶意模块 fuzz    mvn -pl dubbox-wasm-interceptor -Dtest=WasmFuzzTest（固定种子，DUBBOX_WASM_FUZZ 默认 300，nightly 20000）
 #
 # 用法：scripts/ci.sh [--allow-skip]
 #   --allow-skip  工具缺失或版本不满足时记 SKIP 而不是 FAIL（本机缺 Go 1.25+/Node 时用）
@@ -191,6 +192,19 @@ else
     skip "rust server conformance (runner.py)" "cargo 不可用"
   else
     FAIL=$((FAIL+1)); SUMMARY+=("FAIL  rust server conformance (runner.py)  (cargo 不可用)")
+  fi
+fi
+
+# 10) WASM 恶意/畸形模块 fuzz（固定种子；DUBBOX_WASM_FUZZ 默认 300，nightly 放大）
+WASM_FUZZ=${DUBBOX_WASM_FUZZ:-300}
+if command -v "$MVN" >/dev/null 2>&1; then
+  step "wasm malformed-module fuzz" bash -c 'cd "$1" && JAVA_HOME="$2" "$3" -B -q -pl dubbox-wasm-interceptor -am test -Dtest=WasmFuzzTest -Dsurefire.failIfNoSpecifiedTests=false -DargLine="-Ddubbox.wasm.fuzz=$4"' \
+    _ "$ROOT" "$JAVA_HOME" "$MVN" "$WASM_FUZZ"
+else
+  if [ "$ALLOW_SKIP" = 1 ]; then
+    skip "wasm malformed-module fuzz" "mvn 不可用"
+  else
+    FAIL=$((FAIL+1)); SUMMARY+=("FAIL  wasm malformed-module fuzz  (mvn 不可用)")
   fi
 fi
 

@@ -1,6 +1,7 @@
-# Dubbox/1 线上协议规范 0.8（草案）
+# Dubbox/1 线上协议规范 0.9（草案）
 
-> 状态：**0.8 修订（2026-12-26，主题 16 控制面）**：新增 §5.1 控制面签发端点契约（请求/响应/授权/审计/签名口径）与 §5.2 密钥轮换与吊销（多 `kid` 并存、≥24h 重叠窗口、吊销后 `cause=unknown_kid`）；`Budget.canonical/sign` 成为控制面与数据面共用口径；参考实现 `dubbox-controlplane`（HTTP 端点 + `BudgetIssuer` + `KeyRing` + `ControlPlaneMain` CLI）。
+> 状态：**0.9 修订（2026-12-26，主题 17 WASM 拦截器宿主 ABI 与恶意模块健壮性）**：新增**资料性附录 B**（WASM 拦截器宿主 ABI 与失败关闭要求），不改动第 2–7 节规范性语义、不新增 conformance 用例；恶意/畸形模块必须失败关闭的实测矩阵见 `P17-RESULTS.md`。
+> **0.8 修订（2026-12-26，主题 16 控制面）**：新增 §5.1 控制面签发端点契约（请求/响应/授权/审计/签名口径）与 §5.2 密钥轮换与吊销（多 `kid` 并存、≥24h 重叠窗口、吊销后 `cause=unknown_kid`）；`Budget.canonical/sign` 成为控制面与数据面共用口径；参考实现 `dubbox-controlplane`（HTTP 端点 + `BudgetIssuer` + `KeyRing` + `ControlPlaneMain` CLI）。
 > **0.7 修订（2026-12-26 夜，B 类工程残余收口）**：§2 规则 5 补齐 HPACK 动态表上限随 `SETTINGS_HEADER_TABLE_SIZE` 协商（默认 4096，越权更新 → `GOAWAY(COMPRESSION_ERROR)`）、RFC 9113 §8.2 请求头合法性全量校验（违例 → `GOAWAY(PROTOCOL_ERROR)`）、入站队列字节上限（默认 8 MiB）、拒绝流不补发流级 `WINDOW_UPDATE`、进程级连接/全局流/线程限额（部署配置项）。
 > **0.6 修订（2026-12-26）**：关闭 A 组设计决策——预算令牌 HMAC-SHA256 / `kid` / `exp` / 30s 偏差与 `DUBBOX_BUDGET_INVALID`（GA-16）；写方法 descriptor 注释注解 `@dubbox: method-kind=write`（GA-19）；gRPC 形态响应 `:status` 恒 200（GA-21）；信封多违规判定固定优先级（GA-22）；幂等重放契约与 `DUBBOX_IDEMPOTENCY_CONFLICT`（GA-23）；限流重试容差统一为 `1..ceil(1000/limit_qps)`（GA-03）；§8 覆盖边界声明与验证锚点表（GA-01/GA-25）；资料性附录 A HTTP/3 映射。`cases.json` 22 → 28 个规范性用例；真人洁净室复验（GA-24）记为排期项，不阻塞 0.6。
 > 历史：**0.5（主题 12，2026-12-26）**：规范洁净室复现（隔离实现者仅读 `spec/`，用 Node 标准库实现 server，中立 `runner.py` 22/22 全过）。固定 `dubbox-schema-hash` 口径与 Echo 契约 `echo.proto`/`echo.pb`；澄清错误 trailer 头名（`dubbox-error-fix-hint`）与 `retry_after_ms` 双位置写出、成功流末尾 trailers、`grpc-timeout` 与 `dubbox-deadline` 取更严、`DUBBOX_SIMULATED` 注册、`message_too_large` 的 `actual_bytes` 原始请求体口径、§8 Echo 演示端点与 runner 契约；缺口与处置见 `experiments/p12-cleanroom/SPEC-GAPS.md`。**主题 11（2026-12-25）0.4 修订**：§2 规则 4 补全「默认 4 MiB 单消息上限不受策略源装配约束」与「并发流上限服务端强制（`RST_STREAM(REFUSED_STREAM)`）」，新增 §2 规则 5「抗 DoS 默认限额」；**P1.3 阶段 0.3 修订**（2026-12-23）：新增 `DUBBOX_MESSAGE_TOO_LARGE` 与 `DUBBOX_RATE_LIMITED`，并定义 §4.5 策略限额的数据面执行语义。对应白皮书 6.3/6.11 节与 ADR-02/ADR-07。
@@ -286,9 +287,11 @@ sig      = 小写 hex(HMAC-SHA256(密钥[kid], "sig=" 之前的整个 ASCII 序�
 | 0.3 | 2026-12-23 | P1.3：新增 `DUBBOX_MESSAGE_TOO_LARGE`（8/413，`limit_bytes`/`actual_bytes`）与 `DUBBOX_RATE_LIMITED`（8/429，retryable=true，`limit_qps`/`retry_after_ms`）；§4.5 定义 `max_message_bytes` / `max_qps_per_principal` 的数据面执行语义与判定顺序；夹具补 2 用例（共 17）。P2.8 增补：§4.2 注册 `DUBBOX_BRIDGE_BAD_REQUEST`（3/400，桥端点请求体非法），§7.2 第 4 条明确桥端点错误口径 |
 | 0.4 | 2026-12-25 | 主题 11（HTTP/2 攻击面与资源耗尽）：§2 规则 4 明确 4 MiB 默认上限不依赖策略源、并发流上限服务端强制（`RST_STREAM(REFUSED_STREAM)`）；新增 §2 规则 5 抗 DoS 默认限额（`SETTINGS_MAX_HEADER_LIST_SIZE` / 头数量 / 头块字节 / CONTINUATION 重组 / RST 与 PING 每秒 100 帧 / 连接级请求体累积 8 MiB / 全双工入站队列 256）；§8 用例数 14 → 22 与夹具对齐 |
 | 0.5 | 2026-12-26 | 主题 12（洁净室复现）：固定 `dubbox-schema-hash` 为整份 FileDescriptorSet 字节 SHA-256，补 Echo `echo.proto`/`echo.pb` 与 `build_echo.sh`；`cases.json` 补全执行字段与 reject 用例 `endpoint`（GA-02 关闭）；新增中立 `runner.py` 并修复其 SETTINGS 帧长度（GA-06）；§3 `grpc-timeout` 取更严（GA-13）；§4.2 注册 `DUBBOX_SIMULATED`（GA-09）；§4.4 明确 `dubbox-error-fix-hint`、`retry_after_ms` 双写、成功流 trailers（GA-07/08/14）；§4.5 明确 `actual_bytes` 原始请求体口径与限流重试容差（GA-04/03）；§5 明确夹具预算 `policy_id`/计数作用域（GA-15/17）；§7.4 明确桥错误 metadata 取值（GA-18）；§8 规范化 Echo 演示端点语义、`StreamStats`/`Collect` 口径与 runner CLI 契约（GA-10/11/12/18/19/20）；缺口与设计决策清单见 `experiments/p12-cleanroom/SPEC-GAPS.md` |
+| 0.9 | 2026-12-26 | 主题 17：新增资料性附录 B「WASM 拦截器宿主 ABI 与失败关闭」——装配顺序（信封/预算之后、策略与 handler 之前）、`on_call(i32,i32,i32)->i32` 与 FNV-1a 32、只读宿主 ABI（`dubbox.*`）、数值上限（模块 1 MiB / 内存 16 MiB / locals 512 / 栈 512 / 块栈 128 / 调用深度 64 / 燃料 100k）、恶意模块必须失败关闭（含 `memory.grow` 溢出返回 -1 且不截断内存）；non-normative，不改第 2–7 节语义与用例数 |
 | 0.8 | 2026-12-26 | 主题 16 控制面：新增 §5.1 签发端点契约（请求字段/授权 fail-closed/`CP_*` 错误码/审计不落令牌原文与密钥/管理令牌鉴权）与 §5.2 密钥轮换（多 `kid` 并存、≥24h 重叠窗口、吊销后 `cause=unknown_kid`、`/v1/keys` 不返回密钥材料）；`Budget.canonical`/`sign` 与数据面 `Budget.parse` 共用签名口径；参考实现 `dubbox-controlplane`（`BudgetIssuer`/`KeyRing`/`ControlPlaneServer`/`ControlPlaneMain`）；符合性矩阵 52 → 61 条（C53–C61） |
 | 0.7 | 2026-12-26 夜 | B 类工程残余收口（F6 与抗 DoS 残余）：§2 规则 5 新增 `SETTINGS_HEADER_TABLE_SIZE = 4096` 与动态表更新越权 `GOAWAY(COMPRESSION_ERROR)`、RFC 9113 §8.2 头合法性 `GOAWAY(PROTOCOL_ERROR)`、入站队列 256 条且 8 MiB 双上限、拒绝流不补 `WINDOW_UPDATE`、进程级连接/全局流/线程可配置限额；附录 A HTTP/3 映射固化为独立 artifact `dubbox-transport-h3`（资料性，不含 QUIC/QPACK 实现） |
 | 0.6 | 2026-12-26 晚 | A 组设计决策收口：§2/§4.4 gRPC 形态 `:status` 恒 200（GA-21 关闭）；§3 规则 5 多违规判定固定优先级（GA-22）；§4.2 注册 `DUBBOX_BUDGET_INVALID`（3/400，`cause`/`token_id`）与 `DUBBOX_IDEMPOTENCY_CONFLICT`（6/409，`method`/`key`）；§4.5 限流重试容差统一为 `1..ceil(1000/limit_qps)` 且头与 details 同值（GA-03 关闭）、判定顺序补预算验签；§5 预算令牌改为 `v1;…;exp=…;kid=…;sig=HMAC-SHA256`，30s 时钟偏差、fail-closed 与 `golden/budget-vectors.json`（GA-16 关闭）；§6.1 幂等重放契约（作用域键、SHA-256 指纹、`dubbox-idempotent-replay: true`、冲突 6/409、失败不缓存、single-flight、TTL 24h，GA-23 关闭）；§8 写方法 descriptor 注释注解 `@dubbox: method-kind=write` 与 `x-dubbox-method-kind` 忽略（GA-19 关闭）、覆盖边界声明与验证锚点（GA-01/GA-25）、`cases.json` 22 → 28、Echo 新增 `IdempotentWrite`（hash 变为 `8a43d88a…`）；新增资料性附录 A HTTP/3 映射；GA-24 真人复验记排期项 |
+
 
 ## 附录 A（资料性）HTTP/3 映射
 
@@ -301,3 +304,45 @@ sig      = 小写 hex(HMAC-SHA256(密钥[kid], "sig=" 之前的整个 ASCII 序�
 5. **抗 DoS 限额**：§2 规则 5 中 HTTP/2 专有项（SETTINGS/HPACK 头块/CONTINUATION/PING 帧率/RST_STREAM 帧率）映射为 QUIC 等价保护（QPACK 动态表上限、每条流头块大小上限、连接级流数上限、stateless reset 速率限制），数值由传输实现声明；当前实现未启用 HTTP/3。
 6. **演进**：收集真实 h3 实现对 `:status 200`、trailers-only、QPACK 头块上限的互通数据后，再决定是否升级为规范性条款并补 conformance 覆盖。
 
+## 附录 B（资料性）WASM 拦截器宿主 ABI 与失败关闭
+
+本附录记录策略拦截器（可选装配）的 WASM 宿主约定，供实现互操作与安全审计参考；**不纳入** conformance 夹具（第 8 节），实现可选择不装配拦截器。全部条款都是「装配拦截器时的实现约定」，不影响第 2–7 节的协议语义。
+
+### B.1 装配与判定顺序
+
+1. 服务端拦截器在**信封校验与预算验签之后、策略判定（`PolicySource` / `PolicyEngine`）与业务 handler 之前**执行（`H2Server` 的 `interceptor(...)` 钩子；实现位置见 `dubbox-transport-http`）。
+2. 拦截器只做「放行 / 拒绝」二值判定：`onRequest` 抛 `DUBBOX_POLICY_DENIED` 即拒绝（`policy_id = wasm:<name>`）；抛 `DUBBOX_INTERNAL` 表示拦截器自身失败，按**失败关闭**处理。
+3. 拦截器**不得**改变信封头、预算或路由；`onResponse` 只可替换响应体。
+
+### B.2 入口与宿主 ABI
+
+4. **导出函数**：拦截器调用模块导出 `on_call(i32, i32, i32) -> i32`，入参依次为 `fnv1a(method)`、`fnv1a(principal)`、`body.length`；返回值 **0 = 放行、非 0 = 拒绝**。
+5. **哈希**：`fnv1a` 为 FNV-1a 32 位（`offset=0x811c9dc5`、`prime=0x01000193`，按 UTF-8 字节），跨语言稳定。
+6. **只读宿主视图**（import 模块名 `dubbox`，不把整包拷贝进 guest 线性内存）：
+   `method_len() -> i32`、`method_byte(i) -> i32`、`principal_len()`、`principal_byte(i)`、
+   `header_count()`、`header_len(i)`（越界返回 -1）、`header_byte(i, pos)`（越界返回 -1）。
+   头行格式为 `name:value`（name 小写、UTF-8）。
+7. 未知导入、导入类型不匹配 → 解析期拒绝（失败关闭）。
+
+### B.3 资源上限与失败关闭（对抗恶意/畸形模块）
+
+8. **解析期即拒绝**下列输入（不得进入执行）：坏 magic / 非 1 版本 / 截断段 / 段长度越界 /
+   名称长度越界 / 不支持的指令（f32/f64、`call_indirect`、SIMD、atomics、bulk-memory、多值块类型）/
+   语法错误（未闭合 block、`else` 不对应 `if`、函数体不以 `end` 结尾）。
+9. **数值上限**：模块字节 **≤ 1 MiB**（`MAX_MODULE_BYTES`）；线性内存 **≤ 16 MiB**（256 页，`MAX_MEMORY_PAGES`）；
+   局部变量 **≤ 512**（`MAX_LOCALS`）；操作数栈 **512**（`STACK_SIZE`）；块栈 **128**（`BLOCK_STACK_SIZE`）；
+   调用深度 **≤ 64**（`MAX_CALL_DEPTH`）。
+10. **燃料预算**：每次 `invoke` 指令步数上限**默认 100,000**（`DEFAULT_MAX_STEPS`，可配）；超限 → 失败关闭（`FuelExhaustedException`）。
+11. **越界一律显式失败**：局部变量 / 全局变量 / `call` 目标索引越界、操作数栈/块栈上溢下溢、
+    线性内存访问越界、整数除零、`memory.grow` 溢出（负增量或超过页上限）——**必须**抛出受控异常并被
+    拦截器映射为 `DUBBOX_INTERNAL`；**不得**抛 `ArrayIndexOutOfBoundsException` 等未受检异常、
+    **不得**静默返回错误值（如 `local.get` 越界返回 0、`memory.grow` 溢出把内存截断为 0）。
+12. **`memory.grow` 溢出语义**：增量用 64 位计算；`delta < 0` 或 `oldPages + delta > MAX_MEMORY_PAGES` →
+    返回 `-1` 且**内存保持不变**（不增长、不截断）。
+
+### B.4 验证与证据
+
+13. 恶意模块矩阵（13 用例）与固定种子 fuzz（默认 300 例，CI 可放大）见
+    `dubbox-wasm-interceptor/src/test/java/dev/dubbox/wasm/WasmMalformedModuleTest.java` 与 `WasmFuzzTest.java`；
+    CI 步骤 `wasm fuzz (malformed modules)` 保证任何变异字节输入只产出「解析成功」或「受控拒绝」两类结果。
+14. 成本：装配拦截器后 64 B 热路径增量见 `P17-RESULTS.md` 成本表（allow-all 模块 ≈ +0.5–2.5% p99）。

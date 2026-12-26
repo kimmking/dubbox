@@ -45,6 +45,8 @@ public final class WasmModule {
     public static final String HOST_ABI_MODULE = "dubbox";
     /** 线性内存上限（页，每页 64 KiB）：16 MiB。 */
     public static final int MAX_MEMORY_PAGES = 256;
+    /** 模块字节上限：防超大/畸形模块耗尽宿主内存（1 MiB；解析期即拒绝）。 */
+    public static final int MAX_MODULE_BYTES = 1 << 20;
 
     private static final int STACK_SIZE = 512;
     private static final int BLOCK_STACK_SIZE = 128;
@@ -126,6 +128,9 @@ public final class WasmModule {
         if (wasm == null || wasm.length < 8 || wasm[0] != 0x00 || wasm[1] != 0x61 || wasm[2] != 0x73 || wasm[3] != 0x6d) {
             throw new IllegalArgumentException("not a wasm module (bad magic)");
         }
+        if (wasm.length > MAX_MODULE_BYTES) {
+            throw new IllegalArgumentException("wasm module too large: " + wasm.length + " > " + MAX_MODULE_BYTES);
+        }
         if (wasm[4] != 1 || wasm[5] != 0 || wasm[6] != 0 || wasm[7] != 0) {
             throw new IllegalArgumentException("unsupported wasm version");
         }
@@ -177,14 +182,11 @@ public final class WasmModule {
                     int[] c = uleb(wasm, p);
                     p = c[1];
                     for (int i = 0; i < c[0]; i++) {
-                        int[] ml = uleb(wasm, p);
-                        p = ml[1];
-                        String mod = new String(wasm, p, ml[0], StandardCharsets.UTF_8);
-                        p += ml[0];
-                        int[] nl = uleb(wasm, p);
-                        p = nl[1];
-                        String name = new String(wasm, p, nl[0], StandardCharsets.UTF_8);
-                        p += nl[0];
+                        String mod = readName(wasm, p);
+                        p = skipName(wasm, p);
+                        String name = readName(wasm, p);
+                        p = skipName(wasm, p);
+                        if (p >= end) throw new IllegalArgumentException("import truncated");
                         int kind = wasm[p++] & 0xFF;
                         if (kind == 0) {
                             int[] ti = uleb(wasm, p);
@@ -253,10 +255,9 @@ public final class WasmModule {
                     int[] c = uleb(wasm, p);
                     p = c[1];
                     for (int i = 0; i < c[0]; i++) {
-                        int[] nl = uleb(wasm, p);
-                        p = nl[1];
-                        String name = new String(wasm, p, nl[0], StandardCharsets.UTF_8);
-                        p += nl[0];
+                        String name = readName(wasm, p);
+                        p = skipName(wasm, p);
+                        if (p >= end) throw new IllegalArgumentException("export truncated");
                         int kind = wasm[p++] & 0xFF;
                         int[] idx = uleb(wasm, p);
                         p = idx[1];
@@ -270,6 +271,9 @@ public final class WasmModule {
                     for (int i = 0; i < c[0]; i++) {
                         int[] bs = uleb(wasm, p);
                         p = bs[1];
+                        if (bs[0] < 0 || p + bs[0] > end || p + bs[0] < p) {
+                            throw new IllegalArgumentException("function body out of bounds");
+                        }
                         int bodyEnd = p + bs[0];
                         int[] lc = uleb(wasm, p);
                         p = lc[1];
@@ -363,6 +367,28 @@ public final class WasmModule {
     }
 
     /** limits: flags(1B) min [max]（不含 memory64 等扩展位）；返回 {min, max(0=无), nextPos}。 */
+    /** 按 uleb 长度前缀读取 UTF-8 名称；越界立即拒绝（不抛 StringIndexOutOfBoundsException）。 */
+    private static String readName(byte[] wasm, int p) {
+        int[] nl = uleb(wasm, p);
+        int len = nl[0];
+        int start = nl[1];
+        if (len < 0 || start < 0 || len > wasm.length - start) {
+            throw new IllegalArgumentException("name out of bounds: len=" + len + " at " + start);
+        }
+        return new String(wasm, start, len, StandardCharsets.UTF_8);
+    }
+
+    /** 读取 uleb 长度前缀后的下一个位置（用于跳过名称/数据块）；越界立即拒绝。 */
+    private static int skipName(byte[] wasm, int p) {
+        int[] nl = uleb(wasm, p);
+        int len = nl[0];
+        int start = nl[1];
+        if (len < 0 || start < 0 || len > wasm.length - start) {
+            throw new IllegalArgumentException("name out of bounds: len=" + len + " at " + start);
+        }
+        return start + len;
+    }
+
     private static int[] limits(byte[] wasm, int p) {
         int flags = wasm[p] & 0xFF;
         if ((flags & ~0x01) != 0) throw new IllegalArgumentException("unsupported limits flags " + flags);
@@ -617,6 +643,14 @@ public final class WasmModule {
         int pc = 0;
         while (pc < code.length) {
             if (--fuel[0] < 0) throw new FuelExhaustedException(maxSteps);
+            // 恶意模块防线：操作数栈 / 块栈越界一律显式失败关闭（不再抛 ArrayIndexOutOfBoundsException 或静默算错）
+            if ((sp | (STACK_SIZE - 1 - sp)) < 0) {
+                throw new IllegalStateException("wasm operand stack overflow/underflow at pc=" + pc + " (sp=" + sp + ")");
+            }
+            if ((bDepth | (BLOCK_STACK_SIZE - 1 - bDepth)) < 0) {
+                throw new IllegalStateException("wasm block stack overflow/underflow at pc=" + pc
+                        + " (depth=" + bDepth + ")");
+            }
             int op = code[pc] & 0xFF;
             switch (op) {
                 case 0x00 -> throw new IllegalStateException("unreachable executed at pc=" + pc);
@@ -635,21 +669,25 @@ public final class WasmModule {
                 // ---- 变量 ----
                 case 0x20 -> { // local.get
                     int[] r = uleb(code, pc + 1);
+                    if (r[0] < 0 || r[0] >= totalLocals) throw localOob(r[0], totalLocals);
                     stack[sp++] = locals[r[0]];
                     pc = r[1];
                 }
                 case 0x21 -> { // local.set
                     int[] r = uleb(code, pc + 1);
+                    if (r[0] < 0 || r[0] >= totalLocals) throw localOob(r[0], totalLocals);
                     locals[r[0]] = stack[--sp];
                     pc = r[1];
                 }
                 case 0x23 -> { // global.get
                     int[] r = uleb(code, pc + 1);
+                    if (r[0] < 0 || r[0] >= globals.length) throw globalOob(r[0], globals.length);
                     stack[sp++] = globals[r[0]];
                     pc = r[1];
                 }
                 case 0x24 -> { // global.set
                     int[] r = uleb(code, pc + 1);
+                    if (r[0] < 0 || r[0] >= globals.length) throw globalOob(r[0], globals.length);
                     globals[r[0]] = stack[--sp];
                     pc = r[1];
                 }
@@ -711,12 +749,13 @@ public final class WasmModule {
                 case 0x40 -> { // memory.grow
                     int delta = (int) stack[--sp];
                     int oldPages = memory == null ? 0 : memory.length / 65536;
-                    int newPages = oldPages + delta;
+                    // 溢出安全：用 long 求和，delta 为负或超过上限（含 int 溢出）一律返回 -1（不增长、不截断内存）
+                    long newPages = (long) oldPages + (long) delta;
                     if (delta < 0 || newPages > MAX_MEMORY_PAGES) {
                         stack[sp++] = -1;
                     } else {
                         if (memory == null) memory = new byte[0];
-                        memory = Arrays.copyOf(memory, newPages * 65536);
+                        memory = Arrays.copyOf(memory, (int) newPages * 65536);
                         stack[sp++] = oldPages;
                     }
                     pc += 2;
@@ -917,8 +956,16 @@ public final class WasmModule {
                 case 0x10 -> { // call
                     int[] r = uleb(code, pc + 1);
                     int callee = r[0];
+                    if (callee < 0 || callee >= funcParamCount.size()) {
+                        throw new IllegalStateException("wasm call target out of range: " + callee
+                                + " (funcs=" + funcParamCount.size() + ")");
+                    }
                     int n = funcParamCount.get(callee);
                     int res = funcResultCount.get(callee);
+                    if (sp < n) {
+                        throw new IllegalStateException("wasm operand stack underflow at call: need " + n
+                                + " args, sp=" + sp);
+                    }
                     long[] a = new long[n];
                     for (int i = n - 1; i >= 0; i--) a[i] = stack[--sp];
                     long rv;
@@ -934,6 +981,14 @@ public final class WasmModule {
             }
         }
         return fm.resultCount == 1 ? (sp > 0 ? stack[sp - 1] : 0) : 0;
+    }
+
+    private static IllegalStateException localOob(int idx, int totalLocals) {
+        return new IllegalStateException("wasm local index out of range: " + idx + " (locals=" + totalLocals + ")");
+    }
+
+    private static IllegalStateException globalOob(int idx, int totalGlobals) {
+        return new IllegalStateException("wasm global index out of range: " + idx + " (globals=" + totalGlobals + ")");
     }
 
     private static int[] memArg(byte[] code, int p) {

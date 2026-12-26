@@ -24,7 +24,7 @@
 | schema registry 与兼容性门禁 | `dubbox-schema-registry`、`spec/registry.json` | ✅ 已交付 | `SchemaRegistryTest` 9 用例；`ci.sh` 步骤 3 |
 | Agent 原生（MCP tools / A2A Card / MCP stdio / Streamable HTTP / A2A 任务协议） | `dubbox-agent` | ✅ 已交付 | `AgentViewsTest`、`McpServerTest`、`McpHttpServerTest`、`A2aServerTest`、`DescriptorSchemaTest`（共 37） |
 | 迁移桥（Dubbo 2.7 泛化 / Dubbo 3.3 Triple 直连） | `dubbox-bridge-dubbo`、`dubbox-bridge-dubbo-triple` | ✅ 已交付 | 8 + 14 测试；真实 2.7.18 / 3.3.8 provider 直连 |
-| WASM 策略沙箱 | `dubbox-wasm-interceptor` | ✅ 已交付（可选模块，未默认挂主路径） | `WasmExtendedTest` + `WasmInterceptorTest`（共 21） |
+| WASM 策略沙箱 | `dubbox-wasm-interceptor` | ✅ 已交付（可选模块，装配接口 `H2Server.interceptor(...)`；主题 17 补恶意模块矩阵 13 + fuzz 2） | `WasmExtendedTest` 14 + `WasmInterceptorTest` 7 + `WasmMalformedModuleTest` 13 + `WasmFuzzTest` 2（共 36） |
 | 冷启动 / 体积 / native-image 实验 | `experiments/e7-coldstart` | ✅ 结论已出（含负结论） | `../p10-results/P10-RESULTS.md` |
 | HTTP/3 形态 | — | ⏳ 设计保留，未实现 | 规范标注 h3 可选 |
 
@@ -183,7 +183,7 @@ Dubbox/1 JSON 请求 → Dubbo 2.7.18 `GenericService.$invoke`；后端异常补
 
 边界：`GrpcH2Client` 为原型级（仅明文 h2c、unary、单连接；单请求 >32 KiB 回落 JDK HttpClient；响应单消息 >1 GiB、CONTINUATION、压缩响应不支持）；JSON↔protobuf 为 proto3 常规字段子集（无 Any / oneof 特判 / proto2 group / 扩展）；未做反向桥（Dubbo→Dubbox）与注册中心发现；TLS 后端路径走 JDK HttpClient，未压测。
 
-## 3.9 WASM 策略沙箱（P2.9 / P8，`dubbox-wasm-interceptor`，1,379 行）
+## 3.9 WASM 策略沙箱（P2.9 / P8 / 主题 17，`dubbox-wasm-interceptor`，1,441 行）
 
 - 零第三方依赖的解析/编译/栈式解释器；**解析期一次预扫描**建立跳转表（`blockEnd / ifFalseJump / elseJump / afterBlockType / blockArity`）并校验全部指令，不支持即拒绝（fail-closed）。
 - 指令集：`block/loop/if/else/br/br_if/br_table/return/call/select`、线性内存（data 段 + i32/i64 load/store + memory.size/grow，上限 256 页 = 16 MiB）、`i64`、`global`、符号扩展、无符号比较/乘除移位。
@@ -200,7 +200,7 @@ Dubbox/1 JSON 请求 → Dubbo 2.7.18 `GenericService.$invoke`；后端异常补
 |---|---|
 | 规范夹具 | 28 用例 + 2 黄金帧 + 4 预算向量 + 控制面 API schema 自检，ALL PASS；符合性矩阵 **61/61 covered** PASS（52 行 MUST 全覆盖）；`runner.py` 28/28 PASS |
 | 洁净室 | 隔离代理 Node 标准库 server `runner.py` **22/22 PASS**（0.5 时点）；Java 参考实现同 runner 22/22 PASS；`SPEC-GAPS.md` 25 条 |
-| Java 单元/集成测试 | **297 / 297**（13 个 Maven 子模块 + 根 POM，`mvn -B test` 全 BUILD SUCCESS；Zulu JDK 25.0.3 实跑） |
+| Java 单元/集成测试 | **312 / 312**（13 个 Maven 子模块 + 根 POM，`mvn -B test` 全 BUILD SUCCESS；Zulu JDK 25.0.3 实跑） |
 | Go SDK | **32 PASS + 1 SKIP**（fuzz 未设环境变量时 Skip）；conformance 含 0.6 新增 6 用例全绿 |
 | TypeScript SDK | **40 pass + 1 skipped**（conformance 28 + sdk 9 + budget 3 + fuzz skip 1；`node --test test/*.test.ts`） |
 | Rust SDK | **26 pass**（conformance 18 + 单元 8；`cargo test`，自拉 Java `ConformanceServer`） |
@@ -227,7 +227,7 @@ Dubbox/1 JSON 请求 → Dubbo 2.7.18 `GenericService.$invoke`；后端异常补
 
 ## 3.12 模块与代码规模统计（2026-12-26，spec 0.8 修订后）
 
-> 口径：行数按 `wc -l`（含空行与注释）；Java 主代码 = 各模块 `src/main/java/**/*.java`，测试 = `src/test/java/**/*.java`；测试用例数取 `mvn -B test` 的 Surefire 统计（297，非 `@Test` 文本出现次数）。实验代码统计扩展名 `*.java/*.go/*.py/*.sh/*.mjs/*.rs`，排除 `build/`、`target/`、`node_modules/`。
+> 口径：行数按 `wc -l`（含空行与注释）；Java 主代码 = 各模块 `src/main/java/**/*.java`，测试 = `src/test/java/**/*.java`；测试用例数取 `mvn -B test` 的 Surefire 统计（312，非 `@Test` 文本出现次数）。实验代码统计扩展名 `*.java/*.go/*.py/*.sh/*.mjs/*.rs`，排除 `build/`、`target/`、`node_modules/`。
 
 ### 3.12.1 Maven 模块（13 个子模块 + 根聚合 POM，共 14 个 `pom.xml`）
 
@@ -245,8 +245,8 @@ Dubbox/1 JSON 请求 → Dubbo 2.7.18 `GenericService.$invoke`；后端异常补
 | `dubbox-schema-registry` | 656 / 3 | 260 / 1 | 9 | registry / breaking / lint / 写方法注解 |
 | `dubbox-bridge-dubbo` | 414 / 4 | 240 / 2 | 8 | Dubbo 2.7 泛化桥 |
 | `dubbox-bridge-dubbo-triple` | 1,137 / 8 | 864 / 7 | 26 | Dubbo 3.3 Triple 直连桥 + 反向入站桥 + ProtoJson 官方对照 |
-| `dubbox-wasm-interceptor` | 1,379 / 2 | 697 / 2 | 21 | 零依赖 WASM 解释器 |
-| **合计** | **16,616 / 108** | **8,755 / 59** | **297** | 内核三模块（core + codec-proto + transport-http）= **8,012 行**（预算 ≤ 20,000） |
+| `dubbox-wasm-interceptor` | 1,441 / 2 | 1,129 / 4 | 36 | 零依赖 WASM 解释器 + 恶意模块矩阵/fuzz（主题 17） |
+| **合计** | **16,678 / 108** | **9,187 / 61** | **312** | 内核三模块（core + codec-proto + transport-http）= **8,012 行**（预算 ≤ 20,000） |
 
 ### 3.12.2 其他资产
 

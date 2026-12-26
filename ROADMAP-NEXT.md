@@ -85,12 +85,12 @@ ROADMAP 1–10 主题除 6（Envoy/Istio，环境阻塞）外均已处理；剩�
 - **结果**：`dubbox-1.md` 0.8 新增 §5.1 签发端点契约（请求字段/授权 fail-closed/`CP_*` 错误码/审计不落令牌原文与密钥/管理令牌鉴权）与 §5.2 密钥轮换（多 `kid` 并存、≥24h 重叠窗口、吊销后 `cause=unknown_kid`、`/v1/keys` 不返回密钥材料）；`Budget.canonical/sign` 成为控制面与数据面共用签名口径；新增模块 `dubbox-controlplane`（932 行 / 6 文件，16 测试；`BudgetIssuer`/`IssuePolicy`/`KeyRing`/`ControlPlaneServer`/`ControlPlaneMain`）；`spec/schema/controlplane-api.schema.json` 入 `validate.py` 自检；符合性矩阵 52 → **61/61 covered**（C53–C61）。端到端演练（真实 `H2Server` + mTLS）：签发→通过→轮换（旧 `kid` 可验）→吊销（旧令牌 `unknown_kid`、新令牌通过）、过期令牌 `cause=expired`。结果见 `P16-RESULTS.md`。
 - **残余**：跨副本预算扣减存储（Redis/DB）、KMS/HSM 密钥分发、审计集中化、控制面端点 TLS/限流（均属部署与控制面实现细节，已在 `P16-RESULTS.md` §6 列明）。
 
-## 17 · WASM 拦截器主路径接入与恶意模块健壮性（P2）
+## 17 · WASM 拦截器主路径接入与恶意模块健壮性（**已处理 2026-12-26，见 `P17-RESULTS.md`；spec 0.9 附录 B**）
 
-- **要回答的问题**：WASM 策略经 `H2Server.interceptor(...)` 进主路径后 64 B/4 KiB/16 KiB 延迟增量多少，能否 ≤5%？恶意/畸形模块（栈耗尽、`memory.grow` 越界、非法跳转、超大模块、递归）是否全部失败关闭？
-- **做法**：① 装配顺序定为 信封校验 → 拦截器（WASM/PolicyEngine）→ 策略判定 → handler，并实测成本表；② 恶意模块矩阵 + 随机字节 fuzz（对齐现有 wire fuzz 口径，固定种子可复现）；③ 宿主 ABI 写成规范附录；④ 可选 TinyGo 模块与 OPA wasm 产物互操作评估。
-- **验收**：恶意模块全拒绝且不抛未受检异常；延迟增量有表（≤5% 或显式说明）；新增测试 ≥10；fuzz 接入 CI。
-- **成本与风险**：中；解释器 1379 行，改指令集要守住「解析期校验、不支持即拒绝」。
+- **要回答的问题（已答）**：装配顺序已确认（信封校验 → 预算验签 → 拦截器 → 策略判定 → handler）；隔离成本 allow-all `onRequest` p50 **42 ns** / mean 118 ns（<0.2% 占比）；恶意/畸形模块（栈耗尽、`memory.grow` 溢出、越界索引、超大模块、递归、除零、坏 LEB/名长、截断）全部失败关闭。
+- **做法（已做）**：① 恶意模块矩阵 `WasmMalformedModuleTest` 13 用例 + 固定种子 fuzz `WasmFuzzTest` 2 用例（默认 300 例，实跑 20,000 例）；② 修复 9 处缺陷（操作数栈/块栈上溢、`local.get` 越界静默返回 0、`memory.grow` int 溢出静默截断内存、global 越界、`call` 越界/下溢、模块体积上限 1 MiB、名称长度越界、`WasmInterceptor.load` 未受控异常）；③ 宿主 ABI 与上限写成 **spec 0.9 附录 B（资料性）**；④ `scripts/ci.sh` 步骤 11 `wasm malformed-module fuzz`。
+- **验收**：恶意模块全拒绝且不抛未受检异常 ✔；成本表 ✔（<0.2%）；新增测试 15 ✔；fuzz 接入 CI ✔ → CI **11/11**、Java **312/312**。
+- **残余（可选）**：TinyGo / OPA wasm 产物互操作（需外部工具链）；有状态模块需每调用克隆实例（未做，文档注明须无状态）。
 
 ## 18 · 反向互操作与发现集成（P2）
 
@@ -136,7 +136,7 @@ A 组 10 项设计决策（spec 0.6）、B 类 8 项工程残余（spec 0.7）�
 | 4 | **15 残余 · bench-host 复核**（本机已改，`P15-RESULTS.md`） | P1（待机） | 本机入队路径已改每线程 64 条批量聚合（96–153 → 85–99 ns/rec、零丢弃），但本机 load 3–6 致端到端 p99 噪声 ±60%，**≤5% 判定无法在本机做** | bench-host 恢复后 `run-p5-governance.sh`（96 行开关矩阵）+ `run-p4-rtt-tls.sh`（10 ms netem）复核 | 仅 bench-host |
 | 5 | **14 · 客户端 `H2TlsClient` 与服务端 TLS 写合并** | P1 | 客户端 JDK HttpClient 仍占 JFR 23.5%（主题 15 入队路径已收口，可动传输层） | `SSLEngine` 直连 + 流式解析 + 服务端 record 合并；256 KiB mean ≥10% 降幅，64 B 零回归 | 本机可做；bench-host 复核 pending |
 | 6 | **18 · 双向互操作与发现集成** | P2 | B6 已补 `TripleInboundBridge`，反向直连矩阵本机可完成；剩余 `GrpcH2Client` TLS/流式与 ZK/Nacos 发现 | 双向互通矩阵（unary / 异常 / deadline / mTLS）、桥延迟同口径复测、发现热更新实验 | 直连本机；ZK/Nacos 需外部组件 |
-| 7 | **17 · WASM 拦截器主路径接入与恶意模块健壮性** | P2 | 解释器与燃料预算已就绪，缺主路径装配成本表与恶意模块失败关闭矩阵 | 装配顺序 + 延迟增量 ≤5% + 恶意模块/fuzz 全拒绝 + 宿主 ABI 入规范 | 本机可闭环 |
+| 7 | ~~17 · WASM 拦截器主路径接入与恶意模块健壮性~~ | P2 | **已完成（2026-12-26，`P17-RESULTS.md`）**：9 处缺陷修复 + 13 矩阵 + fuzz 20k + spec 0.9 附录 B + CI 步骤 11 | 残余仅 TinyGo/OPA 互操作（需外部工具链） | — |
 | 8 | **19 残余 · 生态一致性（Rust SDK 已完成）** | P2 | Rust SDK 已完成（26 测试、四语 fuzz、CI 9 步）；剩 `ProtoJson` 官方用例、四语能力对等表、官方 MCP/A2A 客户端互操作 | `ProtoJson` 官方用例 ≥95%、四语能力矩阵与缺口、官方 MCP/A2A 客户端互操作 | 本机可闭环 |
 
 **建议启动顺序**：**1 + 2 并行启动**（真人复验 + 14 天影子流量都是「等人/等日历」的项，越早越好）；同时用 **4 → 5** 填空（性能遗留，先收敛尾延迟再换客户端传输）；**3** 视外部存储/KMS 可得性插入；最后 **6 / 7 / 8** 按外部组件可得性排。bench-host 恢复后仍按 `p4-results/PENDING-147.md` 顺序先跑 pending 复核。
