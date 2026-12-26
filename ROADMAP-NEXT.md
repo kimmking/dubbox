@@ -65,12 +65,12 @@ ROADMAP 1–10 主题除 6（Envoy/Istio，环境阻塞）外均已处理；剩�
 - **验收**：矩阵覆盖率 100%（未实现的显式标注 `gap` 并排期）；CI 门禁上线；本轮至少关闭 F1/F3/F5。
 - **成本与风险**：低风险；注意别把 `SHOULD`/`MAY` 误标成 MUST。
 
-## 14 · 客户端 `H2TlsClient` 与服务端 TLS 写合并（P1）
+## 14 · 客户端 `H2TlsClient` 与服务端 TLS 写合并（**已处理 2026-12-26，见 `P14-RESULTS.md`；bench-host 复核 pending**）
 
-- **要回答的问题**：P3-PERF-ANALYSIS 的改进项 B/C/E 能回收多少？同 TLS 下对 Dubbo 的领先能扩大多少？64 B 热路径是否零回归？
-- **做法**：① `H2TlsClient`：`SSLEngine` 直连 + 流式解析替代客户端 JDK HttpClient 传输层（占 JFR 23.5%）；② 服务端帧头 + 首段载荷合并为一次 TLS record 写；③ 解耦客户端 `unwrap` 与解析；④ 基准带 JDK 版本 + `UseAES`/crypto backend 口径，本机 `DelayProxy` + loopback 对照，bench-host 复核登记 pending。
-- **验收**：256 KiB seq mean/p99 相对当前实现给明确降幅（如 mean ≥10%）；同 TLS 对 Dubbo 优势扩大；64 B seq/concurrent8 无回归（`KernelBench`）；新增单测覆盖流式解析与 record 合并。
-- **成本与风险**：内核传输层改动最大的一处（改客户端），注意保留 JDK HttpClient 回退路径与 HTTP/1.1 JSON 形态。
+- **已做**：① `H2TlsClient`（581 行）：`SSLSocket`（TLSv1.3 + ALPN h2 + mTLS）直连，绕开 JDK `HttpClient`；单连接多路复用、读线程→各流 `CompletableFuture`、小请求 HEADERS+DATA 合并一次写、连接/流发送流控窗口与 `WINDOW_UPDATE` 补给、h2c 同口径；② `H2TlsTransport`（113 行）以 `Transport`/`Client`/`StreamClient` 形式复用 `validateHeaderValues`/`wireError`/`parseGrpcStatus`/`H2ClientStream` 同一口径，保留 `HttpClientTransport` 回退路径；③ 服务端既有 `Writer.response` 小响应（≤16 KiB）已合并单次写（HEADERS+DATA+trailers）+ 仅在 `in.available()==0` 时 flush，未改服务端代码；④ `KernelBench` 加 `-Dkb.client=h2tls|httpclient`。
+- **实测（本机 Java 25.0.3，mTLS，`p14-results/compare.jsonl` 3 轮交替取中位）**：**64 B seq mean 97.5→38.7 µs（−60.3%）、p99 −74.0%；conc8 mean 358.8→139.0 µs（−61.3%）、p99 −67.8%**；**256 KiB seq mean 621.3→457.2 µs（−26.4%）、p99 −19.7%**；256 KiB conc8 mean +8.3% 在噪声内（同配置逐轮 ±25%）、p99 −31.3%。噪声：load 4–6、逐轮 ±25–60%，同主题 15 口径。
+- **顺带修复 2 处真实缺陷**：`KernelBench` 就绪等待 `currentTimeMillis() < currentTimeMillis()+5000` 恒真→服务端失败时永久挂起（改固定截止时刻+抛错）；`H2TlsClient.readLoop` 未捕 `RuntimeException`（HPACK/帧异常）→读线程静默退出、在途流永不完成（改转 `IOException` 失败关闭并完成所有 future）。
+- **验收**：256 KiB seq mean ≥10% 降幅达标（−26.4%）；64 B 无回归且大幅优化；新增 `H2TlsClientTest` 9 用例（328/328 PASS）。残余：未做非阻塞 `SSLEngine` 管线（当前收益已达标）、bench-host `run-p4-rtt-tls.sh` 同口径复核 pending。
 
 ## 15 · 尾延迟收敛（**已处理 2026-12-26，见 `P15-RESULTS.md`；bench-host 复核 pending**）
 
@@ -133,7 +133,7 @@ A 组 10 项设计决策（spec 0.6）、B 类 8 项工程残余（spec 0.7）�
 | 2 | **C1 · 3 个内部服务 × 14 天真实影子流量** | P0（GA 退出条件） | 脚手架、脱敏、门槛、nightly 已全就绪，仅缺真实业务接入；14 天是日历窗口，**越早启动越早闭环** | 填 `shadow/services.json` → tap 抓包 → `scripts/nightly.sh` 每日回放 → 14 天全门槛 PASS 报告签字 | 业务侧 3 服务 + 14 天 |
 | 3 | **16 残余 · 跨副本预算扣减存储与 KMS 分发** | P1 | spec 0.8 已闭环签发/轮换/审计本地实现；跨副本共享扣减（Redis/DB）、KMS/HSM 密钥下发、审计集中化尚为部署侧空白 | 共享存储扣减参考实现 + 并发一致性用例；密钥由 KMS 注入/轮换演练；控制面端点 TLS/限流 | 外部存储/组件 |
 | 4 | **15 残余 · bench-host 复核**（本机已改，`P15-RESULTS.md`） | P1（待机） | 本机入队路径已改每线程 64 条批量聚合（96–153 → 85–99 ns/rec、零丢弃），但本机 load 3–6 致端到端 p99 噪声 ±60%，**≤5% 判定无法在本机做** | bench-host 恢复后 `run-p5-governance.sh`（96 行开关矩阵）+ `run-p4-rtt-tls.sh`（10 ms netem）复核 | 仅 bench-host |
-| 5 | **14 · 客户端 `H2TlsClient` 与服务端 TLS 写合并** | P1 | 客户端 JDK HttpClient 仍占 JFR 23.5%（主题 15 入队路径已收口，可动传输层） | `SSLEngine` 直连 + 流式解析 + 服务端 record 合并；256 KiB mean ≥10% 降幅，64 B 零回归 | 本机可做；bench-host 复核 pending |
+| 5 | ~~14 · 客户端 `H2TlsClient` 与服务端 TLS 写合并~~ | P1 | **已完成（2026-12-26，`P14-RESULTS.md`）**：`H2TlsClient`+`H2TlsTransport` 直连 TLS/ALPN h2；64 B mean −60%/p99 −74%，256 KiB seq mean −26.4%；`H2TlsClientTest` 9 用例 → 328/328 | 残余仅非阻塞 `SSLEngine` 管线与 bench-host 复核（pending） | — |
 | 6 | **18 残余 · ZK/Nacos 发现 + 桥延迟复测** | P2 | 直连反向矩阵已闭环（`P18-RESULTS.md`，7 用例）；剩 ZK/Nacos（需外部组件）、流式反向桥、桥延迟同口径复测（bench-host） | 发现热更新实验、流式反向桥、延迟基准 | 外部组件 / bench-host |
 | 7 | ~~17 · WASM 拦截器主路径接入与恶意模块健壮性~~ | P2 | **已完成（2026-12-26，`P17-RESULTS.md`）**：9 处缺陷修复 + 13 矩阵 + fuzz 20k + spec 0.9 附录 B + CI 步骤 11 | 残余仅 TinyGo/OPA 互操作（需外部工具链） | — |
 | 8 | **19 残余 · 生态一致性（Rust SDK 已完成）** | P2 | Rust SDK 已完成（26 测试、四语 fuzz、CI 9 步）；剩 `ProtoJson` 官方用例、四语能力对等表、官方 MCP/A2A 客户端互操作 | `ProtoJson` 官方用例 ≥95%、四语能力矩阵与缺口、官方 MCP/A2A 客户端互操作 | 本机可闭环 |

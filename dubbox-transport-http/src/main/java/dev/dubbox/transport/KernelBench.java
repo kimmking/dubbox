@@ -53,23 +53,33 @@ public final class KernelBench {
         serverThread.setDaemon(true);
         long t0 = System.nanoTime();
         serverThread.start();
-        // 等就绪
-        while (System.currentTimeMillis() < System.currentTimeMillis() + 5000) {
-            try (java.net.Socket probe = new java.net.Socket("127.0.0.1", port)) { break; }
+        // 等就绪（固定截止时刻；用两个 currentTimeMillis() 比较会恒为真→服务端失败时永久卡死）
+        long readyDeadline = System.currentTimeMillis() + 8000;
+        boolean ready = false;
+        while (System.currentTimeMillis() < readyDeadline && !ready) {
+            try (java.net.Socket probe = new java.net.Socket("127.0.0.1", port)) { ready = true; }
             catch (Exception e) { Thread.sleep(20); }
         }
+        if (!ready) throw new IllegalStateException("H2Server not ready on port " + port);
         long startupMs = (System.nanoTime() - t0) / 1_000_000;
         System.out.println("{\"startup_ms\":" + startupMs + "}");
 
-        HttpClientTransport client = new HttpClientTransport("https://127.0.0.1:" + clientPort, clientCtx);
+        // 主题 14：客户端可选（-Dkb.client=h2tls 用直连 H2TlsTransport；默认 httpclient 走 JDK HttpClient）
+        String clientKind = System.getProperty("kb.client", "httpclient");
+        boolean useH2Tls = "h2tls".equalsIgnoreCase(clientKind);
+        HttpClientTransport jdkClient = useH2Tls ? null
+                : new HttpClientTransport("https://127.0.0.1:" + clientPort, clientCtx);
+        H2TlsTransport h2Client = useH2Tls
+                ? new H2TlsTransport("https://127.0.0.1:" + clientPort, clientCtx) : null;
+        System.out.println("{\"client\":\"" + (useH2Tls ? "h2tls" : "httpclient") + "\"}");
         // 预热 3000 次（E2 实证：100 次不足以让 HttpClient 路径 JIT 完全优化，p99 尾巴含编译暂停）
-        for (int i = 0; i < Math.min(3000, Math.max(200, seqN)); i++) call(client);
+        for (int i = 0; i < Math.min(3000, Math.max(200, seqN)); i++) call(jdkClient, h2Client);
 
         // sequential：20000 次顺序 unary
         List<Long> seq = new ArrayList<>(seqN);
         for (int i = 0; i < seqN; i++) {
             long s = System.nanoTime();
-            call(client);
+            call(jdkClient, h2Client);
             seq.add(System.nanoTime() - s);
         }
         printStats("sequential", seq, payloadBytes);
@@ -84,7 +94,7 @@ public final class KernelBench {
                     dev.dubbox.core.Request req = prebuiltRequest(); // 每线程复用一个 Request（E2 实证）
                     for (int i = 0; i < concPerThread; i++) {
                         long s = System.nanoTime();
-                        client.send(req);
+                        if (h2Client != null) h2Client.send(req); else jdkClient.send(req);
                         conc.add(System.nanoTime() - s);
                     }
                 } finally {
@@ -95,6 +105,7 @@ public final class KernelBench {
         done.await();
         pool.shutdown();
         printStats("concurrent8", conc, payloadBytes);
+        if (h2Client != null) h2Client.close();
         server.stop();
     }
 
@@ -106,11 +117,12 @@ public final class KernelBench {
         HEADERS.put("dubbox-schema-hash", HASH);
     }
 
-    private static void call(HttpClientTransport client) {
+    private static void call(HttpClientTransport client, H2TlsTransport h2) {
         // 每调用新建头集（并发场景下共享可变 HashMap 的 put 会竞争/损坏）
         Map<String, String> h = new LinkedHashMap<>(HEADERS);
         h.put("dubbox-deadline", Long.toString(System.currentTimeMillis() + 60_000));
-        client.send(new dev.dubbox.core.Request("/dubbox.bench.v1.Bench/Echo", h, BODY));
+        dev.dubbox.core.Request req = new dev.dubbox.core.Request("/dubbox.bench.v1.Bench/Echo", h, BODY);
+        if (h2 != null) h2.send(req); else client.send(req);
     }
 
     // 预建 Request 模板：每线程复用一个（deadline 不更新，bench 场景可接受）

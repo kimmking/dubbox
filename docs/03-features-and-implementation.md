@@ -200,7 +200,7 @@ Dubbox/1 JSON 请求 → Dubbo 2.7.18 `GenericService.$invoke`；后端异常补
 |---|---|
 | 规范夹具 | 28 用例 + 2 黄金帧 + 4 预算向量 + 控制面 API schema 自检，ALL PASS；符合性矩阵 **61/61 covered** PASS（52 行 MUST 全覆盖）；`runner.py` 28/28 PASS |
 | 洁净室 | 隔离代理 Node 标准库 server `runner.py` **22/22 PASS**（0.5 时点）；Java 参考实现同 runner 22/22 PASS；`SPEC-GAPS.md` 25 条 |
-| Java 单元/集成测试 | **319 / 319**（13 个 Maven 子模块 + 根 POM，`mvn -B test` 全 BUILD SUCCESS；Zulu JDK 25.0.3 实跑） |
+| Java 单元/集成测试 | **328 / 328**（13 个 Maven 子模块 + 根 POM，`mvn -B test` 全 BUILD SUCCESS；Zulu JDK 25.0.3 实跑） |
 | Go SDK | **32 PASS + 1 SKIP**（fuzz 未设环境变量时 Skip）；conformance 含 0.6 新增 6 用例全绿 |
 | TypeScript SDK | **40 pass + 1 skipped**（conformance 28 + sdk 9 + budget 3 + fuzz skip 1；`node --test test/*.test.ts`） |
 | Rust SDK | **26 pass**（conformance 18 + 单元 8；`cargo test`，自拉 Java `ConformanceServer`） |
@@ -227,7 +227,7 @@ Dubbox/1 JSON 请求 → Dubbo 2.7.18 `GenericService.$invoke`；后端异常补
 
 ## 3.12 模块与代码规模统计（2026-12-26，spec 0.8 修订后）
 
-> 口径：行数按 `wc -l`（含空行与注释）；Java 主代码 = 各模块 `src/main/java/**/*.java`，测试 = `src/test/java/**/*.java`；测试用例数取 `mvn -B test` 的 Surefire 统计（319，非 `@Test` 文本出现次数）。实验代码统计扩展名 `*.java/*.go/*.py/*.sh/*.mjs/*.rs`，排除 `build/`、`target/`、`node_modules/`。
+> 口径：行数按 `wc -l`（含空行与注释）；Java 主代码 = 各模块 `src/main/java/**/*.java`，测试 = `src/test/java/**/*.java`；测试用例数取 `mvn -B test` 的 Surefire 统计（328，非 `@Test` 文本出现次数）。实验代码统计扩展名 `*.java/*.go/*.py/*.sh/*.mjs/*.rs`，排除 `build/`、`target/`、`node_modules/`。
 
 ### 3.12.1 Maven 模块（13 个子模块 + 根聚合 POM，共 14 个 `pom.xml`）
 
@@ -235,7 +235,7 @@ Dubbox/1 JSON 请求 → Dubbo 2.7.18 `GenericService.$invoke`；后端异常补
 |---|---:|---:|---:|---|
 | `dubbox-core` | 3,167 / 52 | 1,248 / 13 | 72 | 薄内核 + 治理执行点 + 幂等存储 + `ClientStream`/`StreamClient` + `Budget.canonical/sign`，仅 JDK |
 | `dubbox-codec-proto` | 124 / 2 | 50 / 2 | 5 | 唯一设计内依赖 protobuf-java |
-| `dubbox-transport-http` | 4,835 / 13 | 3,068 / 17 | 85 | H2 服务端/客户端/流控/抗 DoS/HPACK 协商/流客户端/长稳压测 |
+| `dubbox-transport-http` | 5,545 / 15 | 3,344 / 18 | 94 | H2 服务端/客户端/流控/抗 DoS/HPACK 协商/流客户端/长稳压测 |
 | `dubbox-transport-h3` | 98 / 1 | 57 / 1 | 3 | 附录 A 映射契约（资料性，无 QUIC/QPACK） |
 | `dubbox-controlplane` | 932 / 6 | 418 / 3 | 16 | 预算令牌签发/授权/审计/密钥轮换（主题 16） |
 | `dubbox-resolver-xds` | 684 / 4 | 339 / 2 | 3 | delta xDS 策略 + EDS |
@@ -246,7 +246,7 @@ Dubbox/1 JSON 请求 → Dubbo 2.7.18 `GenericService.$invoke`；后端异常补
 | `dubbox-bridge-dubbo` | 414 / 4 | 240 / 2 | 8 | Dubbo 2.7 泛化桥 |
 | `dubbox-bridge-dubbo-triple` | 1,141 / 8 | 1,092 / 8 | 33 | Dubbo 3.3 Triple 直连桥 + 反向入站桥 + ProtoJson 官方对照 |
 | `dubbox-wasm-interceptor` | 1,441 / 2 | 1,129 / 4 | 36 | 零依赖 WASM 解释器 + 恶意模块矩阵/fuzz（主题 17） |
-| **合计** | **16,706 / 108** | **9,415 / 62** | **319** | 内核三模块（core + codec-proto + transport-http）= **8,012 行**（预算 ≤ 20,000） |
+| **合计** | **17,416 / 110** | **9,704 / 63** | **328** | 内核三模块（core + codec-proto + transport-http）= **8,836 行**（预算 ≤ 20,000） |
 
 ### 3.12.2 其他资产
 
