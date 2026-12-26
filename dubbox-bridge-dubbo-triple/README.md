@@ -77,7 +77,7 @@ java -cp ... dev.dubbox.bridge.triple.TripleBridgeServer \
   trailers-only 行为一致）；`GrpcH2Client` 则合并 initial + trailers 头。
 - `grpc-message` 按 gRPC 规范百分号解码；`grpc-status` 容错读取与 spec §4.4 同口径（1–3 位数字 ≤16，否则 unknown=2）。
 
-## 测试（14）
+## 测试（33）
 
 - `ProtoJsonTest`（3）：标量/bytes/int64/repeated/map/enum 往返 + json 名/枚举编号 + 非法字段/类型/base64 报错。
 - `TripleBridgeTest`（7，无 Dubbo 依赖，假 gRPC 后端 = H2Server gRPC 兼容形态 + mTLS）：
@@ -105,10 +105,10 @@ python3 analyze_p7.py results
 
 ## 边界
 
-- 仅 unary；不做 stream / 服务端推送；`h2c` 轻量客户端不实现 TLS（走 JDK HttpClient）与 CONTINUATION。
+- 仅 unary；不做 stream / 服务端推送；`GrpcH2Client` 支持明文 h2c 与 TLS（`SSLContext`，ALPN h2 + mTLS）；不实现 CONTINUATION。
 - 响应单消息 ≤ 1 GiB（流级窗口）；发送单请求 > 32 KiB 回落 JDK HttpClient。
 - JSON↔protobuf 只覆盖 proto3 常规字段（无 Any/oneof 特判、无 proto2 扩展/group）。
-- 三方框架/真实跨机（bench-host）复核为 pending，见 `p4-results/PENDING-147.md` P6。
+- 三方框架/真实跨机（bench-host）复核已完成（2026-12-26，`P20-RESULTS.md` §4：handler 级 16 KiB mean −33.7% / p50 −34.4% 达标）。
 ## 反向桥（B8：`TripleInboundBridge`）
 
 Dubbo 3.3 Triple / gRPC 兼容消费端 → Dubbox 服务端：`TripleInboundBridge.install(port, schemaHash, sslContext, methods)`
@@ -120,4 +120,4 @@ delegate，响应重新加帧；`grpc-timeout` 由 H2Server 合并为 `CallConte
 
 边界：仅 unary；`GrpcTripleClient` 在明文 h2c 且请求 >32 KiB 时回落 JDK HttpClient（需要 `Upgrade: h2c`，
 本 H2Server 不支持，故 reverse 桥的 h2c 大包走真实 Dubbo Triple 客户端验证）；真实 Dubbo 3.3 consumer
-进程全矩阵互操作属 ROADMAP 主题 18。
+进程全矩阵互操作已由 `TripleInboundRealConsumerTest`（7 用例，见 `P18-RESULTS.md`）覆盖。

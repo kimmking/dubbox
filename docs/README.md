@@ -1,6 +1,6 @@
 # Dubbox 详细文档集
 
-> 版本基线：`main` HEAD `9f16ba5`（2026-12-26，主题 14 后）。
+> 版本基线：`main`（2026-12-26，主题 14–19 与 bench-host 复核收尾；最近提交 `bb39794`）。
 > 适用读者：第一次接触 Dubbox 的工程师、参与设计评审的人、需要核对性能数字与复现实验的人。
 > **HTML 版**：同目录 [`index.html`](index.html)（单文件、无外部依赖、可直接用浏览器打开，带侧边目录与章节筛选）。
 
@@ -8,7 +8,7 @@
 
 1. **为什么要有 Dubbox**——Dubbo 3.3 的结构性负担从哪里来、市场与未来十年给了哪些约束、我们为什么选择"改默认值"而不是"删功能"。
 2. **Dubbox 设计成了什么样**——协议、 invocation envelope（调用信封）、错误模型、治理外置、Agent 原生、扩展模型与安全默认值，以及每个关键决定背后的取舍、代价与撤回条件。
-3. **已经做到什么、性能到底如何**——P-1 规范、P0–P19 各阶段的功能与验证结果；以及和 **Dubbo 3.3.8** 的同机同轮对照结论、归因、未达标项与待复核项。
+3. **已经做到什么、性能到底如何**——P-1 规范、P0–P21 各阶段的功能与验证结果；以及和 **Dubbo 3.3.8** 的同机同轮对照结论、归因、未达标项与待复核项。
 
 ## 文档地图
 
@@ -18,7 +18,7 @@
 | [02-architecture-and-design.md](02-architecture-and-design.md) | 总体设计与关键决定：三平面架构、模块与预算、Dubbox/1 协议、信封与错误模型、治理外置、扩展模型、安全默认、可观测、Agent 原生、迁移路径、十条 ADR、反臃肿宪法 | 要评审设计、理解某个机制为何这么定、准备二次开发 |
 | [03-features-and-implementation.md](03-features-and-implementation.md) | 功能清单与实现地图：每个能力落在哪个模块、行为契约是什么、如何验证、边界在哪；P-1 到 P13 的交付物、测试矩阵与模块/代码量统计 | 想了解"现在有哪些能力"、"某个功能在哪个包里"、"代码量是多少"、"哪些还没做" |
 | [04-performance-results.md](04-performance-results.md) | 性能测试方法与全部结果：E2 冷启动与 NIO 对照、P0–P3 内核演进、**与 Dubbo 3.3.8 的同机同轮对比（64 B–256 KiB、同 TLS/RTT 公平基准、桥接、启动/依赖体量）**、治理热路径、WASM、native-image、归因与观察项 | 关心性能数字、需要对外引用对比数据、准备复跑基准 |
-| [05-verification-and-roadmap.md](05-verification-and-roadmap.md) | 验证体系与路线：规范一致性夹具、三语言差分 fuzz、CI 门禁、阶段退出条件对照、真实外围联调、bench-host pending 清单、ROADMAP 10 个主题与 ROADMAP-NEXT 11–19 状态与下一步 | 想知道"结论有多可信"、"还差什么才能闭环"、"bench-host 环境恢复后先做什么" |
+| [05-verification-and-roadmap.md](05-verification-and-roadmap.md) | 验证体系与路线：规范一致性夹具、多语言差分 fuzz、CI 门禁、阶段退出条件对照、真实外围联调、残留清单、ROADMAP 10 个主题与 ROADMAP-NEXT 11–19 状态与下一步 | 想知道"结论有多可信"、"还差什么才能闭环"、"下一步做什么" |
 
 ## 一句话结论
 
@@ -29,14 +29,14 @@
 | 维度 | 实测/交付 | 证据 |
 |---|---|---|
 | 定义 | ≤ 20,000 行内核、≤ 12 个扩展点、0 运行时传递依赖的 HTTP 语义 RPC 框架 | `../README.md`、`../index.html` 第 05 节 |
-| 当前规模 | 13 个 Maven 模块（+根 POM 共 14 个 POM），主代码 **17,537** 行 Java / 110 文件（2026-12-26 spec 0.9 统计）；测试 9,855 行 / 63 文件、**331** 用例；Go/TS SDK 共 2,682 行；内核三模块 0 第三方运行时依赖（codec 仅 protobuf-java 为设计内例外） | 本文档 §03 §3.12，命令可复核 |
+| 当前规模 | 13 个 Maven 模块（+根 POM 共 14 个 POM），主代码 **17,539** 行 Java / 110 文件（2026-12-26 spec 0.9 统计）；测试 9,866 行 / 63 文件、**332** 用例；Go/TS SDK 共 3,196 行；内核三模块 0 第三方运行时依赖（codec 仅 protobuf-java 为设计内例外） | 本文档 §03 §3.12，命令可复核 |
 | 协议规范 | Dubbox/1 规范 0.9：一种 wire 三种形态（Binary / gRPC 兼容 / JSON 映射）、信封头与固定判定优先级、两层错误模型（21 条 reason）、预算令牌 HMAC-SHA256/`kid`/`exp` 验签、幂等重放契约、策略限额执行语义、抗 DoS 默认限额、`@dubbox: method-kind=write` 注解、覆盖边界与验证锚点、资料性附录 A（HTTP/3 映射）与附录 B（WASM 拦截器宿主 ABI） | `../spec/dubbox-1.md` |
-| 一致性 | 28 个夹具用例 + 2 个黄金帧 + 4 预算令牌向量 ALL PASS（`runner.py` 28/28）；Java **331/331**、Go **34 PASS + 1 SKIP**、TS **40 pass + 1 skipped**、Rust **26 pass**；规范↔实现矩阵 **61/61 covered**；洁净室（隔离代理，仅读 `spec/`）Node 标准库 server 0.5 时点 22/22；`scripts/ci.sh` **11/11 PASS** | `../spec/conformance/`、`../experiments/p12-cleanroom/`、`../scripts/ci.sh` |
+| 一致性 | 28 个夹具用例 + 2 个黄金帧 + 4 预算令牌向量 ALL PASS（`runner.py` 28/28）；Java **332/332**、Go **34 PASS + 1 SKIP**、TS **40 pass + 1 skipped**、Rust **26 pass**；规范↔实现矩阵 **61/61 covered**；洁净室（隔离代理，仅读 `spec/`）Node 标准库 server 0.5 时点 22/22；`scripts/ci.sh` **11/11 PASS**；官方 MCP TS SDK / A2A JS SDK 互操作各 7/7（`../experiments/official-agent-interop/`） | `../spec/conformance/`、`../experiments/p12-cleanroom/`、`../scripts/ci.sh` |
 | 性能（vs Dubbo 3.3.8，同机同轮，bench-host） | 64 B sequential：Dubbox（含 mTLS）mean 45.6–49.2 µs vs Dubbo 3.3 Triple（明文）83.7–87.5 µs；E6 v2 的 10 个 sequential/concurrent8 对比指标中，除 32 KiB sequential p50 与 256 KiB sequential mean/p50（均为 Dubbo 明文口径）外，Dubbox 均不慢于 Dubbo（详见 04 文档；同 TLS 公平口径见下表） | `../experiments/e6-dubbo-perf/RESULTS.md`、`../p3-results/P3-RESULTS.md` |
-| 公平 TLS 口径（bench-host，同 CA mTLS） | 0.1 ms RTT：64 B seq mean 208.2 vs 418.1 µs（−50.2%）；256 KiB seq mean 594.4 vs 871.2 µs（−31.8%）；1 ms RTT 256 KiB seq −18.3%；10 ms RTT sequential 收敛至 ~10.7–11.5 ms | `../p4-results/P4-RESULTS.md` §4 |
+| 公平 TLS 口径（bench-host，同 CA mTLS） | 0.1 ms RTT：64 B seq mean 208.2 vs 418.1 µs（−50.2%）；256 KiB seq mean 594.4 vs 871.2 µs（−31.8%）；1 ms RTT 256 KiB seq −18.3%；10 ms RTT sequential 收敛至 ~10.7–11.5 ms；P20 刷新：256 KiB 同 TLS Dubbox 445.4 vs Dubbo TLS 636.2（−30.0%） | `../p4-results/P4-RESULTS.md` §4、`../P20-RESULTS.md` §7 |
 | 启动 | Dubbox 2–3 ms vs Dubbo 3.3 437–453 ms（约 150×） | `../experiments/e6-dubbo-perf/RESULTS.md` §5 |
 | 依赖体量 | Dubbo 3.3.8 Triple 单服务 63 jar / 30 MB / 空载 RSS ≈ 240 MB；Dubbox 内核仅 JDK | `../experiments/e3-migration/RESULTS.md` |
-| 已知未闭环 | bench-host 当前不可达，P6/P7 等复核 pending；真实 Envoy/Istio 联调阻塞；3 个内部服务 2 周真实影子流量未执行；P-1 退出条件已由隔离代理洁净室 22/22 + 规范缺口清单验证，但仍待真实未参与设计的工程师复验 | `../p4-results/PENDING-147.md`、`../p11-results/P11-RESULTS.md`、`../p12-results/P12-RESULTS.md` |
+| 已知未闭环 | bench-host 复核已全部完成（`P20-RESULTS.md`、`P21-RESULTS.md`）；真实 Istio 联调完成；仍未闭环：3 个内部服务 2 周真实影子流量（需业务侧）、GA-24 真人洁净室复验、主题 16/18/19 外部组件残余、主题 15 concurrent8 +9.8% 与 10 ms netem 尖刺、主题 18 ZK/Nacos 发现 | `../P20-RESULTS.md`、`../P21-RESULTS.md`、`../P19-RESULTS.md`、`../p4-results/PENDING-147.md` |
 
 ## 阅读建议
 
@@ -63,6 +63,8 @@
 | P10 主题 10 冷启动 | `../p10-results/P10-RESULTS.md` | `../p10-results/startup-matrix.jsonl` |
 | P11/P13 主题 11/13 抗 DoS + 符合性矩阵 | `../p11-results/P11-RESULTS.md` | `../p11-results/h2-dos-*.jsonl` |
 | P12 主题 12 洁净室复现 | `../p12-results/P12-RESULTS.md`、`../experiments/p12-cleanroom/SPEC-GAPS.md` | `../experiments/p12-cleanroom/` |
+| 主题 14–19 收尾 | `../P14-RESULTS.md`、`../P15-RESULTS.md`、`../P16-RESULTS.md`、`../P17-RESULTS.md`、`../P18-RESULTS.md`、`../P19-RESULTS.md` | `../p14-results/`、`../p15-results/`、`../experiments/official-agent-interop/results/` |
+| bench-host 全量复核 / 真实 Istio | `../P20-RESULTS.md`、`../P21-RESULTS.md` | `../p20-results/` |
 | 10 个后续方向 | `../ROADMAP.md` | — |
 | 下一阶段方向（主题 11–19） | `../ROADMAP-NEXT.md` | — |
 | bench-host 待办清单 | `../p4-results/PENDING-147.md`（文件名保留历史编号） | — |

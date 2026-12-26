@@ -140,7 +140,7 @@ func main() {
 		Version:            "0.1.0",
 		ProtocolVersion:    "0.3.0",
 		URL:                *url,
-		PreferredTransport: "HTTP+JSON",
+		PreferredTransport: "JSONRPC",
 		Capabilities: map[string]bool{
 			"streaming":              hasStreaming,
 			"pushNotifications":      false,

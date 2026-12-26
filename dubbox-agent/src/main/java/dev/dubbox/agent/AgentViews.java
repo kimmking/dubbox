@@ -198,7 +198,9 @@ public final class AgentViews {
         card.put("version", version);
         card.put("protocolVersion", PROTOCOL_VERSION);
         card.put("url", url);
-        card.put("preferredTransport", "HTTP+JSON");
+        // A2aServer 的 /a2a 端点是 JSON-RPC 2.0（A2A v0.3 默认传输）；声成 HTTP+JSON 会让官方 SDK
+        // 选不到可用 Transport（No compatible transport found），见 P19-RESULTS §3。
+        card.put("preferredTransport", "JSONRPC");
         card.put("capabilities", caps);
         card.put("defaultInputModes", List.of("application/json"));
         card.put("defaultOutputModes", List.of("application/json"));

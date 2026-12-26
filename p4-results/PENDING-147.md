@@ -19,6 +19,8 @@
 | P12 | E6 | E6 v2 四档 payload 数表在 P3/P4 之后刷新（bench-host，含 TLS 两档） | 64 B 结论不变 + 256 KiB 同 TLS 段 |  **已完成（2026-12-26，见 `P20-RESULTS.md`）** |
 | P13 | P3-3 | 流式吞吐（4 KiB/64 KiB/1 MiB）与取消释放时延在 bench-host 复测 | ≥80% grpc-java |  **已完成（2026-12-26，见 `P20-RESULTS.md`）** |
 
+**进度（2026-12-26 21:00）**：P1–P8 / P11–P13 全部完成；仅 **P9 / P10（3 个内部服务 × 14 天真实影子流量）** 仍待业务侧样本与日历窗口（脚手架 `shadow/` 与 `scripts/nightly.sh` 已就绪，`--dry-run` 自测 PASS）。同期完成的非 147 事项：主题 14–19 收尾（`P14`–`P19`）、官方 MCP/A2A SDK 互操作（`experiments/official-agent-interop/`，修 Agent Card `preferredTransport` 缺陷）。
+
 **进度（2026-12-26 19:20）**：P8 也已做（见 `P21-RESULTS.md`）；P9/P10 仍待真实影像样本。
 
 **进度（2026-12-26 17:35–18:45）**：P1–P7/P11/P12/P13 已在 bench-host 完成（P20 汇总 `P20-RESULTS.md`；主题 14 加连接池后 4 场景全胜；P7 发现 native-image 默认 `-march=compatibility` 关 AES-NI 导致 256 KiB +713%，`-march=native` 后持平）；P8（真实 Envoy/Istio）已备 kind/Envoy 镜像未起集群；P9/P10 仍待真实样本。**历史**：P1 / P2 / P4 / P5 已在 bench-host 完成并闭环（见 `p4-results/P4-RESULTS.md` §4、`p5-results/P5-RESULTS.md` §8）；主题 7 / 8 / 10 已在本机推进（`p7-results/`、`p8-results/`、`p10-results/`），P6（TripleBridge bench-host 对照）与 P7（native-image Linux）等 bench-host 项仍 pending。建议顺序：E6 v2 刷新 → Go/TS 跨主机 conformance → P3 流式复测。

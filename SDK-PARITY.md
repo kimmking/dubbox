@@ -22,7 +22,7 @@
 | 跨主机 conformance（`DUBBOX_CONFORMANCE_TARGET`） | —（服务端） | ✅ | ✅ | ✅ | 三 SDK 对等 |
 | wire fuzz 执行器 | ✅ `WireDiffRunner` | ✅ `cmd/fuzzdiff` | ✅ `tools/wire_diff.ts` | ✅ `dubbox-wire-diff` | 四语对等 |
 | 信封 fuzz runner | ✅ `FuzzRunner` | ✅ `TestFuzzRunner` | ✅ `test/fuzz.test.ts` | ✅ `dubbox-fuzz-runner` | 四语对等 |
-| conformance 测试数 | 服务端 28 用例 | 32 PASS + 1 SKIP | 37 pass + 1 skipped | 26 pass（18+8） | 四语共读 `cases.json` 28 用例 |
+| conformance 测试数 | 服务端 28 用例 | 34 PASS + 1 SKIP | 40 pass + 1 skipped | 26 pass（18+8） | 四语共读 `cases.json` 28 用例 |
 
 图例：✅ = 已实现有测试；❌ = 未实现；— = 不适用。
 
@@ -46,10 +46,10 @@
 | Rust | `sdks/rust/src/lib.rs`（`Client::{unary,stream,call,new_stream}`、`ClientStream`、`error_from`、`parse_grpc_status`）、`sdks/rust/src/budget.rs` |
 | Go budget | `sdks/go/budget.go`、`sdks/go/budget_test.go`（golden 逐字节 + 4 cause） |
 | TS budget | `sdks/typescript/src/budget.ts`、`sdks/typescript/test/budget.test.ts`（golden 逐字节 + 4 cause） |
-| 测试数 | Java 288/288；Go `go test ./...` 34 PASS + 1 SKIP（+2 budget）；TS `node --test` 40 pass + 1 skipped（+3 budget）；Rust `cargo test` 26 pass |
+| 测试数 | Java 332/332；Go `go test ./...` 34 PASS + 1 SKIP（+2 budget）；TS `node --test` 40 pass + 1 skipped（+3 budget）；Rust `cargo test` 26 pass |
 
 ## 4. 结论与建议
 
 - **GA 门槛角度**：四语在「调用信封 + 流式 + 错误归一化 + 幂等键 + 预算令牌验签 + 两套 fuzz」上**已全部对等**；治理链（Resolver/Balancer/RetryBudget/ledger/telemetry）仅 Java 内核、三 SDK 不做属设计边界（Policy = Out-of-process，sdk 只做信封）。
 - **剩余可选**：schema-hash 自动计算（四语一致未做）、HTTP/3 形态（仅附录 A 契约 + Java `dubbox-transport-h3` 模块登记）。
-- 本表与 `ROADMAP-NEXT.md` 主题 19 残余项对应：② 的结论即本表；① `ProtoJson` 官方用例与 ③ 官方 MCP/A2A 客户端互操作仍待。
+- 本表与 `ROADMAP-NEXT.md` 主题 19 残余项对应：② 的结论即本表；① `ProtoJson` 官方对照（`ProtoJsonOfficialDiffTest` 7 用例）与 ③ 官方 MCP/A2A 客户端互操作（`experiments/official-agent-interop/`，各 7/7 通过）均已闭环，见 `P19-RESULTS.md`。

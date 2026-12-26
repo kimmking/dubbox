@@ -1,0 +1,1 @@
+[mcp-http] ready url=http://127.0.0.1:56789/mcp tools=3 service=shop.v1.OrderService

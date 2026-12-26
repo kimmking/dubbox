@@ -1,6 +1,6 @@
 # 04 · 性能测试结果：方法与全部实测（重点：对比 Dubbo 3.3.8）
 
-> 本篇汇总从先行实验 E2 到 P10 的全部性能实测。**每个数字都带口径**（机器、JDK、TLS 状态、负载、轮次）。  
+> 本篇汇总从先行实验 E2 到主题 14 / 15 与 bench-host 复核（P20/P21）的全部性能实测。**每个数字都带口径**（机器、JDK、TLS 状态、负载、轮次）。  
 > 特别提示：Dubbox 默认 mTLS，而早期对照的 Dubbo 3.3 是明文——这是**对 Dubbox 不利的保守口径**；后文 P4 用同 CA mTLS 与跨机 RTT 补齐了公平对照。  
 > 原始输出位置见各节引用；复现入口见 §4.14。
 
@@ -27,7 +27,7 @@
 | 本机 macOS | Apple M4（8 核 / 16 GB），Zulu JDK 25.0.3（`UseAES=true`）/ Zulu JDK 17.0.19（`UseAES=false`） | P4 本机段、P7、P8、P10、P3 本地归因 |
 | Dubbo 对照版本 | E6 v1：本地 `3.3` 分支 `4a3c652f29`（3.3.8-SNAPSHOT）；E6 v2：`origin/3.3` `0d6665ec23`（+52 提交）；P4/P7：Maven Central **3.3.8 release**；P7 测试基线另含 Dubbo 2.7.18 | 见各节 |
 
-> bench-host 在 2026-12-24 晚至 12-25 期间一度不可达；能在本机完成的实验已在本机完成，并在文中标注「本机」「待 bench-host 复核」（清单 `../p4-results/PENDING-147.md`）。
+> bench-host 在 2026-12-24 晚至 12-25 期间一度不可达；2026-12-26 恢复后已完成全部 pending 复核（`../P20-RESULTS.md`），并与主题 14/15/18 复核合并。下文中「待 bench-host 复核」的历史表述已由 §4.12 / §4.13 的复核记录取代。
 
 ## 4.3 与 Dubbo 3.3.8 的对比总览（核心）
 
@@ -345,7 +345,7 @@
 | 客户端实现优化过程 | 初版 `GrpcTripleClient` 用 JDK HttpClient：64 B 56 µs、16 KiB 169 µs（落后 2.7）；加入内核 `GrpcH2Client` 后 64 B 42 µs（−25%）、16 KiB 142 µs；`TripleJson` 无转义快路径后 16 KiB JSON parse 40→20 µs、write 26→18 µs |
 | 2.7 侧为何不慢 | 基准契约是单个 String 参数：`PojoUtils.realize` 对 String 无转换成本；若换嵌套 POJO/Map，泛化转换成本会更高（未测） |
 
-验收：16 KiB p50 −32.3% / 复测 −31.2% 达标，mean −24.2% / −26.1% 未达「≥30%」；4 KiB −21%；64 B 持平。bench-host 复核（Dubo 3.3.8-SNAPSHOT / JDK 21）pending（PENDING-147 P6）。
+验收：本机 16 KiB p50 −32.3% / 复测 −31.2% 达标，mean −24.2% / −26.1% 未达「≥30%」；4 KiB −21%；64 B 持平。**bench-host 复核（2026-12-26，Dubbo 3.3.8 release / JDK 21，`../P20-RESULTS.md` §4）：handler 级 16 KiB mean 235.5 → 156.0 µs（−33.7%）、p50 −34.4% 达标；4 KiB mean −31.1%；端到端 4 KiB p50 −33.0%、16 KiB mean −3.4%。**
 
 ## 4.10 P8：WASM 策略判定性能（本机 M4 / Zulu JDK 25.0.3）
 
@@ -373,7 +373,9 @@
 
 **验收拆分**：启动 <50 ms ✔（进程内 30 ms；wall 39.3/56.2 ms 贴线）；p99 退化 ≤20% ◐——64 B p99 164 vs 346 µs（−53%，更好），**256 KiB p99 7872 vs 1756 µs（+330%，不达标）**。
 
-**归因**：对照 JVM G1 加 `-XX:-UseAES`：256 KiB mean 735 → **3010 µs（+4.1×）**、64 B mean 102 → 193 µs；native-image 256 KiB 7.5 ms 方向一致 → 该 macOS aarch64 平台 native-image **无 TLS AES-GCM 硬件加速**（软件 AES），而 Dubbox 默认 mTLS，大包被 AEAD 拖慢。**结论：mTLS 默认开 + 大包场景不建议 native-image**；小包 + 启动敏感场景（CLI/边缘函数/sidecar 控制面）有明确收益（启动 −66%、RSS −33%、64 B p99 −53%）；jlink 只省体积（32 MB 镜像，启动/RSS/延迟与 JVM 无实质差异）。Linux/x86 复核 pending（PENDING-147 P7）。
+**归因**：对照 JVM G1 加 `-XX:-UseAES`：256 KiB mean 735 → **3010 µs（+4.1×）**、64 B mean 102 → 193 µs；native-image 256 KiB 7.5 ms 方向一致 → 该 macOS aarch64 平台 native-image **无 TLS AES-GCM 硬件加速**（软件 AES），而 Dubbox 默认 mTLS，大包被 AEAD 拖慢。**结论：mTLS 默认开 + 大包场景不建议 native-image**；小包 + 启动敏感场景（CLI/边缘函数/sidecar 控制面）有明确收益（启动 −66%、RSS −33%、64 B p99 −53%）；jlink 只省体积（32 MB 镜像，启动/RSS/延迟与 JVM 无实质差异）。
+
+**Linux/x86 复核（2026-12-26，`../P20-RESULTS.md` §5）**：GraalVM 25.0.4 native-image 默认 `-march=compatibility` **不启用 AES-NI**，256 KiB mean 6,742.7 µs（+713%）；**`-march=native` 后 968.2 µs（JVM 829.5 µs，持平）**、64 B mean/p99 82.1/184.5 µs（−13%）、启动 **9.9 ms**、RSS **99.7 MB**、体积 30.2 MB → 根因是构建参数不是 native 本身；生产构建必须显式 `-march=native`（或 `x86-64-v3`）。
 
 ## 4.12 性能测试时间线与结论一览
 
@@ -392,6 +394,9 @@
 | 2026-12-25 | P7 桥接（本机） | 16 KiB handler p50 −32.3% / mean −26.1%；4 KiB −21%；64 B 持平 |
 | 2026-12-25 | P8 WASM（本机） | 单次判定 75.8–211.3 ns（<1 µs） |
 | 2026-12-25 | P10 冷启动（本机） | native-image 启动 30 ms / RSS 99 MB / 64 B p99 −53%，但 256 KiB p99 +330% → 大包场景不建议 |
+| 2026-12-26 | 主题 14 `H2TlsClient`（本机 + bench-host） | 本机 64 B mean −60.3%、p99 −74.0%、256 KiB seq mean −26.4%；bench-host 修连接池缺陷后 4 场景全胜（64 B mean −61.0% / p99 −55.9%，256 KiB seq mean −26.4%） |
+| 2026-12-26 | 主题 15 入队路径 + 复核 | 每线程 64 条批量入队 96–153 → 85–99 ns/rec、零丢弃；bench-host seq p99 +3.0% 达标、conc8 p99 +9.8% 残留 |
+| 2026-12-26 | P20 复核（bench-host） | P3 64 B seq p99 波动 2.5%；P6 handler 16 KiB mean −33.7%；P7 native `-march=native` 968 µs 持平 JVM；P12 256 KiB 同 TLS −30.0%；P13 流式 95.2%/97.2%/89.4%；P8 真实 istiod EDS 通 |
 
 ## 4.13 基准边界、观察项与待复核
 
@@ -402,15 +407,15 @@
 3. **网络**：E2/E6/P3 为同机 loopback（RTT≈0）；P4 本机用 `DelayProxy`、bench-host 用 `tc netem`；真实跨机（两台主机）尚未做。
 4. **噪声**：本机为共享开发机，跨 pass 均值漂移可达 ±15%；单轮 p99 尾巴波动大（如 P4 本机 256 KiB Dubbo TLS seq mean 657/846/595），故取中位。bench-host 10 ms netem concurrent8 p99 尖刺需真实跨机复核。
 5. **负载范围**：主基准是 unary 回显（64 B–256 KiB）；流式吞吐另测（4 KiB/64 KiB/1 MiB）；未做带压缩、HTTP/1.1 回落、HTTP/3、NUMA/绑核/关 turbo 的 JMH 级微基准。
-6. **未完成复核**：P6（TripleBridge 在 bench-host 上 3.3.8-SNAPSHOT / JDK 21 对照）、P7（native-image Linux/x86 AES 加速）、P11（Go/TS 跨主机 conformance）、P12（E6 v2 四档在 P3/P4 之后刷新）、P13（流式吞吐与取消释放 bench-host 复测）——bench-host 恢复后按 `../p4-results/PENDING-147.md` 执行。
+6. **复核状态**：P3/P6/P7/P11/P12/P13 与主题 14/15 复核已于 2026-12-26 在 bench-host 完成（`../P20-RESULTS.md`），P8 真实 Istio 联调见 `../P21-RESULTS.md`；仅 P9/P10 真实影子流量待业务侧样本。新发现与修复：主题 14 单连接写锁 → 按线程 4 连接池；P13 gRPC 4 MiB 帧前缀 5 B 不计入消息体上限。
 7. **吞吐口径**：见 §4.1 提醒；不要把 P2.10 之前的 rps 与 grpc 直接对比。
 
-**后续优化候选（已写入归因，尚未全部实施）**：
+**后续优化候选（状态更新 2026-12-26）**：
 
-- **B1 客户端传输层 `H2TlsClient`**：`SSLEngine` 直连 `SocketChannel`，`unwrap` 区间直接做 HTTP/2 帧解析（payload 只做一次拷贝），写侧 `wrap` 一次成 16 KiB TLS record，发送流控复用服务端那套；目标拿掉客户端线程 37.8% 的 JDK HttpClient 机制开销（预计 256 KiB seq 减 100–200 µs）。
-- **C 服务端合并帧头 + 首段载荷为一次 TLS record 写**（个位数 %）。
-- **治理并发队列**：`ArrayBlockingQueue` → MPSC 无锁队列，收敛 `all-async` concurrent8 p99 +10.5%。
-- **10 ms concurrent8 尖刺**：真实跨机环境复核后再决定是否改客户端连接调度。
+- ~~**B1 客户端传输层 `H2TlsClient`**~~ **已实施（主题 14，`../P14-RESULTS.md`、`../P20-RESULTS.md` §1）**：`SSLSocket` TLSv1.3 + ALPN h2 + mTLS 直连、按线程 4 连接池、小请求 HEADERS+DATA 合并一次写、连接/流发送窗口；bench-host 4 场景全胜（64 B mean −61%、256 KiB mean −26.4%）。残余：非阻塞 `SSLEngine` 管线（当前收益已达标，可选项）。
+- **C 服务端合并帧头 + 首段载荷为一次 TLS record 写**：服务端 `Writer.response` 对 ≤16 KiB 响应已是单次写（既有）；未改服务端。
+- ~~**治理并发队列 MPSC 无锁化**~~ **已实施并否决无锁队列（主题 15，`../P15-RESULTS.md`）**：Vyukov MPSC 实测 375–505 ns/op + 尾刺 4–21 ms，比原实现更差；最终方案是**每线程 64 条本地聚合 → 一次整批入队**（85–99 ns/rec、零丢弃）。bench-host conc8 p99 +9.8% 记为残留（同机跨轮 ±9.8% 无判别力，不再追改）。
+- **10 ms concurrent8 尖刺**：bench-host 复核仍在 P4 观察项（`../p4-results/P4-RESULTS.md` §4.4），需真实跨机环境。
 
 ## 4.14 复现入口
 
@@ -427,6 +432,10 @@
 | P7 桥接 | `experiments/triple-bridge/run.sh <outDir> 1000 3 4000 "64 4096 16384"` | `../p7-results/*.jsonl` |
 | P8 WASM 判定 | `experiments/wasm-policy/WasmBench.java` | `../p8-results/wasm-bench.txt` |
 | P10 冷启动矩阵 | `experiments/e7-coldstart/run.sh results 2` | `../p10-results/startup-matrix.jsonl` |
+| 主题 14 `H2TlsClient` | `KernelBench -Dkb.client=h2tls\|httpclient`（本机）；bench-host 池版 `../p20-results/p14-h2tls-pool.jsonl` | `../p14-results/`、`../p20-results/` |
+| 主题 15 入队路径 | `p15-results/EnqueuePathBench.java`；bench-host `experiments/e6-dubbo-perf/run-p5-governance.sh` | `../p15-results/`、`../p20-results/p5-*.jsonl` |
+| bench-host 全量复核（P20） | `../P20-RESULTS.md` §10 复核命令（rsync 到 `/root/dubbox-p6`，结果写仓库外 `/root/dubbox-p6-results`） | `../p20-results/` |
+| 真实 Istio 联调（P8） | `experiments/istio-xds/run.sh` | `../P21-RESULTS.md`、`../p20-results/p8/` |
 
 内容由AI生成
 

@@ -83,6 +83,17 @@ class AgentViewsTest {
         assertEquals(Json.canonical(golden), Json.canonical(ours));
     }
 
+    /**
+     * 卡片声明的传输必须与 A2aServer 真正提供的端点一致：/a2a 是 JSON-RPC 2.0（A2A v0.3 的默认传输）。
+     * 此前声成 HTTP+JSON，官方 @a2a-js/sdk 按卡片选 Transport 时直接 "No compatible transport found"（P19 §3）。
+     */
+    @Test void agentCardDeclaresJsonRpcTransportMatchingA2aServer() {
+        Map<String, Object> card = AgentViews.agentCardDoc(AgentViews.views(orderService()),
+                "https://shop.example.com/dubbox", "0.1.0");
+        assertEquals("JSONRPC", card.get("preferredTransport"));
+        assertEquals("0.3.0", card.get("protocolVersion"));
+    }
+
     @Test void enumAndRepeatedFieldsBecomeJsonSchema() {
         Service inv = DescriptorSchema.parse(resource("inventory.pb"), "inventory.v1.InventoryService");
         AgentViews.Views v = AgentViews.views(inv);

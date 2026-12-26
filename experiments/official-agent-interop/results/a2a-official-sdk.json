@@ -1,0 +1,74 @@
+{
+  "probe": "official-a2a-js-sdk",
+  "base": "http://127.0.0.1:56790",
+  "sdk": "@a2a-js/sdk 1.3.0 (A2A v1.0.0 + v0.3 compat)",
+  "checks": {
+    "agent card discoverable via /.well-known/agent-card.json (v0.3 legacy card translated)": {
+      "pass": true,
+      "detail": {
+        "name": "shop.v1.OrderService",
+        "protocolBinding": "JSONRPC",
+        "protocolVersion": "0.3.0",
+        "skillIds": [
+          "shop_v1_OrderService_GetOrder",
+          "shop_v1_OrderService_CreateOrder",
+          "shop_v1_OrderService_Fail"
+        ]
+      }
+    },
+    "transport auto-selected from agent card (JSONRPC)": {
+      "pass": true,
+      "detail": {
+        "protocolVersion": "0.3"
+      }
+    },
+    "getAgentCard returns same card": {
+      "pass": true,
+      "detail": {
+        "name": "shop.v1.OrderService"
+      }
+    },
+    "message/send GetOrder -> completed task with PAID artifact": {
+      "pass": true,
+      "detail": {
+        "id": "task-33b05153d1819d87",
+        "state": 3,
+        "artifact": "{\"orderId\":\"ord-1\",\"sku\":\"SKU-1\",\"qty\":2,\"status\":\"PAID\"}"
+      }
+    },
+    "message/send Fail -> failed task carrying Dubbox error body": {
+      "pass": true,
+      "detail": {
+        "state": 4,
+        "errorBody": {
+          "code": "DUBBOX_BUDGET_EXHAUSTED",
+          "grpc": "resource_exhausted",
+          "grpc_code": 8,
+          "http_status": 429,
+          "retryable": false,
+          "retry_after_ms": 1000,
+          "fix_hint": "Do not retry this call; request a new budget token from the control plane.",
+          "details": {
+            "limit": "3",
+            "retry_after_ms": "1000",
+            "scope": "calls"
+          }
+        }
+      }
+    },
+    "tasks/get returns completed task by id": {
+      "pass": true,
+      "detail": {
+        "id": "task-33b05153d1819d87",
+        "state": 3
+      }
+    },
+    "tasks/cancel on terminal task rejected as expected": {
+      "pass": true,
+      "detail": {
+        "error": "task cannot be canceled in state completed"
+      }
+    }
+  },
+  "errors": []
+}

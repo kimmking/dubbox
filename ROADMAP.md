@@ -1,6 +1,6 @@
 # 后续研究方向（10 个主题）
 
-依据：截至 2026-12-24（`5885c27`）的实测数据与代码现状。每个主题给出「现状依据 / 要回答的问题 / 做法 / 验收标准 / 成本与风险」，优先级按「对结论影响 × 可闭环程度」排序。
+依据：截至 2026-12-24（`5885c27`）的实测数据与代码现状；**状态列已更新至 2026-12-26 夜**（bench-host 复核 `P20-RESULTS.md`、真实 Istio 联调 `P21-RESULTS.md`、主题 14–19 收尾 `P14`–`P19`）。每个主题给出「现状依据 / 要回答的问题 / 做法 / 验收标准 / 成本与风险」，优先级按「对结论影响 × 可闭环程度」排序。
 
 ## 总览
 
@@ -10,12 +10,12 @@
 | 2 | HTTP/2 发送流控与多路复用公平性 | P0 | 服务端忽略 `WINDOW_UPDATE`；实测到 1 MiB 可通，但无窗口管理 | 流控实现 + 对照实验 | **已处理**：连接/流级窗口 + 轮转调度；gRPC-Java/Go 1.66.0 对端全 PASS；`FlowControlTest` 4 用例 |
 | 3 | 全双工流式与取消/超时语义 | P0 | 现为 half-duplex bidi，无 client-stream、无 RST_STREAM 取消语义 | 内核 + 三语言 SDK + conformance 用例 | **已处理**：`DuplexStreamHandler` + RST_STREAM(CANCEL)/grpc-timeout；cases.json 21；吞吐 92–103% grpc-java；取消释放 1.9–3 ms |
 | 4 | 跨机 RTT 与 TLS 公平基准 | P1 | 现有对照同机 loopback、Dubbo 明文（对 Dubbox 不利但只测了一种网络） | netem 曲线 + 归因报告 | **已处理（2026-12-24/25）**：本机 `DelayProxy`+Dubbo TLS 等效闭环（§1）+ bench-host `tc netem`+同 CA mTLS 公平基准（§4），同 TLS 下 Dubbox 全面领先；见 `p4-results/P4-RESULTS.md`、`p4-results/PENDING-147.md` |
-| 5 | 治理热路径开销与策略评估点 | P1 | 治理/遥测/ledger 开启后的 p99 增量未量化 | 开销基线 + 优化 + OPA/Cedar 评估点 | **已处理（2026-12-24/25）**：本机 8 配置成本表（§2）+ bench-host 8 档开关矩阵与热路径优化（§8），`all-async` seq p99 −3.3%/−1.6% 达 ≤5%；`PolicyEngine` 快照/本地 YAML/OPA/Cedar；见 `p5-results/P5-RESULTS.md` |
-| 6 | 真实控制面联调（Envoy/Istio）与影子流量自动化 | P1 | **联调部分已完成（2026-12-26）**：kind + Istio 1.24.2 上 delta ADS/EDS 通、修 2 处口径、Istio 不下发自定义 `DubboxPolicy`（见 `P21-RESULTS.md`）；影子流量仍待真实业务样本 | 联调脚本 + 演练报告 | 联调完成；影子流量待样本 |
-| 7 | Dubbo 3.3 Triple 直连桥 | P1 | 现桥走 Dubbo 2.7 `GenericService.$invoke`；3.3 错误体无 `ErrorInfo` | 新桥实现 + 错误码矩阵 | **已处理（2026-12-25）**：新可选模块 `dubbox-bridge-dubbo-triple`（schema 驱动 JSON↔protobuf + h2c 轻量客户端 `GrpcH2Client` + 结构化错误矩阵 16 条）；真实 3.3.8 provider 直连通过；延迟验收 **部分达成**（16 KiB p50 −32%、mean −26%；4 KiB −21%；64 B 持平）；见 `p7-results/P7-RESULTS.md`，bench-host 复核 pending |
+| 5 | 治理热路径开销与策略评估点 | P1 | 治理/遥测/ledger 开启后的 p99 增量未量化 | 开销基线 + 优化 + OPA/Cedar 评估点 | **已处理（2026-12-24/25）**：本机 8 配置成本表（§2）+ bench-host 8 档开关矩阵与热路径优化（§8），`all-async` seq p99 −3.3%/−1.6% 达 ≤5%；`PolicyEngine` 快照/本地 YAML/OPA/Cedar；P20 复核（`P20-RESULTS.md` §2）：seq p99 +3.0% 达标、conc8 p99 +9.8% 记残留；见 `p5-results/P5-RESULTS.md` |
+| 6 | 真实控制面联调（Envoy/Istio）与影子流量自动化 | P1 | **联调部分已完成（2026-12-26）**：kind + Istio 1.24.2 上 delta ADS/EDS 通、修 2 处口径、Istio 不下发自定义 `DubboxPolicy`（见 `P21-RESULTS.md`）；影子流量仍待真实业务样本（脚手架 `shadow/` + `scripts/nightly.sh` 就绪） | 联调脚本 + 演练报告 | 联调完成；影子流量待样本 |
+| 7 | Dubbo 3.3 Triple 直连桥 | P1 | 现桥走 Dubbo 2.7 `GenericService.$invoke`；3.3 错误体无 `ErrorInfo` | 新桥实现 + 错误码矩阵 | **已处理（2026-12-25/26）**：新可选模块 `dubbox-bridge-dubbo-triple`（schema 驱动 JSON↔protobuf + `GrpcH2Client` + 结构化错误矩阵 16 条）；真实 3.3.8 provider 直连通过 + 真实 3.3.8 consumer 反向（`P18-RESULTS.md`）；延迟验收 **bench-host 复核达标**（`P20-RESULTS.md` §4：handler 16 KiB mean −33.7% / p50 −34.4%，4 KiB mean −31.1%）；见 `p7-results/P7-RESULTS.md` |
 | 8 | WASM 策略沙箱生产化 | P2 | 手写解释器仅 i32 子集（if/else/call），无 loop/memory/gas | 解释器扩展 + 工具链互操作 | **已处理（2026-12-25）**：控制流 block/loop/br/br_table、线性内存 data/load/store/grow、i64、global、导入函数 + 只读宿主 ABI、燃料预算 100k 步（死循环截断失败关闭）、SHA-256 解析缓存；真实 Rust wasm32 策略模块 allow/deny + 宿主 ABI 判定；单次判定 76–211 ns（<1 µs）；新增 14 测试；见 `p8-results/P8-RESULTS.md` |
 | 9 | 三语言 SDK 差分测试与 wire fuzz | P2 | 三语言同跑 17 用例；无随机/属性测试 | 差分 fuzz 套件 + CI 门禁 | **已处理（2026-12-24/25）**：wire fuzz 1000 例 0 差异（§1–§7，修复 6 类容错缺陷）+ 信封 fuzz 1000 例 0 差异（修复 HTTP/2 头值合法性）；CI 步骤 7/8（当时 6/7，P13 在步骤 2 插入 compliance）；见 `p5-results/P5-RESULTS.md`、`p9-results/P9-RESULTS.md` |
-| 10 | 冷启动 / 体积 / 内存与 native-image | P2 | 启动 2–3 ms vs Dubbo ~450 ms；未测 RSS/镜像体积/AOT | 裁剪与 AOT 实验报告 | **已处理（2026-12-25）**：五形态对比（JVM G1/ZGC/Serial、jlink 32 MB、native-image 30.9 MB）；native-image 启动 30 ms（wall 47.8）、RSS 99 MB、64 B p99 −53%，但 256 KiB p99 +330%（无 AES-GCM 硬件加速，`-XX:-UseAES` 对照 +4.1×）→ **不建议**用于 mTLS 大包场景；见 `p10-results/P10-RESULTS.md` |
+| 10 | 冷启动 / 体积 / 内存与 native-image | P2 | 启动 2–3 ms vs Dubbo ~450 ms；未测 RSS/镜像体积/AOT | 裁剪与 AOT 实验报告 | **已处理（2026-12-25/26）**：本机五形态对比（JVM G1/ZGC/Serial、jlink 32 MB、native-image 30.9 MB）；native-image 启动 30 ms（wall 47.8）、RSS 99 MB、64 B p99 −53%，但 256 KiB p99 +330%（无 AES-GCM 硬件加速）→ 负结论；**bench-host Linux/x86 复核**（`P20-RESULTS.md` §5）：默认 `-march=compatibility` 同样退化 +713%，`-march=native` 后 968 µs 持平 JVM、启动 9.9 ms、RSS 99.7 MB → 生产必须显式 `-march=native`；见 `p10-results/P10-RESULTS.md` |
 
 ---
 
@@ -69,8 +69,9 @@
 - **验收**：全开状态下 sequential p99 增量 ≤5%（相对无治理基线）；给出逐项开关成本表；新增策略引擎 SPI 单测。
 - **成本与风险**：低风险；需注意 benchmark 与治理测试都改 `ConformanceServer` 时避免互相污染。
 
-## 6. 真实控制面联调（Envoy/Istio）与影子流量自动化（P1）
+## 6. 真实控制面联调（Envoy/Istio）与影子流量自动化（P1）— 联调已处理（`P21-RESULTS.md`），影子待业务样本
 
+- **结果（2026-12-26，`P21-RESULTS.md`）**：bench-host 上 kind + istioctl 1.24.2 minimal；`XdsEndpointClient` 连真实 istiod（delta ADS :15010）拿到 EDS 端点 `https://10.244.0.6:8080`（acks=1 nacks=0）；修 2 处真实口径（EDS 资源名=Istio cluster 名、`system_version_info` 非数字时间戳串）；删 EndpointSlice → 空 localities（1→0→1）；**Istio 不能下发自定义 `DubboxPolicy`**（回 `removed=[default]`，客户端保 LKG）→ 需独立控制面；E5 四项演练 Go 控制面全通过。影子流量脚手架 `shadow/` + `scripts/nightly.sh` 已就绪，缺真实业务样本。
 - **现状依据**：xDS 客户端只对自写控制面（Go `controlplane-eds`）演练过；真实 Envoy/Istio 的 delta ADS 行为（nonce、TTL、资源版本、NACK 细节）未验证。影子流量只有离线等效演练（15 s × 100 QPS、1,501 请求、0 不一致）。
 - **要回答的问题**：Istio 的 `EnvoyFilter`/`WorkloadEntry` 能否直接下发 `DubboxPolicy`/`ClusterLoadAssignment`？与真实控制面断连/重连/版本回退行为是否一致？影子流量如何做成可重复的 CI 任务？
 - **做法**：① 在 bench-host 上起 kind/k3s + Istio，注册自定义 xDS type URL；② 用真实服务做 24h 影子（回放录制的生产流量样本，至少 3 个服务）；③ 把离线演练脚本化为 `experiments/shadow-drill/run.sh` 并接入 CI（可选 nightly）。
@@ -119,7 +120,7 @@
 
 ## 建议执行顺序
 
-> 进度：1 / 2 / 3 已处理（`p3-results/P3-RESULTS.md`）；**4 / 5 / 9 已处理**（本机等效 + bench-host 实测双路径：`p4-results/P4-RESULTS.md`、`p5-results/P5-RESULTS.md`、`p9-results/P9-RESULTS.md`，bench-host 待办 `p4-results/PENDING-147.md` 已核对闭环）；**7 / 8 / 10 已处理**（`p7-results/P7-RESULTS.md`：延迟验收部分达成；`p8-results/P8-RESULTS.md`：验收全达成；`p10-results/P10-RESULTS.md`：大包负结论）。剩余：6（环境阻塞，无 Docker/k8s）与 bench-host pending 项。
+> 进度（2026-12-26 夜）：**1–10 主题全部处理完毕**（1/2/3 `p3-results/`；4/5 `p4-results/`、`p5-results/` + P20 复核；6 联调 `P21-RESULTS.md`（影子待业务样本）；7/8/10 `p7`/`p8`/`p10` + P20 复核；9 `p9-results/`）。bench-host 待办 `p4-results/PENDING-147.md` 除 P9/P10 外全部闭环；无阻塞项。
 
 1. **先做 1 + 2（一起设计）**：大包直写与发送流控共用 `Writer` 改造，一次回归 KernelBench + E6 v2。
 2. **再做 3**：流式语义是内核协议面最后一块短板，做完 conformance 可扩到 21+ 用例。

@@ -126,8 +126,8 @@ Dubbo 的臃肿 = **九年的功能叠加 × 无限兼容窗口 × 进程内治�
 
 | 指标 | Dubbo 3.3 现状 | Dubbox 预算 | 结果 |
 |---|---|---|---|
-| 主代码行 | 331,080 | ≤ 20,000（内核） | 当前全仓 16,543 行 Java（108 文件，含可选模块，13 模块；2026-12-26 spec 0.8） |
-| 构建模块 | 121 个 POM | ≤ 15 个 | 11 个 |
+| 主代码行 | 331,080 | ≤ 20,000（内核） | 当前全仓 17,539 行 Java（110 文件，含可选模块，13 模块；2026-12-26 spec 0.9） |
+| 构建模块 | 121 个 POM | ≤ 15 个 | 13 个子模块 + 根 POM（14 个 POM） |
 | 扩展点 | 102 个 SPI | ≤ 12 个 | 设计上限 12 |
 | core 运行时传递依赖 | 数十个 | 0（仅 JDK） | 达成 |
 | 配置来源层数 | 6 + 动态 + 3 层 Scope | 2 + 1 | 设计达成 |
@@ -184,8 +184,8 @@ Dubbo 的臃肿 = **九年的功能叠加 × 无限兼容窗口 × 进程内治�
 | **P1 生产就绪** | 安全、可观测、外置治理闭环 | ✅ mTLS/SPIFFE、LKG、RetryBudget、xDS 策略 + EDS、OTLP HTTP/gRPC、影子演练（`../P1-RESULTS.md`、`../P1.3-RESULTS.md`） |
 | **P2 生态** | 多语言与 Agent 闭环 | ✅ TS/Go SDK、三语言 conformance、`dubbox-agent`（MCP/A2A）、schema registry、迁移桥（2.7）、WASM 原型（`../p2-results/P2-RESULTS.md`） |
 | **P3 内核深水区** | 大包、流控、全双工流式、gRPC 互操作 | ✅ 交付并实测（含 256 KiB 内容未达标与后续归因，`../p3-results/`） |
-| **P4–P10 后续方向** | 跨机 RTT/TLS 公平、治理热路径、WASM 生产化、三语言差分 fuzz、冷启动/native-image、Dubbo 3.3 Triple 直连桥 | 除主题 6（Envoy/Istio，环境阻塞）外均已有结果；详见 `../ROADMAP.md` 与 04/05 文档 |
-| **P11–P13 下一阶段方向** | HTTP/2 抗 DoS 加固、规范洁净室复现、规范↔实现符合性矩阵 | ✅ 主题 11/12/13 已处理（`../p11-results/P11-RESULTS.md`、`../p12-results/P12-RESULTS.md`）：规范 0.5、矩阵 36/36 covered、隔离代理洁净室 22/22；主题 14–19 见 `../ROADMAP-NEXT.md` |
+| **P4–P10 后续方向** | 跨机 RTT/TLS 公平、治理热路径、WASM 生产化、三语言差分 fuzz、冷启动/native-image、Dubbo 3.3 Triple 直连桥 | 均已有结果（含 bench-host 复核）；主题 6 Envoy/Istio 也已联调（真实 istiod 1.24.2）；详见 `../ROADMAP.md`、`../P20-RESULTS.md`、`../P21-RESULTS.md` 与 04/05 文档 |
+| **P11–P13 下一阶段方向** | HTTP/2 抗 DoS 加固、规范洁净室复现、规范↔实现符合性矩阵 | ✅ 主题 11/12/13 已处理（规范 0.9、矩阵 61/61 covered、隔离代理洁净室 22/22）；主题 14–19 均已推进（14/16/17 完成、15 部分、18 直连、19 大部分），见 `../ROADMAP-NEXT.md` 与 05 文档 |
 
 > 下一步、未闭环项与 bench-host pending 的完整清单见 [05-verification-and-roadmap.md](05-verification-and-roadmap.md)。
 

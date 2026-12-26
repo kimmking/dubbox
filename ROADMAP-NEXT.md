@@ -1,23 +1,23 @@
-# 下一阶段研究方向（主题 11–19）· 2026-12-25 调研（状态更新至 2026-12-26）
+# 下一阶段研究方向（主题 11–19）· 2026-12-25 调研（状态更新至 2026-12-26 夜：全部本机可闭环项收尾）
 
-依据：调研基线为 2026-12-25（HEAD `69cbc62`），主题 11–13 结果已更新至 2026-12-26（规范 0.6 / Java 244/244 / 符合性矩阵 48/48 covered）；本机探测 bench-host 仍不可达（ping 超时），故所有依赖 bench-host 的复核项保持 `pending`（见 `p4-results/PENDING-147.md`），本文只列**本机可闭环**或**本机可先行**的课题。
+依据：调研基线为 2026-12-25（HEAD `69cbc62`）；主题 11–19 结果已更新至 2026-12-26（规范 **0.9** / Java **332/332** / 符合性矩阵 **61/61 covered** / CI **11/11**）。bench-host 于 2026-12-26 恢复并完成全部复核（`P20-RESULTS.md`、`P21-RESULTS.md`），`p4-results/PENDING-147.md` 仅剩 P9/P10 真实影子流量。
 
-ROADMAP 1–10 主题除 6（Envoy/Istio，环境阻塞）外均已处理；剩余未闭环项集中在三类：
-① P1 上线门槛（抗 DoS 默认值只写进规范、未落实现；真实控制面与影子流量）；② P-1 退出条件（未参与设计的工程师 1 天写出互通 server，未验证）；③ 遗留性能/规范工程项（客户端 TLS 传输层、尾延迟观察项、规范未定项）。
+ROADMAP 1–10 主题均已处理（主题 6 Envoy/Istio 已联调）；主题 11–19 中 14/16/17 完成、15 部分（conc8 +9.8% 残留）、18 直连矩阵完成、19 除 Go/TS 第三服务端外完成。剩余未闭环项均需外部条件：
+① P1 上线门槛（3 个内部服务 2 周真实影子流量）；② P-1 退出条件（真实未参与设计的工程师 1 天写出互通 server，GA-24）；③ 生态/部署残余（主题 16 跨副本/KMS、主题 18 ZK/Nacos 与流式反向桥、主题 19 Go/TS 第三服务端、TinyGo/OPA 互操作、非阻塞 SSLEngine 管线）。
 
 ## 总览
 
 | # | 主题 | 优先级 | 现状锚点 | 预计产出 | 依赖 |
 |---|---|---|---|---|---|
-| 11 | HTTP/2 攻击面与资源耗尽评估（DoS 安全基线） | P0 | 规范 §2 规则 4 要求「单连接并发流上限默认 100（抗 DoS，不受策略放宽）」，`H2Server` **未实现**；无 `SETTINGS_MAX_CONCURRENT_STREAMS` / `MAX_HEADER_LIST_SIZE`；`CONTINUATION` 直接断连；请求体累计无上限 | **已处理（2026-12-25；合并 P12 后当前 230/230）**：8 类攻击 before/after 实测（修改前全部无拦截，修改后全部 GOAWAY/RST 合规拒绝）；`H2HardeningTest` 11 新增、本阶段 Java 229/229（当前全仓 230/230）；spec 0.4 §2 规则 5；见 `p11-results/P11-RESULTS.md` | 本机已闭环；bench-host 复核 pending |
+| 11 | HTTP/2 攻击面与资源耗尽评估（DoS 安全基线） | P0 | 规范 §2 规则 4 要求「单连接并发流上限默认 100（抗 DoS，不受策略放宽）」，`H2Server` **未实现**；无 `SETTINGS_MAX_CONCURRENT_STREAMS` / `MAX_HEADER_LIST_SIZE`；`CONTINUATION` 直接断连；请求体累计无上限 | **已处理（2026-12-25）**：8 类攻击 before/after 实测（修改前全部无拦截，修改后全部 GOAWAY/RST 合规拒绝）；`H2HardeningTest` 11 新增；spec 0.4 §2 规则 5；bench-host 复核完成（`P20-RESULTS.md` 修 gRPC 4 MiB 帧前缀回归）；见 `p11-results/P11-RESULTS.md` | 已闭环 |
 | 12 | 规范洁净室复现实验（P-1 退出条件） | P0 | 退出条件「未参与设计的工程师 1 天内写出互通 server」未验证；`dubbox-schema-hash` 定义与实现不一致、conformance Echo 服务无 proto/descriptor 集 | **已处理（2026-12-26）**：隔离代理仅读 `spec/` 用 Node 标准库实现 `experiments/p12-cleanroom/server.mjs`，中立 `runner.py` 22/22 PASS；`SPEC-GAPS.md` 25 条（16 已修 / 4 文档待修 / 5 需设计决策）；spec 0.5；Echo `echo.proto`/`echo.pb`；符合性矩阵 36/36；见 `p12-results/P12-RESULTS.md` | 本机闭环（代理非真人，真人复验仍待 GA-24） |
 | 13 | 规范 ↔ 实现符合性矩阵（compliance matrix） | P1 | 规范 39 处 MUST（含 5 处 MUST NOT）无到代码/测试的映射；已发现 §2 规则 4 未执行、§8 仍写「14 个用例」而 `cases.json` 已 22 | **已处理（2026-12-25；P12 后 36/36 covered）**：`spec/compliance.json` 36 条（P11 阶段 34 covered / 1 partial / 1 gap；P12 关闭 C09/C33 后 **36/36 covered**），`compliance_check.py` + `ci.sh` 步骤 2 门禁上线；F1/F2/F3/F5 关闭 | 本机已闭环 |
 | 14 | 客户端 `H2TlsClient`（SSLEngine）与服务端 TLS 写合并 | P1 | **已完成**：本机 `P14` + bench-host `P20` §1（并修连接池缺陷）：4 场景全胜（64 B mean −61%/p99 −56%；256 KiB mean −26.4%/−24.2%） | 残余仅非阻塞 SSLEngine 管线 | 完成 |
 | 15 | 尾延迟收敛：治理 concurrent8 +10.5% 与 10 ms RTT 尖刺 | P1 | 已改每线程 64 条批量入队（`P15`）；bench-host 复核 `P20` §2：seq p99 +3.0% 达标、conc8 +9.8% 未达（同机跨轮 ±9.8%，无判别力） | 剩余：concurrent8 p99 需长稳/独立复核；10 ms netem 尖刺仍未归因（P4 §4.4 观察项） | 残留 |
-| 16 | 控制面规范与预算令牌签发（spec 0.6 已定验签；剩余签发端点/轮换） | P1 | §5 已在 spec 0.6 定 `exp`/`kid`/HMAC-SHA256/±30s/`DUBBOX_BUDGET_INVALID` 与固定向量（GA-16 关闭）；签发端点（请求/响应/授权/审计）、密钥轮换与跨副本扣减存储未实现 | 控制面签发 Schema + 参考实现 + 轮换演练 | 本机可闭环 |
-| 17 | WASM 拦截器主路径接入与恶意模块健壮性 | P2 | `H2Server.interceptor(...)` 接入点已有但主路径未默认装配；解释器不支持 f32/f64、table/call_indirect、bulk-memory；无恶意模块矩阵 | 主路径开关 + 延迟成本表 + 恶意模块失败关闭测试 + 宿主 ABI 入规范 | 本机可闭环 |
-| 18 | 反向互操作与发现集成（Dubbo 3.3 consumer → Dubbox；ZK/Nacos） | P2 | 主题 7 只做 Dubbox 桥 → Dubbo provider 单向；Dubbo 3.3 Triple 客户端调 Dubbox 服务端未验证；ZK/Nacos 发现未验证（P2 已知边界） | 双向互通矩阵 + 发现热更新实验 | 本机可做直连；ZK/Nacos 需外部组件 |
-| 19 | 生态一致性：ProtoJson conformance、三语言 SDK 对等、MCP/A2A 官方对端 | P2 | `ProtoJson` 为 proto3 子集（未对 protobuf JSON 官方用例）；Go/TS 与 Java 能力矩阵未成表；`dubbox-agent` 只对自测 | conformance 套件 + 对等表 + 官方客户端互操作报告 | 本机可闭环 |
+| 16 | 控制面规范与预算令牌签发（spec 0.6 已定验签；剩余签发端点/轮换） | P1 | §5 已在 spec 0.6 定 `exp`/`kid`/HMAC-SHA256/±30s/`DUBBOX_BUDGET_INVALID` 与固定向量（GA-16 关闭） | **已处理（2026-12-26，spec 0.8，`P16-RESULTS.md`）**：§5.1 签发端点 + §5.2 密钥轮换；`dubbox-controlplane` 参考实现 16 测试 + 端到端轮换演练；残余仅跨副本扣减/KMS 分发 | 残余需外部存储 |
+| 17 | WASM 拦截器主路径接入与恶意模块健壮性 | P2 | `H2Server.interceptor(...)` 接入点已有但主路径未默认装配；无恶意模块矩阵 | **已处理（2026-12-26，spec 0.9 附录 B，`P17-RESULTS.md`）**：9 处缺陷失败关闭 + 矩阵 13 + fuzz 20k + 成本表（allow-all p50 42 ns）+ 宿主 ABI 入规范；残余 TinyGo/OPA 互操作 | 残余需外部工具链 |
+| 18 | 反向互操作与发现集成（Dubbo 3.3 consumer → Dubbox；ZK/Nacos） | P2 | 主题 7 只做 Dubbox 桥 → Dubbo provider 单向；Dubbo 3.3 Triple 客户端调 Dubbox 服务端未验证；ZK/Nacos 发现未验证 | **直连矩阵已处理（2026-12-26，`P18-RESULTS.md`）**：真实 Dubbo 3.3.8 consumer 经 `tri://` 调 Dubbox 7 用例（echo/跨帧/错误映射/grpc-timeout/mTLS/TLS 轻量路径）；`GrpcH2Client` 补 TLS/ALPN h2 | 残余 ZK/Nacos 与流式反向桥需外部组件 |
+| 19 | 生态一致性：ProtoJson conformance、三语言 SDK 对等、MCP/A2A 官方对端 | P2 | `ProtoJson` 为 proto3 子集；Go/TS/Rust 对等未成表；`dubbox-agent` 只对自测 | **大部分已处理（2026-12-26，`P19-RESULTS.md`、`SDK-PARITY.md`）**：ProtoJson 官方对照 7 用例；四语对等表 + Go/TS 预算验签；Rust SDK + Rust 服务端；官方 MCP TS SDK 1.32.3 / A2A JS SDK 1.3.0 各 7/7（修 Agent Card `preferredTransport`）；残余仅 Go/TS 第三服务端 | 残余可按需 |
 
 ---
 
@@ -92,20 +92,21 @@ ROADMAP 1–10 主题除 6（Envoy/Istio，环境阻塞）外均已处理；剩�
 - **验收**：恶意模块全拒绝且不抛未受检异常 ✔；成本表 ✔（<0.2%）；新增测试 15 ✔；fuzz 接入 CI ✔ → CI **11/11**、Java **312/312**。
 - **残余（可选）**：TinyGo / OPA wasm 产物互操作（需外部工具链）；有状态模块需每调用克隆实例（未做，文档注明须无状态）。
 
-## 18 · 反向互操作与发现集成（**直连矩阵已处理 2026-12-26，见 `P18-RESULTS.md`；ZK/Nacos 与延迟复测待外部条件**）
+## 18 · 反向互操作与发现集成（**直连矩阵已处理 2026-12-26，见 `P18-RESULTS.md`；桥延迟复测已随 P20 完成；ZK/Nacos 与流式反向桥待外部条件**）
 
 - **已完成（直连反向矩阵，7 用例全过）**：真实 Dubbo 3.3.8 Triple consumer（`ReferenceConfig` 直连 `tri://` + 生成的 `BridgeEcho` stub）→ Dubbox `H2Server`：echo / 20k 字符跨帧 / 错误映射 / `grpc-timeout`→`CallContext.deadlineMs` / mTLS 端点 / `GrpcTripleClient` 的 TLS 轻量 h2 路径（≤32 KiB）与 >32 KiB 回落 JDK；`GrpcH2Client` 补 **TLS/ALPN h2**（`GrpcH2Client(host, port, SSLContext)`，此前仅 h2c）。
 - **测试隔离坑（已记）**：同 JVM 多个 Dubbo 测试须用 `DubboBootstrap.newInstance()` + `reset(false)`，**不能** `destroy()`（否则 `ApplicationModel is destroyed`），也不能换 `ApplicationConfig` 名称（`Duplicate Configs`）。
-- **剩余**：① ZK/Nacos 发现集成（本机无 Docker/ZK/Nacos，需外部组件）；② 桥延迟基准同口径复测（本机 load 3–6 噪声 ±60%，待 bench-host 随 P6 复核）；③ 流式（Dubbo 3.3 服务端流/双向流经 Triple 反向桥未做，`GrpcTripleClient` 仅 unary）；④ 经真实注册中心的 Dubbo consumer（非直连）未做。
+- **剩余**：① ZK/Nacos 发现集成（本机无 Docker/ZK/Nacos，需外部组件）；② ~~桥延迟基准同口径复测~~ 已随 P20 完成（`P20-RESULTS.md` §4：handler 16 KiB mean −33.7%）；③ 流式（Dubbo 3.3 服务端流/双向流经 Triple 反向桥未做，`GrpcTripleClient` 仅 unary）；④ 经真实注册中心的 Dubbo consumer（非直连）未做。
 
-## 19 · 生态一致性（P2；**Rust SDK 已交付 2026-12-26**）
+## 19 · 生态一致性（P2；**Rust SDK + 官方 MCP/A2A 互操作均已交付 2026-12-26**）
 
 - **要回答的问题**：`ProtoJson` 与 protobuf 官方 JSON mapping（默认值、未知字段、oneof、map、well-known types、int64 字符串边界）差多少？Go/TS/Rust SDK 相对 Java 缺哪些能力（预算令牌校验、重试预算、策略限额预检、遥测、grpc-web/connect 形态）？`dubbox-agent` 的 MCP/A2A 端点对官方客户端是否互通？
 - **已完成（Rust 主线，见 `rust-sdk-design.md` / `RUST-SERVER-RESULTS.md`）**：第四语言 `sdks/rust`（源码 1,282 行 + 测试 797 行 + 服务端 `bin/server.rs`）：`unary`/`stream`/`new_stream`/`call`、§4.4 容错读取、预算令牌验签 `budget::parse` 与 golden 向量逐字节一致；26 测试全绿；`dubbox-wire-diff`/`dubbox-fuzz-runner` 接入既有门禁（四语 wire 60 例 0 偏差 / 信封 200 例 0 差异）；CI 扩为 9 步（步骤 9 `rust sdk`）。
 - **已完成（对等补齐）**：② 四语能力对等表 `SDK-PARITY.md`（四语在信封/流式/错误归一化/幂等键/预算验签/两套 fuzz 全对等；治理链仅 Java 内核属设计边界）；Go/TS 各补 `ParseBudget`/`parseBudget`（golden 向量逐字节 + 4 类 cause，Go +2 测试、TS +3 测试）。
 - **新增（Rust 服务端）**：第三种独立服务端实现 `dubbox-server`（`h2::server`），对 `runner.py` 28/28 PASS、对 Rust 客户端 mTLS 18/18；CI 10 步。
 - **已完成（ProtoJson 官方对照，见 `P19-RESULTS.md`）**：`ProtoJsonOfficialDiffTest` 7 用例（`JsonFormat` 4.35.0 仅 test scope）——标量/枚举+嵌套+repeated+map/lowerCamel/base64/未知字段拒绝 5 项与官方**逐字节一致**；差异量化留档（int64 输出数字、默认值输出、字段名输出 proto 原名、WKT 未支持）。测试总数 288 → **295**。
-- **剩余**：③ 官方 MCP 客户端（TS SDK）+ A2A 规范校验器对端测试 `dubbox-agent`（需外部依赖包）；④ 第三服务端（Go/TS）未做（Rust 已覆盖第二服务端语言）。
+- **已完成（③ 官方 MCP/A2A 客户端互操作，2026-12-26，见 `P19-RESULTS.md` §3）**：`experiments/official-agent-interop/` 用官方 `@modelcontextprotocol/sdk` 1.32.3（Streamable HTTP）与官方 `@a2a-js/sdk` 1.3.0（v0.3 兼容层）各 7/7 检查通过；**并修 1 个真实缺陷**：Agent Card `preferredTransport` 误写 `HTTP+JSON`（`A2aServer` 实际是 JSON-RPC 2.0）→ 官方 SDK `No compatible transport found` → 改为 `JSONRPC`（含 E4 Go 生成器与 golden 同步 + `AgentViewsTest` 防回归）。
+- **剩余**：④ 第三服务端（Go/TS）未做（Rust 已覆盖第二服务端语言）。
 - **验收**：JSON conformance 通过率 ≥95% 或列明不支持项；SDK 对等表缺口关闭或有书面豁免；官方客户端互通报告。
 - **成本与风险**：低；工作量分散。
 
@@ -132,13 +133,13 @@ A 组 10 项设计决策（spec 0.6）、B 类 8 项工程残余（spec 0.7）�
 | 1 | **GA-24 · 真人洁净室复验** | P0（P-1 退出条件） | 隔离代理 22/22 已证明规范自洽，但退出条件写的是「**未参与设计的工程师 1 天**」；目前是唯一靠真人才能关闭的 P-1 项 | 找 1 位未参与 Dubbox 的工程师仅读 `spec/` 计时实现，中立 `runner.py` 28/28 PASS，记录真实卡点 | 需协调真人 |
 | 2 | **C1 · 3 个内部服务 × 14 天真实影子流量** | P0（GA 退出条件） | 脚手架、脱敏、门槛、nightly 已全就绪，仅缺真实业务接入；14 天是日历窗口，**越早启动越早闭环** | 填 `shadow/services.json` → tap 抓包 → `scripts/nightly.sh` 每日回放 → 14 天全门槛 PASS 报告签字 | 业务侧 3 服务 + 14 天 |
 | 3 | **16 残余 · 跨副本预算扣减存储与 KMS 分发** | P1 | spec 0.8 已闭环签发/轮换/审计本地实现；跨副本共享扣减（Redis/DB）、KMS/HSM 密钥下发、审计集中化尚为部署侧空白 | 共享存储扣减参考实现 + 并发一致性用例；密钥由 KMS 注入/轮换演练；控制面端点 TLS/限流 | 外部存储/组件 |
-| 4 | **15 残余 · bench-host 复核**（本机已改，`P15-RESULTS.md`） | P1（待机） | 本机入队路径已改每线程 64 条批量聚合（96–153 → 85–99 ns/rec、零丢弃），但本机 load 3–6 致端到端 p99 噪声 ±60%，**≤5% 判定无法在本机做** | bench-host 恢复后 `run-p5-governance.sh`（96 行开关矩阵）+ `run-p4-rtt-tls.sh`（10 ms netem）复核 | 仅 bench-host |
+| 4 | ~~15 残余 · bench-host 复核~~ **已完成（`P20-RESULTS.md` §2）** | P1 | 复核结论：seq p99 **+3.0% 达标**、conc8 p99 **+9.8% 未达**（同机跨轮 ±9.8%，12-25 为 −3.3%，无判别力 → 记残留不再追改）；10 ms netem 尖刺仍为 P4 观察项 | — | 残留（需独立长稳机） |
 | 5 | ~~14 · 客户端 `H2TlsClient` 与服务端 TLS 写合并~~ | P1 | **已完成（2026-12-26，`P14-RESULTS.md`）**：`H2TlsClient`+`H2TlsTransport` 直连 TLS/ALPN h2；64 B mean −60%/p99 −74%，256 KiB seq mean −26.4%；`H2TlsClientTest` 9 用例 → 328/328 | 残余仅非阻塞 `SSLEngine` 管线与 bench-host 复核（pending） | — |
-| 6 | **18 残余 · ZK/Nacos 发现 + 桥延迟复测** | P2 | 直连反向矩阵已闭环（`P18-RESULTS.md`，7 用例）；剩 ZK/Nacos（需外部组件）、流式反向桥、桥延迟同口径复测（bench-host） | 发现热更新实验、流式反向桥、延迟基准 | 外部组件 / bench-host |
+| 6 | **18 残余 · ZK/Nacos 发现 + 流式反向桥** | P2 | 直连反向矩阵已闭环（`P18-RESULTS.md`，7 用例）；桥延迟复测已随 P20 完成（`P20-RESULTS.md` §4）；剩 ZK/Nacos（需外部组件）、流式反向桥、经注册中心 consumer | 发现热更新实验、流式反向桥 | 外部组件 |
 | 7 | ~~17 · WASM 拦截器主路径接入与恶意模块健壮性~~ | P2 | **已完成（2026-12-26，`P17-RESULTS.md`）**：9 处缺陷修复 + 13 矩阵 + fuzz 20k + spec 0.9 附录 B + CI 步骤 11 | 残余仅 TinyGo/OPA 互操作（需外部工具链） | — |
-| 8 | **19 残余 · 生态一致性（Rust SDK 已完成）** | P2 | Rust SDK 已完成（26 测试、四语 fuzz、CI 9 步）；剩 `ProtoJson` 官方用例、四语能力对等表、官方 MCP/A2A 客户端互操作 | `ProtoJson` 官方用例 ≥95%、四语能力矩阵与缺口、官方 MCP/A2A 客户端互操作 | 本机可闭环 |
+| 8 | ~~19 残余 · 生态一致性~~ **已完成（`P19-RESULTS.md`）** | P2 | Rust SDK + Rust 服务端、ProtoJson 官方对照 7 用例、四语能力对等表、**官方 MCP TS SDK / A2A JS SDK 各 7/7**（修 Agent Card `preferredTransport` 缺陷） | 残余仅 Go/TS 第三服务端（非 GA 门槛，按需） | — |
 
-**建议启动顺序**：**1 + 2 并行启动**（真人复验 + 14 天影子流量都是「等人/等日历」的项，越早越好）；本机可做的**只剩 5 · 主题 14（客户端 `H2TlsClient` + 服务端 TLS 写合并）**——这是传输层最大一处改动，做完客户端 JFR 23.5% 的大头就有对冲；**3** 与 **6（ZK/Nacos）** 视外部存储/组件可得性插入；**8 的官方 MCP/A2A 客户端互操作**需外部 SDK 包。bench-host 恢复后仍按 `p4-results/PENDING-147.md` 顺序先跑 pending 复核（含 15 的 ≤5% 判定与 18 的桥延迟复测）。
+**建议启动顺序（2026-12-26 夜更新）**：**1 + 2 并行启动**（GA-24 真人复验 + 14 天真实影子流量都是「等人/等日历」的项，越早越好）；本机与 bench-host 可闭环项至此**全部收尾**（主题 11–19 中 14/16/17 完成、15 部分残留、18 直连+延迟复测完成、19 除 Go/TS 第三服务端外完成；P1–P8/P11–P13 bench-host 复核全部完成）；**3 · 16 残余（跨副本/KMS）** 与 **6 · 18 残余（ZK/Nacos/流式反向桥）** 视外部存储/组件可得性插入；**8 · 19 残余（Go/TS 第三服务端）** 可按需做。`p4-results/PENDING-147.md` 仅剩 P9/P10 影子流量。
 
 > 本轮不新增「HTTP/3 传输实现」为 GA 前置：`dubbox-transport-h3` 已固化附录 A 映射契约，QUIC/QPACK 需独立依赖与真实 h3 对端互通数据，列为主题 19 之后的独立课题。
 

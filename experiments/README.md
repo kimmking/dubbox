@@ -31,12 +31,24 @@
 
 ```
 experiments/
-  README.md          本文件（排序、口径、结果索引）
-  e1-interop/        E1：protobuf + grpc-go 服务端 + connect-go 客户端 + 信封校验
-  e5-xds/            E5：delta xDS 控制面 + 客户端（热更新 / fail-static）
-  e2-perf/           E2：JDK-only h2 unary 与 grpc-java 同机对照
-  e4-agent/          E4：proto → MCP tools / A2A Agent Card + LLM 调用 + 预算超限
-  e3-migration/      E3：Dubbo 3.3 Triple 服务 + connect 客户端零改码调用
+  README.md                本文件（排序、口径、结果索引）
+  e1-interop/              E1：protobuf + grpc-go 服务端 + connect-go 客户端 + 信封校验
+  e5-xds/                  E5：delta xDS 控制面 + 客户端（热更新 / fail-static）
+  e2-perf/                 E2：JDK-only h2 unary 与 grpc-java 同机对照
+  e4-agent/                E4：proto → MCP tools / A2A Agent Card + LLM 调用 + 预算超限
+  e3-migration/            E3：Dubbo 3.3 Triple 服务 + connect 客户端零改码调用
+  e6-dubbo-perf/           E6：与 Dubbo 3.3 对照基准 + P4/P5 脚本（netem / 治理矩阵）
+  e7-coldstart/            P10：冷启动 / jlink / native-image 矩阵
+  governance-bench/        主题 5：治理热路径本机基准
+  h2-dos/                  主题 11：HTTP/2 DoS 攻击 before/after
+  p3-grpc-interop/         P3：gRPC-Java / gRPC-Go 对端互操作与流式基准
+  p12-cleanroom/           主题 12：隔离代理洁净室 Node 服务端 + SPEC-GAPS
+  rtt-proxy/               主题 4：用户态 RTT 延迟代理
+  shadow-drill/            影子流量离线演练
+  triple-bridge/           P7：Dubbo 2.7 泛化桥 vs 3.3 Triple 桥基准
+  wasm-policy/             主题 8/17：Rust 策略模块源码与 WASM 基准
+  istio-xds/               主题 6/P8：真实 Istio 1.24.2（kind）delta ADS/EDS 联调
+  official-agent-interop/  主题 19：官方 MCP TS SDK / A2A JS SDK 客户端互操作
 ```
 
 每个实验目录包含：源码、`run.sh`（可复现）、`results/`（原始输出与结论）。

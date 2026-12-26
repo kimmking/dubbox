@@ -123,11 +123,13 @@ bench-host，OpenJDK 21，3 轮中位（seq 20000 / conc8 8×3000）：
 - **流式吞吐（3 轮中位，dubbox vs grpc-java）**：4 KiB 211.2 vs 221.9（**95.2%**）；64 KiB 555.9 vs 572.2（**97.2%**）；1 MiB 667.0 vs 745.7（**89.4%**）→ ≥80% 达标。
 - **修的真实回归**：主题 11 的 `DEFAULT_MAX_MESSAGE_BYTES = 4 MiB` 把 gRPC 4 MiB 消息（HTTP 请求体 4MiB+5 前置帧头 = 4194309 B）误拒为 `DUBBOX_MESSAGE_TOO_LARGE`（12-24 旧结果该档 PASS）。修法：单消息上限约束**消息体**，gRPC 兼容形态扣 5 字节帧前缀（新增 `maxRequestBodyBytes`/`messageBodyBytes`）；`actual_bytes` 仍报原始请求体字节（基准 4194309）。新增 `GrpcCompatTest.grpcMessageAt4MiBExcludingFramePrefixIsAcceptedAndOverIsRejected`。**Java 329 → 330/330**。
 
-## 9. 仍 pending（bench-host 有但未做）
+## 9. 仍 pending / 残留（bench-host 有但未做或不做）
 
-- **P8 真实 Envoy/Istio 控制面联调**（kind/k3s + Istio）：bench-host 有 Docker，已拉 `kindest/node:v1.31.0`、`envoyproxy/envoy:v1.31-latest` 与 `kind v0.24.0` 二进制，但本轮未起集群（耗时/复杂度）；四演练（v1→v2 热更新 / stale NACK / removed 清空 / `kill -9` fail-static）未跑。
-- **P9/P10 影子流量**：需 3 个真实服务样本与 2 周日历。
+- **P8 真实 Envoy/Istio 控制面联调**：**当日已补做**（2026-12-26 19:20 起，见 `../P21-RESULTS.md`：kind + Istio 1.24.2 minimal，真实 istiod delta ADS/EDS 通、修 2 处口径、Istio 不下发自定义 `DubboxPolicy`；E5 四项演练 Go 控制面全通过）。
+- **P9/P10 影子流量**：需 3 个真实服务样本与 2 周日历（脚手架 `shadow/` 与 `scripts/nightly.sh` 已就绪）。
 - **主题 15 concurrent8 p99 +9.8%**：无判别力（同机跨轮 ±9.8%，12-25 为 −3.3%）；不再追改。
+- **主题 14 非阻塞 `SSLEngine` 管线**：可选项（当前收益已达标）。
+- **10 ms netem concurrent8 尖刺**：P4 §4.4 观察项，需真实跨机复核。
 
 ## 10. 复核命令（bench-host 上）
 

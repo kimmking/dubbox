@@ -1,0 +1,31 @@
+{
+  "mcp": {
+    "exit_ok": true,
+    "all_checks_pass": true,
+    "checks": {
+      "initialize + session": true,
+      "tools/list 3 unary tools": true,
+      "tools/call GetOrder -> PAID": true,
+      "tools/call CreateOrder (write, host-generated idempotency key) -> CREATED": true,
+      "tools/call Fail -> machine-readable Dubbox error body in isError result": true,
+      "tools/call unknown tool -> UNKNOWN_TOOL error result": true,
+      "session close (DELETE /mcp)": true
+    },
+    "errors": []
+  },
+  "a2a": {
+    "exit_ok": true,
+    "all_checks_pass": true,
+    "checks": {
+      "agent card discoverable via /.well-known/agent-card.json (v0.3 legacy card translated)": true,
+      "transport auto-selected from agent card (JSONRPC)": true,
+      "getAgentCard returns same card": true,
+      "message/send GetOrder -> completed task with PAID artifact": true,
+      "message/send Fail -> failed task carrying Dubbox error body": true,
+      "tasks/get returns completed task by id": true,
+      "tasks/cancel on terminal task rejected as expected": true
+    },
+    "errors": []
+  },
+  "pass": true
+}

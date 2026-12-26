@@ -45,20 +45,24 @@ Dubbo 的经验是：一旦治理规则可以写在进程内，它就会不断�
 
 ## 2.2 模块与行数预算
 
-| 模块（artifact） | 职责 | 预算 | 当前主代码（2026-12-26） | 依赖纪律 |
+| 模块（artifact） | 职责 | 预算 | 当前主代码（2026-12-26，spec 0.9） | 依赖纪律 |
 |---|---|---|---|---|
-| `dubbox-core` | Client / Server / Call / CallContext / Interceptor / 信封校验 / 一次尝试状态机 / 治理执行点 | ≤ 6,000 | 2,788 行 / 49 文件 | 仅 JDK，0 第三方运行时依赖 |
+| `dubbox-core` | Client / Server / Call / CallContext / Interceptor / 信封校验 / 一次尝试状态机 / 治理执行点 | ≤ 6,000 | 3,167 行 / 52 文件 | 仅 JDK，0 第三方运行时依赖 |
 | `dubbox-codec-proto` | Protobuf 编解码、schema-hash、JSON 映射 | ≤ 3,000 | 124 行 / 2 文件 | 仅 `protobuf-java`（设计内唯一例外） |
-| `dubbox-transport-http` | 手写 HTTP/2 服务端（帧/HPACK/流控/流式/抗 DoS 限额）、JDK HttpClient 客户端、`GrpcH2Client` | ≤ 4,000 | 3,959 行 / 11 文件 | 仅 JDK，不引入 Netty |
-| `dubbox-resolver-xds` | delta xDS 客户端（`DubboxPolicy` 与 EDS `ClusterLoadAssignment`） | ≤ 3,000 | 684 行 / 4 文件 | 独立可选依赖（envoy proto / gRPC 仅在此模块） |
-| `dubbox-telemetry-otel` | OTLP/HTTP JSON 指标导出 | ≤ 1,500 | 279 行 / 1 文件 | 仅 JDK HttpClient |
+| `dubbox-transport-http` | 手写 HTTP/2 服务端（帧/HPACK/流控/流式/抗 DoS 限额）、`H2TlsClient` / JDK HttpClient 客户端、`GrpcH2Client` | ≤ 4,000（已超预算，见下） | 5,622 行 / 15 文件 | 仅 JDK，不引入 Netty |
+| `dubbox-transport-h3` | 附录 A HTTP/3 映射契约（资料性，无 QUIC/QPACK） | 独立可选 | 98 行 / 1 文件 | 仅 JDK + core |
+| `dubbox-controlplane` | 预算令牌签发 / 授权 / 审计 / 密钥轮换（spec 0.8 §5.1/§5.2） | 不计内核预算 | 932 行 / 6 文件 | 仅 JDK + core + transport-http |
+| `dubbox-resolver-xds` | delta xDS 客户端（`DubboxPolicy` 与 EDS `ClusterLoadAssignment`） | ≤ 3,000 | 728 行 / 4 文件 | 独立可选依赖（envoy proto / gRPC 仅在此模块） |
+| `dubbox-telemetry-otel` | OTLP/HTTP JSON 指标导出 + Prometheus 文本 | ≤ 1,500 | 453 行 / 2 文件 | 仅 JDK HttpClient |
 | `dubbox-telemetry-otel-grpc` | OTLP/gRPC `:4317` + `CallRecord` → Span/Log 桥接 | ≤ 1,500 | 619 行 / 4 文件 | 独立可选；唯一带 gRPC 依赖的模块 |
-| `dubbox-agent` | descriptor → MCP tools / A2A Agent Card、MCP stdio 与 Streamable HTTP、A2A 任务协议 | ≤ 2,500 | 2,142 行 / 7 文件 | 只读 schema 与信封；无第三方依赖 |
-| `dubbox-schema-registry` | descriptor → `schema-hash` 注册、breaking 门禁、注释 lint、CLI | 独立可选 | 621 行 / 3 文件 | 零第三方依赖 |
+| `dubbox-agent` | descriptor → MCP tools / A2A Agent Card、MCP stdio 与 Streamable HTTP、A2A 任务协议 | ≤ 2,500 | 2,144 行 / 7 文件 | 只读 schema 与信封；无第三方依赖 |
+| `dubbox-schema-registry` | descriptor → `schema-hash` 注册、breaking 门禁、注释 lint、CLI | 独立可选 | 656 行 / 3 文件 | 零第三方依赖 |
 | `dubbox-bridge-dubbo` | Dubbox/1 JSON → Dubbo 2.7 泛化调用 `$invoke` | 不计内核预算 | 414 行 / 4 文件 | 独立可选；允许被废弃 |
-| `dubbox-bridge-dubbo-triple` | 直连 Dubbo 3.3 Triple（gRPC 兼容）桥 + JSON↔protobuf `DynamicMessage` + 错误矩阵 | 不计内核预算 | 1,067 行 / 7 文件 | 主代码唯一新增依赖 `protobuf-java`；**不依赖 Dubbo 客户端 / Netty** |
-| `dubbox-wasm-interceptor` | 零依赖 WASM 解析/解释器 + 策略拦截器 | 独立可选 | 1,379 行 / 2 文件 | 零第三方依赖 |
-| **合计** | **11 个 Maven 模块** | 内核 ≤ 20,000 | **14,401 行 Java** | `core + codec + transport` = 7,161 行，预算内 |
+| `dubbox-bridge-dubbo-triple` | 直连 Dubbo 3.3 Triple（gRPC 兼容）桥 + 反向入站桥 + JSON↔protobuf `DynamicMessage` + 错误矩阵 | 不计内核预算 | 1,141 行 / 8 文件 | 主代码唯一新增依赖 `protobuf-java`；**不依赖 Dubbo 客户端 / Netty** |
+| `dubbox-wasm-interceptor` | 零依赖 WASM 解析/解释器 + 策略拦截器 | 独立可选 | 1,441 行 / 2 文件 | 零第三方依赖 |
+| **合计** | **13 个 Maven 模块**（+根 POM = 14 个 POM） | 内核 ≤ 20,000 | **17,539 行 Java / 110 文件** | `core + codec + transport` = 8,913 行，预算内 |
+
+> 预算备注：`dubbox-transport-http` 5,622 行超出 4,000 预算——增量来自主题 14 `H2TlsClient`（SSLSocket 直连 + 连接池）、主题 17 抗 DoS/HPACK 协商与流式/取消/长稳压测；内核三模块合计 8,913 行仍 ≤ 20,000 硬预算。预算表此前的"11 个模块 / 14,401 行"为 spec 0.6 时点，已在 `docs/03` §3.12 逐模块对齐。
 
 **为什么有预算而不是"尽量精简"？**  
 "轻量级"如果没有数字，就只是口号。Dubbox 把轻量写成 CI 可检查的预算表（单 PR ≤ 800 行、扩展点 ≤ 12、core 传递依赖 = 0、启动 ≤ 200 ms 等），超预算的 PR 要么拆分，要么回到归属表回答"这件事该不该在内核里"。
@@ -178,7 +182,7 @@ sig = HMAC-SHA256(控制面密钥, 前述字段规范序列化)
 3. `depth` 在信封中逐跳递减，减至 0 后的再调用拒绝；跨服务环路检测属控制面职责（基于 trace 图），不塞进单进程 SDK。
 4. E4 实测中，`calls=3` 的令牌第 4–8 次调用稳定返回上述错误体，模型正确停止重试——这验证了"预算在数据面执行 + 错误体面向模型"的设计。
 
-### 策略限额的数据面执行语义（规范 0.3 引入 §4.5，0.4–0.6 沿用）
+### 策略限额的数据面执行语义（规范 0.3 引入 §4.5，0.4–0.9 沿用）
 
 控制面 `DubboxPolicy` 的两个限额字段从 0.3 起必须由数据面执行：
 
@@ -421,6 +425,13 @@ Dubbox 不承诺 `dubbo://` 与 hessian2 兼容——那等于把 L1/L5 两层�
 | P11 | HTTP/2 服务端无并发流/头块/速率限额，8 类 DoS 攻击全部无拦截 | 规范 §2 新增抗 DoS 默认限额（0.4）；`H2Server` 强制 100 并发流、16 KiB 头块/头列表、128 头、RST/PING 100 帧/秒、默认 4 MiB 单消息（不依赖 `PolicySource`） |
 | P12 | 仅凭 `spec/` 可实现互通 server，但暴露 25 条规范缺口/歧义（含 runner 5 字节 SETTINGS 帧缺陷） | 规范 0.5 固定 schema-hash 口径（整份 FileDescriptorSet 字节 SHA-256）、Echo 契约、错误 trailer 与流式语义；中立 `runner.py` 22/22；5 项设计决策留清单 |
 | P13 | 规范 MUST 条款无到实现的映射，存在「规范写了但未实现」与「实现了但没测试」 | `spec/compliance.json` ↔ `compliance_check.py` CI 门禁；P12 后 36/36 covered，spec 0.8 扩至 **61 条 / 61/61 covered**（C37–C48 + 主题 16 的 C53–C61） |
+| 主题 14 | 客户端 JDK HttpClient 占 23.5% 线程栈、单连接写锁在 8/16 线程封顶 ~3.4k rps | 新增 `H2TlsClient`（SSLSocket TLSv1.3+ALPN h2+mTLS、按线程 4 连接池、小请求合并写、连接/流发送窗口）；bench-host 4 场景全胜（64 B mean −61%、256 KiB mean −26.4%） |
+| 主题 15 | 治理异步账本逐条入队 96–153 ns/rec 且丢 1.9万–25万条 | 每线程 64 条本地聚合 → 一次整批入队（85–99 ns/rec、零丢弃、`written+dropped` 守恒）；bench-host seq p99 +3.0% 达标、conc8 +9.8% 记残留 |
+| 主题 16 | 预算令牌没有签发方与轮换口径 | spec 0.8 §5.1/§5.2 签发端点契约 + 密钥轮换/吊销；`dubbox-controlplane` 932 行参考实现 + 端到端轮换演练；矩阵扩至 61/61 |
+| 主题 17 | 恶意 WASM 模块可致未受检异常（栈溢出 / local 越界静默返回 0 / memory.grow 截断） | 9 处缺陷全部改显式失败关闭 + 恶意矩阵 13 + fuzz 2（2 万例）+ spec 0.9 附录 B（宿主 ABI 与上限）；allow-all p50 42 ns |
+| 主题 18 | 反向互操作只覆盖 Dubbox→Dubbo | `TripleInboundBridge` + 真实 Dubbo 3.3.8 consumer（`tri://`）7 用例；`GrpcH2Client` 补 TLS/ALPN h2（≤32 KiB 轻量、>32 KiB 回落 JDK） |
+| 主题 19 | 官方 MCP/A2A 客户端对端未验证 | 官方 MCP TS SDK 1.32.3 / A2A JS SDK 1.3.0 各 7/7；修 Agent Card `preferredTransport` 声明（HTTP+JSON → JSONRPC） |
+| P14 / P8 | 真实 istiod delta ADS/EDS 与自定义 `DubboxPolicy` | 真实 istiod 下发 EDS 通（修 2 处口径：cluster 名与时间戳版本串）；Istio 不能下发自定义 `DubboxPolicy` → 需独立控制面 |
 
 内容由AI生成
 

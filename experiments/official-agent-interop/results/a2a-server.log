@@ -1,0 +1,1 @@
+[a2a] ready url=http://127.0.0.1:56790/a2a card=http://127.0.0.1:56790/.well-known/agent-card.json skills=3 service=shop.v1.OrderService

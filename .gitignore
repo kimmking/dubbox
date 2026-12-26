@@ -11,3 +11,4 @@ nightly-results/*/bin/
 nightly-results/*/soak.jsonl
 nightly-results/*/shadow-dry-run/
 spec/conformance/__pycache__/
+node_modules/

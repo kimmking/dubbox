@@ -19,7 +19,7 @@ java -cp dubbox-agent/target/classes:dubbox-core/target/classes:dubbox-codec-pro
 | 文件 | 内容 |
 |---|---|
 | `mcp-tools.json` | MCP `tools/list` 形态：每个 **unary** 方法 1 个工具；client/server streaming 方法不暴露（计数） |
-| `agent-card.json` | A2A Agent Card（v0.3 结构）：skills / capabilities / securitySchemes（mtls） |
+| `agent-card.json` | A2A Agent Card（v0.3 结构）：skills / capabilities / securitySchemes（mtls）；`preferredTransport=JSONRPC`（与 `A2aServer` 的 JSON-RPC 2.0 端点一致；官方 A2A JS SDK 互操作验证后修正） |
 
 规则：
 
@@ -100,7 +100,7 @@ java -cp ... dev.dubbox.agent.A2aServer --addr https://127.0.0.1:9446 \
 
 ## 实测（2026-12-23，Mac 本机；原始输出 `p2-results/p2.3-agent.txt`、`p2-results/p2.5-mcp-http.txt`、`p2-results/p2.6-a2a.txt`）
 
-- `mvn -pl dubbox-agent test`：**37 个测试**（`McpServerTest` 10 + `AgentViewsTest` 8 + `DescriptorSchemaTest` 4 +
+- `mvn -pl dubbox-agent test`：**38 个测试**（`McpServerTest` 10 + `AgentViewsTest` 9 + `DescriptorSchemaTest` 4 +
   `McpHttpServerTest` 7 + `A2aServerTest` 8）；全 reactor 140 个测试全过。
 - Streamable HTTP 端到端（`McpHttpServerTest` 7）：initialize 下发 `Mcp-Session-Id` → 无/错 session 400 →
   tools/list 3 工具 → tools/call 读（`PAID`）/写（`CREATED`，幂等键宿主生成）→ `Accept: text/event-stream` 返回 SSE →

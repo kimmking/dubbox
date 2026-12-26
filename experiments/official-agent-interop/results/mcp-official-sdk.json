@@ -1,0 +1,85 @@
+{
+  "probe": "official-mcp-ts-sdk",
+  "url": "http://127.0.0.1:56789/mcp",
+  "sdk": "@modelcontextprotocol/sdk 1.32.3",
+  "checks": {
+    "initialize + session": {
+      "pass": true,
+      "detail": {
+        "sessionId": "769c350fc947b9b297af66a662cfd813",
+        "serverInfo": {
+          "name": "dubbox-mcp",
+          "version": "0.1.0"
+        },
+        "serverCapabilities": {
+          "tools": {
+            "listChanged": false
+          }
+        }
+      }
+    },
+    "tools/list 3 unary tools": {
+      "pass": true,
+      "detail": {
+        "toolCount": 3,
+        "names": [
+          "shop_v1_OrderService_GetOrder",
+          "shop_v1_OrderService_CreateOrder",
+          "shop_v1_OrderService_Fail"
+        ]
+      }
+    },
+    "tools/call GetOrder -> PAID": {
+      "pass": true,
+      "detail": {
+        "isError": false,
+        "text": "{\"orderId\":\"ord-1\",\"sku\":\"SKU-1\",\"qty\":2,\"status\":\"PAID\"}"
+      }
+    },
+    "tools/call CreateOrder (write, host-generated idempotency key) -> CREATED": {
+      "pass": true,
+      "detail": {
+        "isError": false,
+        "text": "{\"orderId\":\"ord-9\",\"sku\":\"SKU-1\",\"qty\":2,\"status\":\"CREATED\"}"
+      }
+    },
+    "tools/call Fail -> machine-readable Dubbox error body in isError result": {
+      "pass": true,
+      "detail": {
+        "isError": true,
+        "errorBody": {
+          "code": "DUBBOX_BUDGET_EXHAUSTED",
+          "grpc": "resource_exhausted",
+          "grpc_code": 8,
+          "http_status": 429,
+          "retryable": false,
+          "retry_after_ms": 1000,
+          "fix_hint": "Do not retry this call; request a new budget token from the control plane.",
+          "details": {
+            "limit": "3",
+            "retry_after_ms": "1000",
+            "scope": "calls"
+          }
+        }
+      }
+    },
+    "tools/call unknown tool -> UNKNOWN_TOOL error result": {
+      "pass": true,
+      "detail": {
+        "isError": true,
+        "errorBody": {
+          "code": "UNKNOWN_TOOL",
+          "message": "no such tool: no_such_tool",
+          "retryable": false
+        }
+      }
+    },
+    "session close (DELETE /mcp)": {
+      "pass": true,
+      "detail": {
+        "closed": true
+      }
+    }
+  },
+  "errors": []
+}
