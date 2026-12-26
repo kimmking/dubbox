@@ -38,6 +38,20 @@
             <artifactId>junit-jupiter</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- 主题 19：官方 protobuf JSON 映射（JsonFormat）对照测试用；仅测试范围，不进入主代码 -->
+        <dependency>
+            <groupId>com.google.protobuf</groupId>
+            <artifactId>protobuf-java-util</artifactId>
+            <version>4.35.0</version>
+            <scope>test</scope>
+        </dependency>
+        <!-- 测试类路径覆盖到与 util 同版本（compile 仍是 4.33.4） -->
+        <dependency>
+            <groupId>com.google.protobuf</groupId>
+            <artifactId>protobuf-java</artifactId>
+            <version>4.35.0</version>
+            <scope>test</scope>
+        </dependency>
         <dependency>
             <groupId>org.apache.dubbo</groupId>
             <artifactId>dubbo</artifactId>

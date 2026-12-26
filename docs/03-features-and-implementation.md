@@ -200,7 +200,7 @@ Dubbox/1 JSON 请求 → Dubbo 2.7.18 `GenericService.$invoke`；后端异常补
 |---|---|
 | 规范夹具 | 28 用例 + 2 黄金帧 + 4 预算向量 + 控制面 API schema 自检，ALL PASS；符合性矩阵 **61/61 covered** PASS（52 行 MUST 全覆盖）；`runner.py` 28/28 PASS |
 | 洁净室 | 隔离代理 Node 标准库 server `runner.py` **22/22 PASS**（0.5 时点）；Java 参考实现同 runner 22/22 PASS；`SPEC-GAPS.md` 25 条 |
-| Java 单元/集成测试 | **288 / 288**（13 个 Maven 子模块 + 根 POM，`mvn -B test` 全 BUILD SUCCESS；Zulu JDK 25.0.3 实跑） |
+| Java 单元/集成测试 | **295 / 295**（13 个 Maven 子模块 + 根 POM，`mvn -B test` 全 BUILD SUCCESS；Zulu JDK 25.0.3 实跑） |
 | Go SDK | **32 PASS + 1 SKIP**（fuzz 未设环境变量时 Skip）；conformance 含 0.6 新增 6 用例全绿 |
 | TypeScript SDK | **40 pass + 1 skipped**（conformance 28 + sdk 9 + budget 3 + fuzz skip 1；`node --test test/*.test.ts`） |
 | Rust SDK | **26 pass**（conformance 18 + 单元 8；`cargo test`，自拉 Java `ConformanceServer`） |
@@ -244,9 +244,9 @@ Dubbox/1 JSON 请求 → Dubbo 2.7.18 `GenericService.$invoke`；后端异常补
 | `dubbox-agent` | 2,147 / 7 | 1,015 / 6 | 37 | MCP / A2A |
 | `dubbox-schema-registry` | 656 / 3 | 260 / 1 | 9 | registry / breaking / lint / 写方法注解 |
 | `dubbox-bridge-dubbo` | 414 / 4 | 240 / 2 | 8 | Dubbo 2.7 泛化桥 |
-| `dubbox-bridge-dubbo-triple` | 1,144 / 8 | 693 / 6 | 19 | Dubbo 3.3 Triple 直连桥 + 反向入站桥 |
+| `dubbox-bridge-dubbo-triple` | 1,144 / 8 | 864 / 7 | 26 | Dubbo 3.3 Triple 直连桥 + 反向入站桥 + ProtoJson 官方对照 |
 | `dubbox-wasm-interceptor` | 1,381 / 2 | 698 / 2 | 21 | 零依赖 WASM 解释器 |
-| **合计** | **16,543 / 108** | **8,557 / 58** | **288** | 内核三模块（core + codec-proto + transport-http）= **8,012 行**（预算 ≤ 20,000） |
+| **合计** | **16,543 / 108** | **8,714 / 59** | **295** | 内核三模块（core + codec-proto + transport-http）= **8,012 行**（预算 ≤ 20,000） |
 
 ### 3.12.2 其他资产
 
