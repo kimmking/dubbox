@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""三语言差分 fuzz 结果归一与比对：逐 id 校验预期 + 三方输出一致性（0 差异才退出 0）。
+"""多语言差分 fuzz 结果归一与比对：逐 id 校验预期 + 各方输出一致性（0 差异才退出 0）。
 
 用法：python3 spec/conformance/fuzz_diff.py --cases /tmp/fuzz-cases.json \
-      --java /tmp/fuzz-java.jsonl --go /tmp/fuzz-go.jsonl --ts /tmp/fuzz-ts.jsonl
+      --java /tmp/fuzz-java.jsonl --go /tmp/fuzz-go.jsonl --ts /tmp/fuzz-ts.jsonl [--rust /tmp/fuzz-rust.jsonl]
 """
 
 import argparse
@@ -27,10 +27,12 @@ def main():
     p.add_argument("--cases", required=True)
     for lang in ("java", "go", "ts"):
         p.add_argument("--" + lang, required=True)
+    p.add_argument("--rust", required=False, default=None)
     a = p.parse_args()
 
     cases = json.load(open(a.cases, encoding="utf-8"))["cases"]
-    results = {lang: load_jsonl(getattr(a, lang)) for lang in ("java", "go", "ts")}
+    langs = [l for l in ("java", "go", "ts", "rust") if getattr(a, l, None)]
+    results = {lang: load_jsonl(getattr(a, lang)) for lang in langs}
     diffs = []
     counts = {"ok": 0, "error": 0}
     for c in cases:

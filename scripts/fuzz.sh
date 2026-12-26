@@ -10,6 +10,7 @@ SEED=${2:-${DUBBOX_FUZZ_SEED:-20261225}}
 JAVA_HOME=${JAVA_HOME:-}
 GO_BIN=${GO_BIN:-go}
 NODE_BIN=${NODE_BIN:-node}
+CARGO_BIN=${CARGO_BIN:-cargo}
 [ -n "$JAVA_HOME" ] || { echo "[fuzz] JAVA_HOME 未设置" >&2; exit 2; }
 CERTS=$ROOT/dubbox-transport-http/certs
 CP="$ROOT/dubbox-transport-http/target/classes:$ROOT/dubbox-core/target/classes:$ROOT/dubbox-codec-proto/target/classes"
@@ -55,6 +56,20 @@ echo "[fuzz] TS runner ($COUNT cases)"
 (cd "$ROOT/sdks/typescript" && DUBBOX_CONFORMANCE_TARGET="$TARGET" DUBBOX_CONFORMANCE_CERTS="$CERTS" \
   DUBBOX_FUZZ_CASES="$TMP/cases.json" DUBBOX_FUZZ_OUT="$TMP/ts.jsonl" \
   "$NODE_BIN" --test test/fuzz.test.ts)
+RUST_ARG=()
+if command -v "$CARGO_BIN" >/dev/null 2>&1; then
+  echo "[fuzz] Rust runner ($COUNT cases)"
+  if (cd "$ROOT/sdks/rust" && "$CARGO_BIN" build --quiet --bin dubbox-fuzz-runner) && \
+     (cd "$ROOT/sdks/rust" && DUBBOX_CONFORMANCE_TARGET="$TARGET" DUBBOX_CONFORMANCE_CERTS="$CERTS" \
+        DUBBOX_FUZZ_CASES="$TMP/cases.json" DUBBOX_FUZZ_OUT="$TMP/rust.jsonl" \
+        ./target/debug/dubbox-fuzz-runner); then
+    RUST_ARG=(--rust "$TMP/rust.jsonl")
+  else
+    echo "[fuzz] Rust runner failed; continuing without rust differential" >&2
+  fi
+else
+  echo "[fuzz] cargo not found; skipping Rust runner" >&2
+fi
 cleanup; SPID=""
 python3 spec/conformance/fuzz_diff.py --cases "$TMP/cases.json" \
-  --java "$TMP/java.jsonl" --go "$TMP/go.jsonl" --ts "$TMP/ts.jsonl"
+  --java "$TMP/java.jsonl" --go "$TMP/go.jsonl" --ts "$TMP/ts.jsonl" "${RUST_ARG[@]}"

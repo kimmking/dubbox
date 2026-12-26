@@ -1,0 +1,36 @@
+[package]
+name = "dubbox"
+version = "0.1.0"
+edition = "2021"
+description = "Dubbox/1 Rust SDK：HTTP/2 + mTLS 上的调用信封（spec 0.8），含跨语言 conformance 与差分 fuzz 执行器"
+license = "Apache-2.0"
+
+[lib]
+name = "dubbox"
+path = "src/lib.rs"
+
+[[bin]]
+name = "dubbox-wire-diff"
+path = "src/bin/wire_diff.rs"
+
+[[bin]]
+name = "dubbox-fuzz-runner"
+path = "src/bin/fuzz_runner.rs"
+
+[dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "time", "sync"] }
+h2 = "0.4"
+http = "1"
+bytes = "1"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+tokio-rustls = "0.26"
+rustls-pemfile = "2"
+hmac = "0.12"
+sha2 = "0.10"
+
+[dev-dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = 2

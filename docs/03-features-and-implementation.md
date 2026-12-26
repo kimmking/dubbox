@@ -113,18 +113,19 @@ Protobuf 编解码（3 种形态共用消息模型）、`SchemaHash`（descripto
 
 | 语言 | 位置 | 依赖 | 能力 |
 |---|---|---|---|
-| Java | `dubbox-core` / `dubbox-transport-http` | JDK（+ codec 的 protobuf-java） | unary、流式服务端、GovernedClient 治理链、拦截器；**Java 客户端暂无公开 streaming API**（P3 已记录边界） |
+| Java | `dubbox-core` / `dubbox-transport-http` | JDK（+ codec 的 protobuf-java） | unary、流式服务端、GovernedClient 治理链、拦截器；**B4 已补齐公开 streaming API**（`ClientStream` / `StreamClient` / `H2ClientStream`，h2c + TLS ALPN h2，`JavaClientStreamTest` 5 用例） |
 | Go | `sdks/go` | 仅标准库（`crypto/tls` + `net/http` HTTP/2），`go.mod` 无 require | `Unary`、`Stream`、`NewStream/NewStreamContext`（`Send/CloseSend/Recv/Cancel/Close/GrpcCode`）；零依赖错误映射；`DUBBOX_CONFORMANCE_TARGET` 跨主机模式；`cmd/fuzzdiff` |
 | TypeScript | `sdks/typescript` | `node:http2`（零第三方） | `unary`、`stream`、`newStream`（`ClientStream.send/end/cancel/recv/response`）；跨主机开关；`tools/wire_diff.ts` |
+| Rust | `sdks/rust` | `h2 0.4` + `tokio` + `rustls 0.23`（SDK 侧依赖；`Cargo.lock` 随仓库） | `unary`、`stream`、`new_stream`（`send/close_send/recv/response_headers/grpc_code/cancel/close`）、`call`；`budget::parse`（HMAC-SHA256 验签，golden 向量逐字节）；`dubbox-wire-diff` / `dubbox-fuzz-runner`；conformance 18 + 单元 8 |
 
-三语言共同遵守的读取口径（规范 §4.4.1）：畸形 `grpc-status` → `unknown(2)`、非法 `retry_after_ms` → 0、`retryable` 严格小写 `true`、空 `dubbox-error-code` → `DUBBOX_INTERNAL`、空 `grpc-message` → `"error"`、details 同名多值合并、`MESSAGE_TOO_LARGE` → HTTP 413；**不得抛未受检异常**。
+四语言共同遵守的读取口径（规范 §4.4.1）：畸形 `grpc-status` → `unknown(2)`、非法 `retry_after_ms` → 0、`retryable` 严格小写 `true`、空 `dubbox-error-code` → `DUBBOX_INTERNAL`、空 `grpc-message` → `"error"`、details 同名多值合并、`MESSAGE_TOO_LARGE` → HTTP 413；**不得抛未受检异常**。
 
 差分测试资产（两套互补，均固定种子、可复现）：
 
-1. **信封差分 fuzz**（`spec/conformance/fuzz.py` + `scripts/fuzz.sh`）：1000 例固定种子，`ok=645, error=355, diffs=0`；修复前发现 HTTP/2 头值控制字符/非 ASCII 三语言口径分叉（RFC 9113 §8.2.1 严格 ASCII：仅 `0x09` 与 `0x20–0x7e`），固化为 `cases.json` 第 22 用例 `wire_ctrl_char_rejected`。
-2. **wire 差分 fuzz**（`spec/conformance/wire_fuzz.py`）：1000 例固定种子（20261224），修复前 Java 587/1000 偏差（449 例 `NumberFormatException`）、Go 434/1000（360 例 fail-open）、TS 447/1000；修复后 oracle 偏差 0、跨语言差异 0；H2Server 服务端 wire fuzz 200 条畸形连接不崩不挂。
+1. **信封差分 fuzz**（`spec/conformance/fuzz.py` + `scripts/fuzz.sh`）：1000 例固定种子，`ok=645, error=355, diffs=0`；修复前发现 HTTP/2 头值控制字符/非 ASCII 三语言口径分叉（RFC 9113 §8.2.1 严格 ASCII：仅 `0x09` 与 `0x20–0x7e`），固化为 `cases.json` 第 22 用例 `wire_ctrl_char_rejected`。**Rust runner 已接入**（`scripts/fuzz.sh` 自动追加 `--rust`；200 例 `diffs=0`）。
+2. **wire 差分 fuzz**（`spec/conformance/wire_fuzz.py`）：1000 例固定种子（20261224），修复前 Java 587/1000 偏差（449 例 `NumberFormatException`）、Go 434/1000（360 例 fail-open）、TS 447/1000；修复后 oracle 偏差 0、跨语言差异 0；**四语言（java/go/ts/rust）60 例 `oracle 偏差=0 跨语言差异=0`**；H2Server 服务端 wire fuzz 200 条畸形连接不崩不挂。
 
-CI 门禁 8 步（fuzz 为步骤 7/8）：PR 默认 50 例，nightly `WIRE_FUZZ_N=1000` / `DUBBOX_FUZZ_COUNT=1000`。
+CI 门禁 9 步（fuzz 为步骤 7/8，Rust SDK 为步骤 9）：PR 默认 50 例，nightly `WIRE_FUZZ_N=1000` / `DUBBOX_FUZZ_COUNT=1000`。
 
 ## 3.7 Schema registry 与 Agent 生态（P2）
 
@@ -202,6 +203,7 @@ Dubbox/1 JSON 请求 → Dubbo 2.7.18 `GenericService.$invoke`；后端异常补
 | Java 单元/集成测试 | **288 / 288**（13 个 Maven 子模块 + 根 POM，`mvn -B test` 全 BUILD SUCCESS；Zulu JDK 25.0.3 实跑） |
 | Go SDK | **32 PASS + 1 SKIP**（fuzz 未设环境变量时 Skip）；conformance 含 0.6 新增 6 用例全绿 |
 | TypeScript SDK | **37 pass + 1 skipped**（conformance 28 + sdk 9 + fuzz skip 1；`node --test test/*.test.ts`） |
+| Rust SDK | **26 pass**（conformance 18 + 单元 8；`cargo test`，自拉 Java `ConformanceServer`） |
 | CI 门禁 | `scripts/ci.sh` **8/8 PASS**（含 nightly fuzz=1000）；`scripts/nightly.sh` **3 PASS + 1 SKIP**（CI 8/8 + 30 s soak + shadow dry-run；真实影子流量 SKIP 待业务环境） |
 | 外部互操作 | gRPC-Java 1.66.0 / gRPC-Go 1.66.0 全 PASS；真实 Dubbo 3.3.8 Triple provider、Dubbo 2.7.18 provider 直连；真实 otelcol 0.116.1 端到端 |
 | 基准/实验 | `experiments/` 各目录带 `run.sh` 与原始结果；数字见 04 文档 |
@@ -250,6 +252,7 @@ Dubbox/1 JSON 请求 → Dubbo 2.7.18 `GenericService.$invoke`；后端异常补
 |---|---|---|
 | `sdks/go` | 7 个 `.go` 文件 / 1,628 行 | 源码 585 行（`client.go` 516 + `cmd/fuzzdiff/main.go` 69）；测试 1,043 行 |
 | `sdks/typescript` | 5 个 `.ts` 文件 / 1,054 行 | 源码 404 行（`src/index.ts` 367 + `tools/wire_diff.ts` 37）；测试 650 行；另 `package.json` 11 行、`run.sh` 7 行 |
+| `sdks/rust` | 8 个 `.rs` 文件 / 2,079 行 | 源码 1,282 行（`lib.rs` 786 + `budget.rs` 161 + `bin/wire_diff.rs` 63 + `bin/fuzz_runner.rs` 272）；测试 797 行（conformance 626 + sdk 171）；`Cargo.toml` 36 + `Cargo.lock` 随仓库 + `README.md` 87 |
 | `spec/` | 17 个文本/代码文件 / 4,725 行 | 含 `dubbox-1.md` 0.8、`compliance.json` 61 条、`cases.json` 28 用例、schema/golden 与 conformance 脚本；另有二进制 `echo.pb` 与 golden hex |
 | `scripts/` | 5 个文件 | `ci.sh`、`fuzz.sh`、`soak.sh`、`shadow.sh`、`nightly.sh` |
 | `shadow/` | 4 个文件 | C 类影子流量脚手架（`shadow.py` / `services.example.json` / `README.md` / `REPORT-TEMPLATE.md`） |
@@ -272,6 +275,7 @@ JAVA_HOME="$HOME/.jenv/versions/25.0.3" mvn -B test   # Surefire: Java 288/288
 # SDK / spec / 实验 / 文档
 find sdks/go -name '*.go' | xargs wc -l | tail -1
 find sdks/typescript -name '*.ts' | xargs wc -l | tail -1
+find sdks/rust -name '*.rs' -not -path '*/target/*' | xargs wc -l | tail -1
 find spec -type f \( -name '*.md' -o -name '*.json' -o -name '*.py' -o -name '*.proto' -o -name '*.sh' \) | wc -l
 find experiments -type f \( -name '*.java' -o -name '*.go' -o -name '*.py' -o -name '*.sh' -o -name '*.mjs' -o -name '*.rs' \) \
   -not -path '*/target/*' -not -path '*/build/*' -not -path '*/node_modules/*' | xargs wc -l | tail -1

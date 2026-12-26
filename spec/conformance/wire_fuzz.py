@@ -4,10 +4,11 @@
 做什么：
   gen  用固定种子生成随机 wire 头集（grpc-status 合法/非法/缺失、dubbox-error-* 各种畸形值、
        detail 头、噪声头），写成 TSV： id<TAB>header=value<TAB>...（头名小写，模拟「响应头已小写合并」）。
-  run  把同一份 TSV 喂给三语言的执行器，各自按生产路径归一化（spec §4.4 容错读取）后：
+  run  把同一份 TSV 喂给四语言的执行器，各自按生产路径归一化（spec §4.4 容错读取）后：
          Java  : dubbox-transport-http/target/test-classes/.../WireDiffRunner
          Go    : sdks/go  cmd/fuzzdiff（go run）
          TS    : sdks/typescript/tools/wire_diff.ts（node）
+         Rust  : sdks/rust  target/{debug,release}/dubbox-wire-diff（cargo build）
        再与**本文件独立实现的 spec oracle**逐字段比对，并做三方两两差分。
   差异 → 退出码 1；缺工具 → 记 SKIP（除非 --strict）。
 
@@ -245,7 +246,30 @@ def run_ts(tsv, env):
     return parse_runner_output(p.stdout), None
 
 
-RUNNERS = {"java": run_java, "go": run_go, "ts": run_ts}
+def run_rust(tsv, env):
+    cargo = env.get("CARGO_BIN") or shutil.which("cargo")
+    if not cargo:
+        return None, "cargo not found"
+    cwd = str(REPO / "sdks" / "rust")
+    bin_path = None
+    for prof in ("debug", "release"):
+        cand = pathlib.Path(cwd) / "target" / prof / "dubbox-wire-diff"
+        if cand.exists():
+            bin_path = str(cand)
+            break
+    if bin_path is None or env.get("DUBBOX_RUST_BUILD", "1") == "1":
+        p = subprocess.run([cargo, "build", "--quiet", "--bin", "dubbox-wire-diff"], cwd=cwd,
+                           capture_output=True, text=True, timeout=900)
+        if p.returncode != 0:
+            return None, "cargo build failed: " + p.stderr[-500:]
+        bin_path = str(pathlib.Path(cwd) / "target" / "debug" / "dubbox-wire-diff")
+    p = subprocess.run([bin_path, tsv], cwd=cwd, capture_output=True, text=True, timeout=300)
+    if p.returncode != 0:
+        return None, p.stderr[-500:]
+    return parse_runner_output(p.stdout), None
+
+
+RUNNERS = {"java": run_java, "go": run_go, "ts": run_ts, "rust": run_rust}
 
 
 def cmd_run(args):
@@ -341,7 +365,7 @@ def main():
     r = sub.add_parser("run")
     r.add_argument("--seed", type=int, default=20261224)
     r.add_argument("--n", type=int, default=50)
-    r.add_argument("--langs", default="java,go,ts")
+    r.add_argument("--langs", default="java,go,ts,rust")
     r.add_argument("--report", default=None)
     r.add_argument("--allow-missing", action="store_true")
     r.add_argument("--strict", action="store_true")

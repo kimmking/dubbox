@@ -1,6 +1,7 @@
 .workbuddy/
 .DS_Store
 target/
+sdks/rust/target/
 build/
 experiments/e6-dubbo-perf/certs/
 shadow/services.json

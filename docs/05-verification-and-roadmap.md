@@ -19,7 +19,7 @@
 ### 门禁脚本（一条命令）
 
 ```bash
-./scripts/ci.sh            # 8 步门禁
+./scripts/ci.sh            # 9 步门禁（含 Rust SDK）
 ./scripts/ci.sh --allow-skip  # 缺 Go/Node/工具时记 SKIP 而非 FAIL
 ```
 
@@ -34,7 +34,7 @@
 7. wire 差分 fuzz（`spec/conformance/wire_fuzz.py`；`WIRE_FUZZ_N` PR 默认 50 / nightly 1000）
 8. 三语言信封差分 fuzz（`scripts/fuzz.sh`；`DUBBOX_FUZZ_COUNT` PR 默认 50 / nightly 1000）
 
-最新记录（spec 0.8 修订后，2026-12-26）：**Java 288/288（主代码 16,543 行 / 13 子模块）、Go 32 PASS + 1 SKIP / TS 37 pass + 1 skipped、spec 0.8 28 用例 + 2 黄金帧 + 4 预算向量 + 控制面 schema 自检 ALL PASS、符合性矩阵 61/61 covered、`runner.py` 对 Java 参考实现 28/28、洁净室 Node server 0.5 时点 22/22、CI 8/8 PASS**。
+最新记录（spec 0.8 + Rust SDK，2026-12-26）：**Java 288/288（主代码 16,543 行 / 13 子模块）、Go 32 PASS + 1 SKIP / TS 37 pass + 1 skipped / Rust 26 pass（conformance 18 + 单元 8）、spec 0.8 28 用例 + 2 黄金帧 + 4 预算向量 + 控制面 schema 自检 ALL PASS、符合性矩阵 61/61 covered、`runner.py` 对 Java 参考实现 28/28、洁净室 Node server 0.5 时点 22/22、**CI 9/9 PASS**（含 Rust SDK 与四语 fuzz）**。
 
 ### 差分测试为什么能抓住真问题
 
@@ -83,7 +83,7 @@
 | Go / TS | Go 32 PASS + 1 SKIP、TS 37 pass + 1 skipped；conformance 共用 28 用例夹具 PASS |
 | spec conformance | 28 用例 + 2 黄金帧 + 4 预算向量 ALL PASS；符合性矩阵 48/48 covered PASS；`runner.py` 28/28 PASS |
 | 洁净室 | 隔离代理 Node 标准库 server 22/22 PASS（`runner.py --port … --bridge-port …`）；Java 参考实现同 runner 22/22 PASS |
-| CI | `scripts/ci.sh` 8/8 PASS（spec、compliance、Java、registry、Go、TS、wire fuzz、信封 fuzz） |
+| CI | `scripts/ci.sh` **9/9 PASS**（spec、compliance、Java、registry、Go、TS、wire fuzz 四语、信封 fuzz 四语、Rust SDK 18+8） |
 | 已知环境性失败 | `dubbox-bridge-dubbo` 的 `DubboProviderDirectTest` 在主机网卡变为 169.254.30.74 时超时（Dubbo 2.7 导出到该地址）；改动前 HEAD 用 `git worktree` 同样复现，属环境问题，与本轮改动无关 |
 | 已知历史不稳定点 | `XdsEndpointClientTest` 末两条 ACK/NACK 记录竞态断言已改 `await(...)`，连续 3 次通过；`FlowControlTest` 连接窗口用例改为「初始流窗口 0 + 单帧 SETTINGS 释放两条流」，5/5 稳定 |
 

@@ -98,10 +98,11 @@ ROADMAP 1–10 主题除 6（Envoy/Istio，环境阻塞）外均已处理；剩�
 - **验收**：反向互通矩阵全 PASS；延迟基准与 P7 同口径复测；bench-host pending 复核项（P6）顺带关闭。
 - **成本与风险**：中；ZK/Nacos 部分依赖外部组件，若本机不可起则先做直连做反向矩阵。
 
-## 19 · 生态一致性（P2）
+## 19 · 生态一致性（P2；**Rust SDK 已交付 2026-12-26**）
 
-- **要回答的问题**：`ProtoJson` 与 protobuf 官方 JSON mapping（默认值、未知字段、oneof、map、well-known types、int64 字符串边界）差多少？Go/TS SDK 相对 Java 缺哪些能力（预算令牌校验、重试预算、策略限额预检、遥测、grpc-web/connect 形态）？`dubbox-agent` 的 MCP/A2A 端点对官方客户端是否互通？
-- **做法**：① 用 protobuf conformance 用例（或自建 JSON 用例集）跑 `ProtoJson`，补齐并留回归；② 出三语言能力矩阵表，缺项补实现 + conformance 用例；③ 用官方 MCP 客户端（TypeScript SDK）与 A2A 规范校验器对端测试 `dubbox-agent`。
+- **要回答的问题**：`ProtoJson` 与 protobuf 官方 JSON mapping（默认值、未知字段、oneof、map、well-known types、int64 字符串边界）差多少？Go/TS/Rust SDK 相对 Java 缺哪些能力（预算令牌校验、重试预算、策略限额预检、遥测、grpc-web/connect 形态）？`dubbox-agent` 的 MCP/A2A 端点对官方客户端是否互通？
+- **已完成（Rust 主线，见 `rust-sdk-design.md`）**：第四语言 `sdks/rust`（1,282 行源码 + 797 行测试）：`unary`/`stream`/`new_stream`/`call`、§4.4 容错读取、预算令牌验签 `budget::parse` 与 golden 向量逐字节一致；26 测试全绿；`dubbox-wire-diff`/`dubbox-fuzz-runner` 接入既有门禁（四语 wire 60 例 0 偏差 / 信封 200 例 0 差异）；CI 扩为 9 步（步骤 9 `rust sdk`）。
+- **剩余**：① `ProtoJson` 对 protobuf 官方 JSON mapping 用例；② 四语言能力对等表（Go/TS/Rust 相对 Java 缺项）；③ 官方 MCP 客户端（TS SDK）+ A2A 规范校验器对端测试 `dubbox-agent`。
 - **验收**：JSON conformance 通过率 ≥95% 或列明不支持项；SDK 对等表缺口关闭或有书面豁免；官方客户端互通报告。
 - **成本与风险**：低；工作量分散。
 
@@ -132,7 +133,7 @@ A 组 10 项设计决策（spec 0.6）、B 类 8 项工程残余（spec 0.7）�
 | 5 | **14 · 客户端 `H2TlsClient` 与服务端 TLS 写合并** | P1 | 客户端 JDK HttpClient 仍占 JFR 23.5%；与 15 同属性能主题，建议 15 之后再动传输层以免互相干扰 | `SSLEngine` 直连 + 流式解析 + 服务端 record 合并；256 KiB mean ≥10% 降幅，64 B 零回归 | 本机等效闭环；bench-host pending |
 | 6 | **18 · 双向互操作与发现集成** | P2 | B6 已补 `TripleInboundBridge`，反向直连矩阵本机可完成；剩余 `GrpcH2Client` TLS/流式与 ZK/Nacos 发现 | 双向互通矩阵（unary / 异常 / deadline / mTLS）、桥延迟同口径复测、发现热更新实验 | 直连本机；ZK/Nacos 需外部组件 |
 | 7 | **17 · WASM 拦截器主路径接入与恶意模块健壮性** | P2 | 解释器与燃料预算已就绪，缺主路径装配成本表与恶意模块失败关闭矩阵 | 装配顺序 + 延迟增量 ≤5% + 恶意模块/fuzz 全拒绝 + 宿主 ABI 入规范 | 本机可闭环 |
-| 8 | **19 · 生态一致性** | P2 | 影响外部采用与 SDK 对等，不阻塞 GA | `ProtoJson` 官方用例 ≥95%、三语言能力矩阵与缺口、官方 MCP/A2A 客户端互操作 | 本机可闭环 |
+| 8 | **19 残余 · 生态一致性（Rust SDK 已完成）** | P2 | Rust SDK 已完成（26 测试、四语 fuzz、CI 9 步）；剩 `ProtoJson` 官方用例、四语能力对等表、官方 MCP/A2A 客户端互操作 | `ProtoJson` 官方用例 ≥95%、四语能力矩阵与缺口、官方 MCP/A2A 客户端互操作 | 本机可闭环 |
 
 **建议启动顺序**：**1 + 2 并行启动**（真人复验 + 14 天影子流量都是「等人/等日历」的项，越早越好）；同时用 **4 → 5** 填空（性能遗留，先收敛尾延迟再换客户端传输）；**3** 视外部存储/KMS 可得性插入；最后 **6 / 7 / 8** 按外部组件可得性排。bench-host 恢复后仍按 `p4-results/PENDING-147.md` 顺序先跑 pending 复核。
 
