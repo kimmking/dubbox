@@ -78,4 +78,4 @@ PYTHONPATH="/opt/homebrew/Cellar/glances/4.5.8/libexec/lib/python3.15/site-packa
 - Rust SDK 的依赖（`h2`/`tokio`/`rustls` 等）属 SDK 侧；**内核（Java 三模块）仍 0 第三方运行时依赖**，两者口径不冲突。
 - `h2` 库自身流量控制（SETTINGS/PING/GOAWAY）由库处理；Rust SDK 不做额外重连与连接池（单连接多路复用，与 TS 一致）。
 - 未实现：HTTP/3、`ClientStream` 多 writer 并发、Rust 侧 schema-hash 计算（复用 Java 产物或外部工具）。
-- 主题 19 其余项（ProtoJson 官方用例对照、Go/TS 能力对等表、官方 MCP/A2A 客户端互操作）仍待 —— 本轮只完成 Rust 这一条主线。
+- 主题 19 其余项：② 四语能力对等表已补（`SDK-PARITY.md`，并关闭 Go/TS 预算验签缺口：+2 Go 测试、+3 TS 测试）；① ProtoJson 官方用例对照 与 ③ 官方 MCP/A2A 客户端互操作仍待。

@@ -19,7 +19,7 @@
 | 调用账本与遥测（JSONL、异步批量、采样、OTLP HTTP/gRPC） | `dubbox-core/gov`、`dubbox-telemetry-otel`、`dubbox-telemetry-otel-grpc` | ✅ 已交付 | `AsyncCallLedgerTest`、`AsyncSinksTest`、`OtlpHttpTelemetrySinkTest`、`OtlpGrpcTelemetryTest` + bench-host 真实 otelcol 联调 |
 | mTLS / SPIFFE principal 注入 | `dubbox-transport-http`、`dubbox-core/gov` | ✅ 已交付 | `GovernanceIntegrationTest` |
 | 流式（client-stream / server-stream / bidi / 全双工 / 取消 / deadline） | `dubbox-transport-http`、`dubbox-core`、Go/TS SDK | ✅ 已交付 | `DuplexStreamTest`、conformance 4 个流式用例、Go/TS `ClientStream` |
-| 三语言 SDK 与一致性（Java / Go / TS） | `sdks/go`、`sdks/typescript`、Java 客户端 | ✅ 已交付 | conformance 28 用例；Go 32 PASS + 1 SKIP、TS 37 pass + 1 skipped |
+| 四语言 SDK 与一致性（Java / Go / TS / Rust） | `sdks/go`、`sdks/typescript`、`sdks/rust`、Java 客户端 | ✅ 已交付 | conformance 28 用例；Go 34 PASS + 1 SKIP、TS 40 pass + 1 skipped、Rust 26 pass；四语能力对等表见 `SDK-PARITY.md` |
 | 差分 fuzz 与 wire fuzz | `spec/conformance/wire_fuzz.py`、`scripts/fuzz.sh` | ✅ 已交付 | CI 步骤 7/8；两套 1000 例差分 0 差异 |
 | schema registry 与兼容性门禁 | `dubbox-schema-registry`、`spec/registry.json` | ✅ 已交付 | `SchemaRegistryTest` 9 用例；`ci.sh` 步骤 3 |
 | Agent 原生（MCP tools / A2A Card / MCP stdio / Streamable HTTP / A2A 任务协议） | `dubbox-agent` | ✅ 已交付 | `AgentViewsTest`、`McpServerTest`、`McpHttpServerTest`、`A2aServerTest`、`DescriptorSchemaTest`（共 37） |
@@ -202,8 +202,9 @@ Dubbox/1 JSON 请求 → Dubbo 2.7.18 `GenericService.$invoke`；后端异常补
 | 洁净室 | 隔离代理 Node 标准库 server `runner.py` **22/22 PASS**（0.5 时点）；Java 参考实现同 runner 22/22 PASS；`SPEC-GAPS.md` 25 条 |
 | Java 单元/集成测试 | **288 / 288**（13 个 Maven 子模块 + 根 POM，`mvn -B test` 全 BUILD SUCCESS；Zulu JDK 25.0.3 实跑） |
 | Go SDK | **32 PASS + 1 SKIP**（fuzz 未设环境变量时 Skip）；conformance 含 0.6 新增 6 用例全绿 |
-| TypeScript SDK | **37 pass + 1 skipped**（conformance 28 + sdk 9 + fuzz skip 1；`node --test test/*.test.ts`） |
+| TypeScript SDK | **40 pass + 1 skipped**（conformance 28 + sdk 9 + budget 3 + fuzz skip 1；`node --test test/*.test.ts`） |
 | Rust SDK | **26 pass**（conformance 18 + 单元 8；`cargo test`，自拉 Java `ConformanceServer`） |
+| Go SDK（预算补齐） | 新增 `ParseBudget`（2 测试）；Go 测试 34 PASS + 1 SKIP |
 | CI 门禁 | `scripts/ci.sh` **8/8 PASS**（含 nightly fuzz=1000）；`scripts/nightly.sh` **3 PASS + 1 SKIP**（CI 8/8 + 30 s soak + shadow dry-run；真实影子流量 SKIP 待业务环境） |
 | 外部互操作 | gRPC-Java 1.66.0 / gRPC-Go 1.66.0 全 PASS；真实 Dubbo 3.3.8 Triple provider、Dubbo 2.7.18 provider 直连；真实 otelcol 0.116.1 端到端 |
 | 基准/实验 | `experiments/` 各目录带 `run.sh` 与原始结果；数字见 04 文档 |
