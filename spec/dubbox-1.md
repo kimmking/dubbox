@@ -1,6 +1,7 @@
-# Dubbox/1 线上协议规范 0.7（草案）
+# Dubbox/1 线上协议规范 0.8（草案）
 
-> 状态：**0.7 修订（2026-12-26 夜，B 类工程残余收口）**：§2 规则 5 补齐 HPACK 动态表上限随 `SETTINGS_HEADER_TABLE_SIZE` 协商（默认 4096，越权更新 → `GOAWAY(COMPRESSION_ERROR)`）、RFC 9113 §8.2 请求头合法性全量校验（违例 → `GOAWAY(PROTOCOL_ERROR)`）、入站队列字节上限（默认 8 MiB）、拒绝流不补发流级 `WINDOW_UPDATE`、进程级连接/全局流/线程限额（部署配置项）。
+> 状态：**0.8 修订（2026-12-26，主题 16 控制面）**：新增 §5.1 控制面签发端点契约（请求/响应/授权/审计/签名口径）与 §5.2 密钥轮换与吊销（多 `kid` 并存、≥24h 重叠窗口、吊销后 `cause=unknown_kid`）；`Budget.canonical/sign` 成为控制面与数据面共用口径；参考实现 `dubbox-controlplane`（HTTP 端点 + `BudgetIssuer` + `KeyRing` + `ControlPlaneMain` CLI）。
+> **0.7 修订（2026-12-26 夜，B 类工程残余收口）**：§2 规则 5 补齐 HPACK 动态表上限随 `SETTINGS_HEADER_TABLE_SIZE` 协商（默认 4096，越权更新 → `GOAWAY(COMPRESSION_ERROR)`）、RFC 9113 §8.2 请求头合法性全量校验（违例 → `GOAWAY(PROTOCOL_ERROR)`）、入站队列字节上限（默认 8 MiB）、拒绝流不补发流级 `WINDOW_UPDATE`、进程级连接/全局流/线程限额（部署配置项）。
 > **0.6 修订（2026-12-26）**：关闭 A 组设计决策——预算令牌 HMAC-SHA256 / `kid` / `exp` / 30s 偏差与 `DUBBOX_BUDGET_INVALID`（GA-16）；写方法 descriptor 注释注解 `@dubbox: method-kind=write`（GA-19）；gRPC 形态响应 `:status` 恒 200（GA-21）；信封多违规判定固定优先级（GA-22）；幂等重放契约与 `DUBBOX_IDEMPOTENCY_CONFLICT`（GA-23）；限流重试容差统一为 `1..ceil(1000/limit_qps)`（GA-03）；§8 覆盖边界声明与验证锚点表（GA-01/GA-25）；资料性附录 A HTTP/3 映射。`cases.json` 22 → 28 个规范性用例；真人洁净室复验（GA-24）记为排期项，不阻塞 0.6。
 > 历史：**0.5（主题 12，2026-12-26）**：规范洁净室复现（隔离实现者仅读 `spec/`，用 Node 标准库实现 server，中立 `runner.py` 22/22 全过）。固定 `dubbox-schema-hash` 口径与 Echo 契约 `echo.proto`/`echo.pb`；澄清错误 trailer 头名（`dubbox-error-fix-hint`）与 `retry_after_ms` 双位置写出、成功流末尾 trailers、`grpc-timeout` 与 `dubbox-deadline` 取更严、`DUBBOX_SIMULATED` 注册、`message_too_large` 的 `actual_bytes` 原始请求体口径、§8 Echo 演示端点与 runner 契约；缺口与处置见 `experiments/p12-cleanroom/SPEC-GAPS.md`。**主题 11（2026-12-25）0.4 修订**：§2 规则 4 补全「默认 4 MiB 单消息上限不受策略源装配约束」与「并发流上限服务端强制（`RST_STREAM(REFUSED_STREAM)`）」，新增 §2 规则 5「抗 DoS 默认限额」；**P1.3 阶段 0.3 修订**（2026-12-23）：新增 `DUBBOX_MESSAGE_TOO_LARGE` 与 `DUBBOX_RATE_LIMITED`，并定义 §4.5 策略限额的数据面执行语义。对应白皮书 6.3/6.11 节与 ADR-02/ADR-07。
 > 本文中的 **MUST / MUST NOT / SHOULD / MAY** 依 RFC 2119 解释。
@@ -187,6 +188,26 @@ sig      = 小写 hex(HMAC-SHA256(密钥[kid], "sig=" 之前的整个 ASCII 序�
 5. 扣减在数据面完成；`retryable` 语义：预算超限 MUST 为 `false`（重试不会恢复预算），`retry_after_ms` 指向新令牌/配额窗口。
 6. （0.5 澄清，0.6 GA-15/GA-16/GA-17 收口）Echo 演示端点的预算错误 `details.policy_id` 取 `budget:<token-id>`，`retry_after_ms` 固定 1000；`Budget` 始终拒绝，`BudgetCalls` 按「端点 × 令牌 id」在进程内计数（`calls=N` 前 N 次成功，其后稳定拒绝）；`ConformanceServer` 配置固定测试密钥 `kid=k1`，夹具携带合法令牌（`exp=4102444800`）或针对性负向量（`bad_signature` / `expired`）。令牌计数作用域（"端点 × 令牌 id"）仅用于一致性演示端点；生产跨副本扣减作用域仍属控制面/存储设计（主题 16 后续）。
 
+### 5.1 控制面签发端点（0.8，主题 16）
+
+签发只发生在控制面；本节约定签发接口的**契约与审计**（数据面仍只验签，§5 规则 1）。参考实现 `dubbox-controlplane`（HTTP 端点 + `BudgetIssuer`），规范不规定传输细节，但要求以下语义：
+
+1. **请求**：`POST /v1/budget/issue`，JSON 对象字段 `principal`（全限定 SPIFFE 标识）、`id`（令牌标识，1..128 安全字符）、`calls`、`bytes`、`cost`（均为 1..18 位十进制正整数）、`depth`（非负整数）、`ttl_seconds`（正数）；`exp = now + ttl_seconds`（Unix 秒）。
+2. **授权**：MUST 先授权后签发；未登记的 `principal`、超过配置上限的 `calls`/`bytes`/`cost`/`depth`/`ttl_seconds` 一律拒绝（fail-closed）。参考实现默认全部拒绝，需显式登记允许前缀或全名（`IssuePolicy`）。
+3. **响应**：成功 `200` 返回 `token`（§5 文法）、`token_id`、`kid`、`exp`、`canonical`（即 `sig=` 之前的规范序列化串，便于客户端核对）；失败返回 `code` + `reason`：`CP_ISSUE_DENIED`（403）、`CP_ISSUE_INVALID`（400）、`CP_NO_ACTIVE_KEY`（503，无当前签发密钥时 MUST 拒绝签发）。
+4. **签名口径**：`sig = HMAC-SHA256(密钥[kid], canonical)` 小写 hex，`canonical` 与 §5 文法完全一致（控制面签发与数据面验签共用同一函数：`Budget.canonical` / `Budget.sign` / `Budget.parse`）。
+5. **审计**：每次签发与拒绝 MUST 记录审计条目（`ts_ms`、`action`、`principal`、`token_id`、`kid`、`ok`、`error`、`reason`）；审计 MUST NOT 记录令牌原文与密钥材料（只记 `token_id`/`kid`）。
+6. **鉴权**：配置管理令牌时，除健康检查外的控制面端点 MUST 校验 `Authorization: Bearer <token>`（常量时间比较）；控制面默认只监听回环地址。
+
+### 5.2 密钥轮换与吊销（0.8，主题 16）
+
+1. **多 `kid` 并存**：数据面 MUST 支持按 `kid` 查表并存多个验签密钥；轮换后旧 `kid` 在重叠保留窗口内继续验签（规范建议 ≥24h，参考实现 `KeyRing.RETENTION_SECONDS = 24h`）。
+2. **轮换**：`POST /v1/keys/rotate {"kid"}` 生成 ≥32 字节随机密钥并设为当前签发用 `kid`；旧 `kid` 保留在验签集合（仅不再签发）。
+3. **吊销**：`POST /v1/keys/retire {"kid"}` 从验签集合移除该 `kid`；此后携带该 `kid` 的令牌在数据面 MUST 回落到 `DUBBOX_BUDGET_INVALID` 且 `cause=unknown_kid`（fail-closed，§4.2）。
+4. **查询**：`GET /v1/keys` 返回 `active` 与 `kids` 列表，MUST NOT 返回密钥材料；`GET /v1/audit` 返回 NDJSON 审计。
+5. **密钥存储**：生产密钥由密钥管理系统下发；参考实现内存持有（或 0600 权限文件，`KeyRing.save/load`），数据面只接收 `kid → 密钥` 映射（`H2Server.budgetKeys`），不依赖控制面在线。
+6. **演练**：轮换不得导致在途令牌失效——重叠窗口内旧令牌可验；吊销后旧令牌 MUST 被拒且新令牌仍可验（见 `RotationDrillTest` / `ControlPlaneMain rotate-demo`）。
+
 ## 6. 幂等、重试与安全默认
 
 1. **写调用**（生成、修改、删除语义的方法，由 descriptor 注释注解 `@dubbox: method-kind=write` 声明，默认 read；见 §8 与 `SchemaRegistry.writeMethods`）缺 `dubbox-idempotency-key` 时服务端 MUST 拒绝（`DUBBOX_IDEMPOTENCY_KEY_REQUIRED`），且该调用不参与任何自动重试。
@@ -265,6 +286,7 @@ sig      = 小写 hex(HMAC-SHA256(密钥[kid], "sig=" 之前的整个 ASCII 序�
 | 0.3 | 2026-12-23 | P1.3：新增 `DUBBOX_MESSAGE_TOO_LARGE`（8/413，`limit_bytes`/`actual_bytes`）与 `DUBBOX_RATE_LIMITED`（8/429，retryable=true，`limit_qps`/`retry_after_ms`）；§4.5 定义 `max_message_bytes` / `max_qps_per_principal` 的数据面执行语义与判定顺序；夹具补 2 用例（共 17）。P2.8 增补：§4.2 注册 `DUBBOX_BRIDGE_BAD_REQUEST`（3/400，桥端点请求体非法），§7.2 第 4 条明确桥端点错误口径 |
 | 0.4 | 2026-12-25 | 主题 11（HTTP/2 攻击面与资源耗尽）：§2 规则 4 明确 4 MiB 默认上限不依赖策略源、并发流上限服务端强制（`RST_STREAM(REFUSED_STREAM)`）；新增 §2 规则 5 抗 DoS 默认限额（`SETTINGS_MAX_HEADER_LIST_SIZE` / 头数量 / 头块字节 / CONTINUATION 重组 / RST 与 PING 每秒 100 帧 / 连接级请求体累积 8 MiB / 全双工入站队列 256）；§8 用例数 14 → 22 与夹具对齐 |
 | 0.5 | 2026-12-26 | 主题 12（洁净室复现）：固定 `dubbox-schema-hash` 为整份 FileDescriptorSet 字节 SHA-256，补 Echo `echo.proto`/`echo.pb` 与 `build_echo.sh`；`cases.json` 补全执行字段与 reject 用例 `endpoint`（GA-02 关闭）；新增中立 `runner.py` 并修复其 SETTINGS 帧长度（GA-06）；§3 `grpc-timeout` 取更严（GA-13）；§4.2 注册 `DUBBOX_SIMULATED`（GA-09）；§4.4 明确 `dubbox-error-fix-hint`、`retry_after_ms` 双写、成功流 trailers（GA-07/08/14）；§4.5 明确 `actual_bytes` 原始请求体口径与限流重试容差（GA-04/03）；§5 明确夹具预算 `policy_id`/计数作用域（GA-15/17）；§7.4 明确桥错误 metadata 取值（GA-18）；§8 规范化 Echo 演示端点语义、`StreamStats`/`Collect` 口径与 runner CLI 契约（GA-10/11/12/18/19/20）；缺口与设计决策清单见 `experiments/p12-cleanroom/SPEC-GAPS.md` |
+| 0.8 | 2026-12-26 | 主题 16 控制面：新增 §5.1 签发端点契约（请求字段/授权 fail-closed/`CP_*` 错误码/审计不落令牌原文与密钥/管理令牌鉴权）与 §5.2 密钥轮换（多 `kid` 并存、≥24h 重叠窗口、吊销后 `cause=unknown_kid`、`/v1/keys` 不返回密钥材料）；`Budget.canonical`/`sign` 与数据面 `Budget.parse` 共用签名口径；参考实现 `dubbox-controlplane`（`BudgetIssuer`/`KeyRing`/`ControlPlaneServer`/`ControlPlaneMain`）；符合性矩阵 52 → 61 条（C53–C61） |
 | 0.7 | 2026-12-26 夜 | B 类工程残余收口（F6 与抗 DoS 残余）：§2 规则 5 新增 `SETTINGS_HEADER_TABLE_SIZE = 4096` 与动态表更新越权 `GOAWAY(COMPRESSION_ERROR)`、RFC 9113 §8.2 头合法性 `GOAWAY(PROTOCOL_ERROR)`、入站队列 256 条且 8 MiB 双上限、拒绝流不补 `WINDOW_UPDATE`、进程级连接/全局流/线程可配置限额；附录 A HTTP/3 映射固化为独立 artifact `dubbox-transport-h3`（资料性，不含 QUIC/QPACK 实现） |
 | 0.6 | 2026-12-26 晚 | A 组设计决策收口：§2/§4.4 gRPC 形态 `:status` 恒 200（GA-21 关闭）；§3 规则 5 多违规判定固定优先级（GA-22）；§4.2 注册 `DUBBOX_BUDGET_INVALID`（3/400，`cause`/`token_id`）与 `DUBBOX_IDEMPOTENCY_CONFLICT`（6/409，`method`/`key`）；§4.5 限流重试容差统一为 `1..ceil(1000/limit_qps)` 且头与 details 同值（GA-03 关闭）、判定顺序补预算验签；§5 预算令牌改为 `v1;…;exp=…;kid=…;sig=HMAC-SHA256`，30s 时钟偏差、fail-closed 与 `golden/budget-vectors.json`（GA-16 关闭）；§6.1 幂等重放契约（作用域键、SHA-256 指纹、`dubbox-idempotent-replay: true`、冲突 6/409、失败不缓存、single-flight、TTL 24h，GA-23 关闭）；§8 写方法 descriptor 注释注解 `@dubbox: method-kind=write` 与 `x-dubbox-method-kind` 忽略（GA-19 关闭）、覆盖边界声明与验证锚点（GA-01/GA-25）、`cases.json` 22 → 28、Echo 新增 `IdempotentWrite`（hash 变为 `8a43d88a…`）；新增资料性附录 A HTTP/3 映射；GA-24 真人复验记排期项 |
 

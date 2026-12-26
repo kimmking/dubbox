@@ -823,6 +823,142 @@
         "dubbox-transport-http/src/test/java/dev/dubbox/transport/H2ResourceLimitsTest.java"
       ],
       "status": "covered"
+    },
+    {
+      "id": "C53",
+      "section": "§5.1",
+      "level": "MUST",
+      "spec_quote": "**授权**：MUST 先授权后签发",
+      "requirement": "控制面签发 MUST 先授权后签发：未登记 principal / 超上限一律拒绝（fail-closed，CP_ISSUE_DENIED）",
+      "impl": [
+        "dubbox-controlplane/src/main/java/dev/dubbox/controlplane/BudgetIssuer.java",
+        "dubbox-controlplane/src/main/java/dev/dubbox/controlplane/IssuePolicy.java"
+      ],
+      "tests": [
+        "dubbox-controlplane/src/test/java/dev/dubbox/controlplane/BudgetIssuerTest.java",
+        "dubbox-controlplane/src/test/java/dev/dubbox/controlplane/ControlPlaneServerTest.java"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "C54",
+      "section": "§5.1",
+      "level": "MUST",
+      "spec_quote": "无当前签发密钥时 MUST 拒绝签发",
+      "requirement": "无 active kid 时控制面 MUST fail-closed（CP_NO_ACTIVE_KEY 503），不得签发无签名令牌",
+      "impl": [
+        "dubbox-controlplane/src/main/java/dev/dubbox/controlplane/BudgetIssuer.java",
+        "dubbox-controlplane/src/main/java/dev/dubbox/controlplane/ControlPlaneServer.java"
+      ],
+      "tests": [
+        "dubbox-controlplane/src/test/java/dev/dubbox/controlplane/BudgetIssuerTest.java"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "C55",
+      "section": "§5.1",
+      "level": "MUST",
+      "spec_quote": "每次签发与拒绝 MUST 记录审计条目",
+      "requirement": "每次签发/拒绝写入结构化审计（ts_ms/action/principal/token_id/kid/ok/error/reason）",
+      "impl": [
+        "dubbox-controlplane/src/main/java/dev/dubbox/controlplane/BudgetIssuer.java"
+      ],
+      "tests": [
+        "dubbox-controlplane/src/test/java/dev/dubbox/controlplane/BudgetIssuerTest.java"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "C56",
+      "section": "§5.1",
+      "level": "MUST NOT",
+      "spec_quote": "审计 MUST NOT 记录令牌原文与密钥材料",
+      "requirement": "审计只记 token_id/kid，不得落令牌原文（sig=）或密钥 hex",
+      "impl": [
+        "dubbox-controlplane/src/main/java/dev/dubbox/controlplane/BudgetIssuer.java"
+      ],
+      "tests": [
+        "dubbox-controlplane/src/test/java/dev/dubbox/controlplane/BudgetIssuerTest.java",
+        "dubbox-controlplane/src/test/java/dev/dubbox/controlplane/ControlPlaneServerTest.java"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "C57",
+      "section": "§5.1",
+      "level": "MUST",
+      "spec_quote": "除健康检查外的控制面端点 MUST 校验 `Authorization: Bearer <token>`",
+      "requirement": "配置管理令牌时，除 /v1/health 外的控制面端点 MUST 常量时间校验 Bearer 令牌（CP_UNAUTHORIZED 401）",
+      "impl": [
+        "dubbox-controlplane/src/main/java/dev/dubbox/controlplane/ControlPlaneServer.java"
+      ],
+      "tests": [
+        "dubbox-controlplane/src/test/java/dev/dubbox/controlplane/ControlPlaneServerTest.java"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "C58",
+      "section": "§5.2",
+      "level": "MUST",
+      "spec_quote": "数据面 MUST 支持按 `kid` 查表并存多个验签密钥",
+      "requirement": "轮换后多 kid 并存：旧 kid 在重叠窗口内继续验签，数据面按 kid 查表",
+      "impl": [
+        "dubbox-controlplane/src/main/java/dev/dubbox/controlplane/KeyRing.java",
+        "dubbox-core/src/main/java/dev/dubbox/core/Budget.java",
+        "dubbox-transport-http/src/main/java/dev/dubbox/transport/H2Server.java"
+      ],
+      "tests": [
+        "dubbox-controlplane/src/test/java/dev/dubbox/controlplane/BudgetIssuerTest.java",
+        "dubbox-controlplane/src/test/java/dev/dubbox/controlplane/RotationDrillTest.java"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "C59",
+      "section": "§5.2",
+      "level": "MUST",
+      "spec_quote": "此后携带该 `kid` 的令牌在数据面 MUST 回落到 `DUBBOX_BUDGET_INVALID` 且 `cause=unknown_kid`",
+      "requirement": "吊销 kid 后该 kid 令牌 fail-closed 为 unknown_kid；新 kid 令牌仍可验",
+      "impl": [
+        "dubbox-controlplane/src/main/java/dev/dubbox/controlplane/KeyRing.java",
+        "dubbox-core/src/main/java/dev/dubbox/core/Budget.java"
+      ],
+      "tests": [
+        "dubbox-controlplane/src/test/java/dev/dubbox/controlplane/BudgetIssuerTest.java",
+        "dubbox-controlplane/src/test/java/dev/dubbox/controlplane/RotationDrillTest.java"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "C60",
+      "section": "§5.2",
+      "level": "MUST NOT",
+      "spec_quote": "MUST NOT 返回密钥材料",
+      "requirement": "GET /v1/keys 只返回 active 与 kids 列表，不得返回密钥材料",
+      "impl": [
+        "dubbox-controlplane/src/main/java/dev/dubbox/controlplane/ControlPlaneServer.java"
+      ],
+      "tests": [
+        "dubbox-controlplane/src/test/java/dev/dubbox/controlplane/ControlPlaneServerTest.java"
+      ],
+      "status": "covered"
+    },
+    {
+      "id": "C61",
+      "section": "§5.2",
+      "level": "MUST",
+      "spec_quote": "吊销后旧令牌 MUST 被拒且新令牌仍可验",
+      "requirement": "轮换演练端到端：重叠窗口旧令牌可验；吊销后旧令牌 DUBBOX_BUDGET_INVALID/unknown_kid，新令牌通过",
+      "impl": [
+        "dubbox-controlplane/src/main/java/dev/dubbox/controlplane/ControlPlaneMain.java",
+        "dubbox-controlplane/src/main/java/dev/dubbox/controlplane/KeyRing.java"
+      ],
+      "tests": [
+        "dubbox-controlplane/src/test/java/dev/dubbox/controlplane/RotationDrillTest.java"
+      ],
+      "status": "covered"
     }
   ]
 }

@@ -1,0 +1,105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dubbox.dev/spec/schema/controlplane-api.schema.json",
+  "title": "Dubbox 预算控制面 API（spec 0.8 §5.1/§5.2）",
+  "description": "POST /v1/budget/issue 的请求/成功响应/失败响应结构；参考实现 dubbox-controlplane。控制面错误码为 CP_*，与数据面 DUBBOX_* 错误码不同层。",
+  "$defs": {
+    "issueRequest": {
+      "type": "object",
+      "required": ["principal", "id", "calls", "bytes", "cost", "depth", "ttl_seconds"],
+      "additionalProperties": false,
+      "properties": {
+        "principal": {"type": "string", "pattern": "^spiffe://[^ ]+$"},
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "令牌标识；不得含 ';' 或 '='（§5 文法）"
+        },
+        "calls": {"type": "integer", "minimum": 1},
+        "bytes": {"type": "integer", "minimum": 1},
+        "cost": {"type": "integer", "minimum": 1},
+        "depth": {"type": "integer", "minimum": 0},
+        "ttl_seconds": {"type": "integer", "minimum": 1}
+      }
+    },
+    "issueResponse": {
+      "type": "object",
+      "required": ["token", "token_id", "kid", "exp", "canonical"],
+      "additionalProperties": false,
+      "properties": {
+        "token": {
+          "type": "string",
+          "pattern": "^v1;id=[^;]+;calls=[0-9]+;bytes=[0-9]+;cost=[0-9]+;depth=[0-9]+;exp=[0-9]+;kid=[A-Za-z0-9._-]{1,32};sig=[0-9a-f]{64}$"
+        },
+        "token_id": {"type": "string", "minLength": 1, "maxLength": 128},
+        "kid": {"type": "string", "pattern": "^[A-Za-z0-9._-]{1,32}$"},
+        "exp": {"type": "integer", "minimum": 0},
+        "canonical": {
+          "type": "string",
+          "description": "sig= 之前的规范序列化串；token == canonical + ';sig=' + sig"
+        }
+      }
+    },
+    "errorResponse": {
+      "type": "object",
+      "required": ["code", "reason"],
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "type": "string",
+          "enum": [
+            "CP_ISSUE_INVALID",
+            "CP_ISSUE_DENIED",
+            "CP_NO_ACTIVE_KEY",
+            "CP_UNAUTHORIZED",
+            "CP_METHOD_NOT_ALLOWED",
+            "CP_NOT_FOUND"
+          ]
+        },
+        "reason": {"type": "string", "minLength": 1}
+      }
+    },
+    "rotateRequest": {
+      "type": "object",
+      "required": ["kid"],
+      "additionalProperties": false,
+      "properties": {
+        "kid": {"type": "string", "pattern": "^[A-Za-z0-9._-]{1,32}$"}
+      }
+    },
+    "rotateResponse": {
+      "type": "object",
+      "required": ["kid", "active"],
+      "properties": {
+        "kid": {"type": "string"},
+        "active": {"const": true}
+      }
+    },
+    "retireRequest": {
+      "type": "object",
+      "required": ["kid"],
+      "additionalProperties": false,
+      "properties": {
+        "kid": {"type": "string", "pattern": "^[A-Za-z0-9._-]{1,32}$"}
+      }
+    },
+    "retireResponse": {
+      "type": "object",
+      "required": ["kid", "retired"],
+      "properties": {
+        "kid": {"type": "string"},
+        "retired": {"type": "boolean"}
+      }
+    },
+    "keysResponse": {
+      "type": "object",
+      "required": ["active", "kids"],
+      "additionalProperties": false,
+      "properties": {
+        "active": {"type": ["string", "null"]},
+        "kids": {"type": "array", "items": {"type": "string"}}
+      }
+    }
+  }
+}

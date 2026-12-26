@@ -29,7 +29,7 @@
 | 维度 | 实测/交付 | 证据 |
 |---|---|---|
 | 定义 | ≤ 20,000 行内核、≤ 12 个扩展点、0 运行时传递依赖的 HTTP 语义 RPC 框架 | `../README.md`、`../index.html` 第 05 节 |
-| 当前规模 | 11 个 Maven 模块（+根 POM 共 12 个 POM），主代码 **14,401** 行 Java / 95 文件（2026-12-26 spec 0.6 统计）；测试 7,457 行 / 49 文件、**244** 用例；Go/TS SDK 共 2,682 行；内核三模块 0 第三方运行时依赖（codec 仅 protobuf-java 为设计内例外） | 本文档 §03 §3.12，命令可复核 |
+| 当前规模 | 13 个 Maven 模块（+根 POM 共 14 个 POM），主代码 **16,543** 行 Java / 108 文件（2026-12-26 spec 0.8 统计）；测试 8,557 行 / 58 文件、**288** 用例；Go/TS SDK 共 2,682 行；内核三模块 0 第三方运行时依赖（codec 仅 protobuf-java 为设计内例外） | 本文档 §03 §3.12，命令可复核 |
 | 协议规范 | Dubbox/1 规范 0.6：一种 wire 三种形态（Binary / gRPC 兼容 / JSON 映射）、信封头与固定判定优先级、两层错误模型（21 条 reason）、预算令牌 HMAC-SHA256/`kid`/`exp` 验签、幂等重放契约、策略限额执行语义、抗 DoS 默认限额、`@dubbox: method-kind=write` 注解、覆盖边界与验证锚点、HTTP/3 资料性附录 | `../spec/dubbox-1.md` |
 | 一致性 | 28 个夹具用例 + 2 个黄金帧 + 4 预算令牌向量 ALL PASS（`runner.py` 28/28）；Java **244/244**、Go 32 PASS + 1 SKIP、TS 37 pass + 1 skipped；规范↔实现矩阵 **48/48 covered**；洁净室（隔离代理，仅读 `spec/`）Node 标准库 server 0.5 时点 22/22；`scripts/ci.sh` 8/8 PASS | `../spec/conformance/`、`../experiments/p12-cleanroom/`、`../scripts/ci.sh` |
 | 性能（vs Dubbo 3.3.8，同机同轮，bench-host） | 64 B sequential：Dubbox（含 mTLS）mean 45.6–49.2 µs vs Dubbo 3.3 Triple（明文）83.7–87.5 µs；E6 v2 的 10 个 sequential/concurrent8 对比指标中，除 32 KiB sequential p50 与 256 KiB sequential mean/p50（均为 Dubbo 明文口径）外，Dubbox 均不慢于 Dubbo（详见 04 文档；同 TLS 公平口径见下表） | `../experiments/e6-dubbo-perf/RESULTS.md`、`../p3-results/P3-RESULTS.md` |

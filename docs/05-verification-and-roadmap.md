@@ -34,7 +34,7 @@
 7. wire 差分 fuzz（`spec/conformance/wire_fuzz.py`；`WIRE_FUZZ_N` PR 默认 50 / nightly 1000）
 8. 三语言信封差分 fuzz（`scripts/fuzz.sh`；`DUBBOX_FUZZ_COUNT` PR 默认 50 / nightly 1000）
 
-最新记录（spec 0.6 修订后，2026-12-26）：**Java 244/244（主代码 14,401 行 / 11 子模块）、Go 32 PASS + 1 SKIP / TS 37 pass + 1 skipped、spec 0.6 28 用例 + 2 黄金帧 + 4 预算向量 ALL PASS、符合性矩阵 48/48 covered、`runner.py` 对 Java 参考实现 28/28、洁净室 Node server 0.5 时点 22/22、CI 8/8 PASS**。
+最新记录（spec 0.8 修订后，2026-12-26）：**Java 288/288（主代码 16,543 行 / 13 子模块）、Go 32 PASS + 1 SKIP / TS 37 pass + 1 skipped、spec 0.8 28 用例 + 2 黄金帧 + 4 预算向量 + 控制面 schema 自检 ALL PASS、符合性矩阵 61/61 covered、`runner.py` 对 Java 参考实现 28/28、洁净室 Node server 0.5 时点 22/22、CI 8/8 PASS**。
 
 ### 差分测试为什么能抓住真问题
 
@@ -58,7 +58,7 @@
 | **P10 主题 10** | 三形态对比；native-image 启动 <50 ms 且 p99 退化 ≤20% | 三形态对比 ✅；启动 30 ms ✅；64 B p99 −53%，**256 KiB p99 +330% 不达标** → 负结论：mTLS + 大包不建议 native-image |
 | **P11 主题 11** | 8 类 HTTP/2 DoS 攻击 before/after 有界拒绝；新增 >10 测试；正常探针无回归 | ✅ before 全部无拦截 / after 全部 GOAWAY 或 RST 合规拒绝；新增 `H2HardeningTest` 11 用例；正常探针 60/60；规范 0.4 §2 规则 5；bench-host 复核 pending |
 | **P12 主题 12** | 仅凭 `spec/` 24 h 内 ≥22 用例全过；规范缺口 ≥10 条分三类 | ✅ 隔离代理 Node 标准库 server 22/22；`SPEC-GAPS.md` 25 条（16 已修 / 4 文档待修 / 5 需设计决策）；spec 0.5；Echo `echo.proto`/`echo.pb`；**真实未参与工程师复验仍待做（GA-24）** |
-| **P13 主题 13** | 符合性矩阵覆盖 100%（gap 显式标注并排期）；CI 门禁上线 | ✅ `spec/compliance.json` 36 条；P11 阶段 34 covered / 1 partial / 1 gap，P12 后 **36/36 covered**；spec 0.6 扩至 **48 条 / 48/48 covered**（C37–C48）；`compliance_check.py` + `ci.sh` 步骤 2 门禁上线 |
+| **P13 主题 13** | 符合性矩阵覆盖 100%（gap 显式标注并排期）；CI 门禁上线 | ✅ `spec/compliance.json` 36 条；P11 阶段 34 covered / 1 partial / 1 gap，P12 后 **36/36 covered**；spec 0.8 扩至 **61 条 / 61/61 covered**（C37–C48，主题 16 加 C53–C61）；`compliance_check.py` + `ci.sh` 步骤 2 门禁上线 |
 
 ## 5.3 真实外围联调记录
 
@@ -142,17 +142,17 @@
 |---|---|---|
 | 11 | HTTP/2 攻击面与资源耗尽评估 | ✅ 已处理（2026-12-25）：8 类攻击 before/after、`H2HardeningTest` 11、规范 0.4；bench-host 复核 pending |
 | 12 | 规范洁净室复现实验 | ✅ 已处理（2026-12-26）：隔离代理 Node server 22/22、`SPEC-GAPS.md` 25 条、规范 0.5；真人复验 GA-24 待做 |
-| 13 | 规范↔实现符合性矩阵 | ✅ 已处理（2026-12-25）：`compliance_check.py` + CI 步骤 2；spec 0.6 后 **48 条 / 48/48 covered**（MUST 行 41/41） |
+| 13 | 规范↔实现符合性矩阵 | ✅ 已处理（2026-12-25）：`compliance_check.py` + CI 步骤 2；spec 0.8 后 **61 条 / 61/61 covered**（MUST 行 52/52） |
 | 14 | 客户端 `H2TlsClient` 与服务端 TLS 写合并 | ⏳ 未开始（P1；本机等效可闭环） |
 | 15 | 尾延迟收敛（concurrent8 +10.5% / 10 ms RTT 尖刺） | ⏳ 未开始（P1；本机 DelayProxy + bench-host 复核） |
-| 16 | 控制面规范与预算令牌签发 | 🚧 规范验签已随 spec 0.6 关闭 GA-16（HMAC/`kid`/`exp`/30s、`DUBBOX_BUDGET_INVALID`、固定向量）；控制面签发端点、密钥轮换与跨副本扣减实现待做（P1） |
+| 16 | 控制面规范与预算令牌签发 | ✅ 已处理（2026-12-26，spec 0.8）：§5.1 签发端点 + §5.2 密钥轮换，`dubbox-controlplane` 参考实现 16 测试 + 端到端轮换演练；残余跨副本扣减/KMS 分发见 `P16-RESULTS.md` §6 |
 | 17 | WASM 拦截器主路径接入与恶意模块健壮性 | ⏳ 未开始（P2） |
 | 18 | 反向互操作与发现集成（Dubbo→Dubbox、ZK/Nacos） | ⏳ 未开始（P2） |
 | 19 | 生态一致性（ProtoJson conformance、三语言对等、MCP/A2A 官方对端） | ⏳ 未开始（P2） |
 
 ## 5.7 下一步：bench-host 复核与本机可先行顺序
 
-1. **本机可先做**（不依赖 bench-host）：先推进 **主题 16 剩余项（控制面预算令牌签发端点与密钥轮换，spec 0.6 已定验签/向量）** 或 **主题 14（客户端 `H2TlsClient`）**；GA-19/21/22/23/03/01/25 已在 spec 0.6 关闭，GA-24 真人复验排期。
+1. **本机可先做**（不依赖 bench-host）：**主题 15（尾延迟收敛）→ 主题 14（客户端 `H2TlsClient`）**；主题 16 已随 spec 0.8 闭环；GA-24 真人复验与 C1 真实影子流量待协调。
 2. **bench-host 恢复后先补 pending 复核**：P6（TripleBridge 对照）→ P7（native-image Linux/x86 AES 加速）→ P11（Go/TS 跨主机 conformance）→ P12（E6 v2 四档刷新）→ P13（流式吞吐复测）→ P3（256 KiB 基线复测）；注意这里的 P11/P12/P13 是待办编号，不是已完成的主题 11/12/13。
 3. **主题 6 解阻**：在 bench-host 上起 kind/k3s + Istio，注册自定义 xDS type URL，跑四项验收（v1→v2 热更新 / stale NACK / removed 清空 / 控制面 `kill -9` fail-static）；把 `experiments/shadow-drill/run.sh` 接 nightly。
 4. **按需推进的工程优化**（已写入 `P3-PERF-ANALYSIS.md` §4，尚未全部实施）：

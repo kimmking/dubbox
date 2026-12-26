@@ -420,7 +420,7 @@ Dubbox 不承诺 `dubbo://` 与 hessian2 兼容——那等于把 L1/L5 两层�
 | P10 | native-image 大包退化 +330%（平台无 AES-GCM 硬件加速，`-XX:-UseAES` 对照 +4.1×） | **负结论**：mTLS + 大包场景不建议 native-image；jlink 只省体积 |
 | P11 | HTTP/2 服务端无并发流/头块/速率限额，8 类 DoS 攻击全部无拦截 | 规范 §2 新增抗 DoS 默认限额（0.4）；`H2Server` 强制 100 并发流、16 KiB 头块/头列表、128 头、RST/PING 100 帧/秒、默认 4 MiB 单消息（不依赖 `PolicySource`） |
 | P12 | 仅凭 `spec/` 可实现互通 server，但暴露 25 条规范缺口/歧义（含 runner 5 字节 SETTINGS 帧缺陷） | 规范 0.5 固定 schema-hash 口径（整份 FileDescriptorSet 字节 SHA-256）、Echo 契约、错误 trailer 与流式语义；中立 `runner.py` 22/22；5 项设计决策留清单 |
-| P13 | 规范 MUST 条款无到实现的映射，存在「规范写了但未实现」与「实现了但没测试」 | `spec/compliance.json` ↔ `compliance_check.py` CI 门禁；P12 后 36/36 covered，spec 0.6 扩至 **48 条 / 48/48 covered**（新增 C37–C48） |
+| P13 | 规范 MUST 条款无到实现的映射，存在「规范写了但未实现」与「实现了但没测试」 | `spec/compliance.json` ↔ `compliance_check.py` CI 门禁；P12 后 36/36 covered，spec 0.8 扩至 **61 条 / 61/61 covered**（C37–C48 + 主题 16 的 C53–C61） |
 
 内容由AI生成
 

@@ -146,7 +146,25 @@ def main() -> int:
     root = HERE.parent
     env_schema = json.loads((root / "schema" / "envelope-headers.schema.json").read_text())
     err_schema = json.loads((root / "schema" / "error-body.schema.json").read_text())
+    cp_schema = json.loads((root / "schema" / "controlplane-api.schema.json").read_text())
     spec = json.loads((HERE / "cases.json").read_text())
+
+    # 0.8（主题 16）：控制面 API schema 自检 + 与预算令牌闭包向量/文法对齐
+    for dname, ddef in cp_schema["$defs"].items():
+        jsonschema.Draft202012Validator.check_schema({**ddef, "components": cp_schema["$defs"]})
+    issue_resp = cp_schema["$defs"]["issueResponse"]["properties"]
+    bv = load(BUDGET_VECTORS)["vectors"][0]["token"]
+    probe = {"token": bv, "token_id": "tok-budget-3", "kid": "k1", "exp": 4102444800,
+             "canonical": bv.rsplit(";sig=", 1)[0]}
+    cp_errs = list(jsonschema.Draft202012Validator(cp_schema["$defs"]["issueResponse"]).iter_errors(probe))
+    failures = []
+    if cp_errs:
+        failures.append(f"controlplane-api.schema.json: golden 令牌未通过 issueResponse 校验: {cp_errs[0].message}")
+    if not re.fullmatch(issue_resp["token"]["pattern"], bv):
+        failures.append("controlplane-api.schema.json: issueResponse.token 模式与 golden 令牌不一致")
+    cp_err = {"code": "CP_ISSUE_DENIED", "reason": "principal_not_allowed"}
+    if list(jsonschema.Draft202012Validator(cp_schema["$defs"]["errorResponse"]).iter_errors(cp_err)):
+        failures.append("controlplane-api.schema.json: errorResponse 拒绝合法控制面错误体")
 
     forbidden = env_schema.get("x-dubbox-forbidden-client-headers", [])
     results, failures = [], []

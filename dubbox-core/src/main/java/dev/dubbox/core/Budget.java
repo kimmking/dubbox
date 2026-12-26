@@ -117,6 +117,26 @@ public final class Budget {
         return null;
     }
 
+    /**
+     * 规范序列化串（0.6 §5：{@code sig=} 之前的整串，字段顺序固定）。
+     * 控制面签发与数据面验签 MUST 共用此口径（主题 16）。
+     */
+    public static String canonical(String id, long calls, long bytes, long cost, int depth, long expEpochSec, String kid) {
+        return "v1;id=" + id + ";calls=" + calls + ";bytes=" + bytes + ";cost=" + cost
+                + ";depth=" + depth + ";exp=" + expEpochSec + ";kid=" + kid;
+    }
+
+    /** 签名：{@code HMAC-SHA256(key, payload ASCII)} 小写 hex（控制面签发用；数据面只验签不签发）。 */
+    public static String sign(String payload, byte[] key) {
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(key, "HmacSHA256"));
+            return HexFormat.of().formatHex(mac.doFinal(payload.getBytes(StandardCharsets.US_ASCII)));
+        } catch (Exception e) {
+            throw new IllegalStateException("HmacSHA256 unavailable", e);
+        }
+    }
+
     /** 签名计算：HMAC-SHA256(key, payload ASCII) 小写 hex；常量时间比较。 */
     public static boolean verify(String payload, byte[] key, String sigHex) {
         try {

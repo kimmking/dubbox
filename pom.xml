@@ -14,6 +14,7 @@
         <module>dubbox-codec-proto</module>
         <module>dubbox-transport-http</module>
         <module>dubbox-transport-h3</module>
+        <module>dubbox-controlplane</module>
         <module>dubbox-resolver-xds</module>
         <module>dubbox-telemetry-otel</module>
         <module>dubbox-telemetry-otel-grpc</module>
