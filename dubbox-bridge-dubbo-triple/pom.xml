@@ -11,7 +11,7 @@
     <name>dubbox-bridge-dubbo-triple</name>
     <description>Dubbo 3.3 Triple 直连桥（可选）：Dubbox/1 JSON 桥请求 → 真实 Dubbo 3.3 Triple（gRPC 兼容）provider；schema 驱动 JSON↔protobuf，结构化错误矩阵</description>
     <properties>
-        <protobuf.version>4.33.4</protobuf.version>
+        <protobuf.version>4.35.0</protobuf.version>
         <!-- 仅测试范围：真实 Dubbo 3.3.8 Triple provider 直连验证（主代码不依赖 Dubbo / Netty） -->
         <dubbo33.version>3.3.8</dubbo33.version>
         <dubbo.compiler.version>3.3.8</dubbo.compiler.version>
@@ -42,13 +42,6 @@
         <dependency>
             <groupId>com.google.protobuf</groupId>
             <artifactId>protobuf-java-util</artifactId>
-            <version>4.35.0</version>
-            <scope>test</scope>
-        </dependency>
-        <!-- 测试类路径覆盖到与 util 同版本（compile 仍是 4.33.4） -->
-        <dependency>
-            <groupId>com.google.protobuf</groupId>
-            <artifactId>protobuf-java</artifactId>
             <version>4.35.0</version>
             <scope>test</scope>
         </dependency>

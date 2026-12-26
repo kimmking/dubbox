@@ -69,11 +69,24 @@ class RotationDrillTest {
         });
         t.setDaemon(true);
         t.start();
-        long deadline = System.currentTimeMillis() + 5000;
-        while (System.currentTimeMillis() < deadline) {
-            try (Socket s = new Socket("127.0.0.1", dataPort)) { break; }
-            catch (Exception e) { Thread.sleep(20); }
+        // 就绪探测：做一次真正的 TLS+ALPN 握手（明文 TCP 探测无法证明 SSLServerSocket 已进入 accept 循环，
+        // 在高负载/CI 偶发会让首个真实调用收到 DUBBOX_UNAVAILABLE）
+        long deadline = System.currentTimeMillis() + 8000;
+        boolean ready = false;
+        while (System.currentTimeMillis() < deadline && !ready) {
+            try (java.net.Socket raw = new java.net.Socket("127.0.0.1", dataPort)) {
+                javax.net.ssl.SSLSocket ssl = (javax.net.ssl.SSLSocket) clientCtx.getSocketFactory()
+                        .createSocket(raw, "127.0.0.1", dataPort, true);
+                javax.net.ssl.SSLParameters params = ssl.getSSLParameters();
+                params.setApplicationProtocols(new String[]{"h2"});
+                ssl.setSSLParameters(params);
+                ssl.startHandshake();
+                ready = true;
+            } catch (Exception e) {
+                Thread.sleep(30);
+            }
         }
+        assertTrue(ready, "H2Server mTLS port not ready: " + dataPort);
         // 数据面只装配当前验签集合（含全部在场 kid）
         data.budgetKeys(issuer.keyRing().verificationKeys());
         client = new HttpClientTransport("https://127.0.0.1:" + dataPort, clientCtx);

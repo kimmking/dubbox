@@ -92,12 +92,11 @@ ROADMAP 1–10 主题除 6（Envoy/Istio，环境阻塞）外均已处理；剩�
 - **验收**：恶意模块全拒绝且不抛未受检异常 ✔；成本表 ✔（<0.2%）；新增测试 15 ✔；fuzz 接入 CI ✔ → CI **11/11**、Java **312/312**。
 - **残余（可选）**：TinyGo / OPA wasm 产物互操作（需外部工具链）；有状态模块需每调用克隆实例（未做，文档注明须无状态）。
 
-## 18 · 反向互操作与发现集成（P2）
+## 18 · 反向互操作与发现集成（**直连矩阵已处理 2026-12-26，见 `P18-RESULTS.md`；ZK/Nacos 与延迟复测待外部条件**）
 
-- **要回答的问题**：真实 Dubbo 3.3 Triple consumer 调 Dubbox 服务端（unary/异常/`deadline`/mTLS）能否直接互通？`GrpcH2Client` 目前只是 h2c unary 原型（>32 KiB 回落 JDK HttpClient），补全 TLS/流式后桥接延迟验收「≥30%」是否达成？Dubbo 3.x 的 ZK/Nacos 发现接入如何？
-- **做法**：① 起 Dubbo 3.3 consumer 进程（已有测试服务代码可复用）调 `H2Server`，建双向互操作矩阵；② `GrpcH2Client` 补 TLS 与流式，重跑桥延迟基准（16 KiB/4 KiB/64 B）；③ ZK/Nacos 用本机可启动的组件（bench-host 有 docker；本机无 Docker，标注外部依赖）。
-- **验收**：反向互通矩阵全 PASS；延迟基准与 P7 同口径复测；bench-host pending 复核项（P6）顺带关闭。
-- **成本与风险**：中；ZK/Nacos 部分依赖外部组件，若本机不可起则先做直连做反向矩阵。
+- **已完成（直连反向矩阵，7 用例全过）**：真实 Dubbo 3.3.8 Triple consumer（`ReferenceConfig` 直连 `tri://` + 生成的 `BridgeEcho` stub）→ Dubbox `H2Server`：echo / 20k 字符跨帧 / 错误映射 / `grpc-timeout`→`CallContext.deadlineMs` / mTLS 端点 / `GrpcTripleClient` 的 TLS 轻量 h2 路径（≤32 KiB）与 >32 KiB 回落 JDK；`GrpcH2Client` 补 **TLS/ALPN h2**（`GrpcH2Client(host, port, SSLContext)`，此前仅 h2c）。
+- **测试隔离坑（已记）**：同 JVM 多个 Dubbo 测试须用 `DubboBootstrap.newInstance()` + `reset(false)`，**不能** `destroy()`（否则 `ApplicationModel is destroyed`），也不能换 `ApplicationConfig` 名称（`Duplicate Configs`）。
+- **剩余**：① ZK/Nacos 发现集成（本机无 Docker/ZK/Nacos，需外部组件）；② 桥延迟基准同口径复测（本机 load 3–6 噪声 ±60%，待 bench-host 随 P6 复核）；③ 流式（Dubbo 3.3 服务端流/双向流经 Triple 反向桥未做，`GrpcTripleClient` 仅 unary）；④ 经真实注册中心的 Dubbo consumer（非直连）未做。
 
 ## 19 · 生态一致性（P2；**Rust SDK 已交付 2026-12-26**）
 
@@ -135,7 +134,7 @@ A 组 10 项设计决策（spec 0.6）、B 类 8 项工程残余（spec 0.7）�
 | 3 | **16 残余 · 跨副本预算扣减存储与 KMS 分发** | P1 | spec 0.8 已闭环签发/轮换/审计本地实现；跨副本共享扣减（Redis/DB）、KMS/HSM 密钥下发、审计集中化尚为部署侧空白 | 共享存储扣减参考实现 + 并发一致性用例；密钥由 KMS 注入/轮换演练；控制面端点 TLS/限流 | 外部存储/组件 |
 | 4 | **15 残余 · bench-host 复核**（本机已改，`P15-RESULTS.md`） | P1（待机） | 本机入队路径已改每线程 64 条批量聚合（96–153 → 85–99 ns/rec、零丢弃），但本机 load 3–6 致端到端 p99 噪声 ±60%，**≤5% 判定无法在本机做** | bench-host 恢复后 `run-p5-governance.sh`（96 行开关矩阵）+ `run-p4-rtt-tls.sh`（10 ms netem）复核 | 仅 bench-host |
 | 5 | **14 · 客户端 `H2TlsClient` 与服务端 TLS 写合并** | P1 | 客户端 JDK HttpClient 仍占 JFR 23.5%（主题 15 入队路径已收口，可动传输层） | `SSLEngine` 直连 + 流式解析 + 服务端 record 合并；256 KiB mean ≥10% 降幅，64 B 零回归 | 本机可做；bench-host 复核 pending |
-| 6 | **18 · 双向互操作与发现集成** | P2 | B6 已补 `TripleInboundBridge`，反向直连矩阵本机可完成；剩余 `GrpcH2Client` TLS/流式与 ZK/Nacos 发现 | 双向互通矩阵（unary / 异常 / deadline / mTLS）、桥延迟同口径复测、发现热更新实验 | 直连本机；ZK/Nacos 需外部组件 |
+| 6 | **18 残余 · ZK/Nacos 发现 + 桥延迟复测** | P2 | 直连反向矩阵已闭环（`P18-RESULTS.md`，7 用例）；剩 ZK/Nacos（需外部组件）、流式反向桥、桥延迟同口径复测（bench-host） | 发现热更新实验、流式反向桥、延迟基准 | 外部组件 / bench-host |
 | 7 | ~~17 · WASM 拦截器主路径接入与恶意模块健壮性~~ | P2 | **已完成（2026-12-26，`P17-RESULTS.md`）**：9 处缺陷修复 + 13 矩阵 + fuzz 20k + spec 0.9 附录 B + CI 步骤 11 | 残余仅 TinyGo/OPA 互操作（需外部工具链） | — |
 | 8 | **19 残余 · 生态一致性（Rust SDK 已完成）** | P2 | Rust SDK 已完成（26 测试、四语 fuzz、CI 9 步）；剩 `ProtoJson` 官方用例、四语能力对等表、官方 MCP/A2A 客户端互操作 | `ProtoJson` 官方用例 ≥95%、四语能力矩阵与缺口、官方 MCP/A2A 客户端互操作 | 本机可闭环 |
 

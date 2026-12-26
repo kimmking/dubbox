@@ -45,7 +45,11 @@ public final class GrpcTripleClient implements AutoCloseable {
                 .connectTimeout(Duration.ofSeconds(5));
         if (sslContext != null) b.sslContext(sslContext);
         this.http = b.build();
-        if (this.baseUri.startsWith("http://")) {
+        // 轻量 h2 客户端：https:// 用 TLS/ALPN h2（带 sslContext → mTLS），http:// 用 h2c
+        if (this.baseUri.startsWith("https://") && sslContext != null) {
+            URI u = URI.create(this.baseUri);
+            this.lean = new GrpcH2Client(u.getHost(), u.getPort() > 0 ? u.getPort() : 443, sslContext);
+        } else if (this.baseUri.startsWith("http://")) {
             URI u = URI.create(this.baseUri);
             this.lean = new GrpcH2Client(u.getHost(), u.getPort() > 0 ? u.getPort() : 80);
         } else {

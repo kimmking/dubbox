@@ -8,6 +8,9 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import javax.net.ssl.SSLParameters;
+import javax.net.ssl.SSLSocket;
+import javax.net.ssl.SSLSocketFactory;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -24,7 +27,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  *
  * <p>用途与限制（原型）：</p>
  * <ul>
- *   <li>仅明文 h2c（TLS 路径回落 JDK HttpClient）；单连接；请求与响应消息按 5 字节 gRPC 帧封装；</li>
+ *   <li>支持明文 h2c 与 TLS/ALPN h2（传 {@link javax.net.ssl.SSLContext} 时走 TLSv1.3+ALPN h2）+ mTLS；
+ *       单连接；请求与响应消息按 5 字节 gRPC 帧封装；</li>
  *   <li>响应窗口：连接建立时 SETTINGS 宣告 1 GiB 流级初始窗口 + 连接级 WINDOW_UPDATE 扩到 1 GiB，
  *       每消费 4 MiB DATA 再批量补发连接级 WINDOW_UPDATE；发送侧按连接级窗口记账（不足时等待 WINDOW_UPDATE），
  *       流级发送窗口按对端默认 64 KiB（调用方应把单次请求控制在 32 KiB 内）；</li>
@@ -42,6 +46,7 @@ public final class GrpcH2Client implements AutoCloseable {
 
     private final String host;
     private final int port;
+    private final javax.net.ssl.SSLContext sslContext; // null = 明文 h2c
     private final Object writeLock = new Object();
     private final AtomicInteger nextStream = new AtomicInteger(1);
     private final ConcurrentHashMap<Integer, Pending> pending = new ConcurrentHashMap<>();
@@ -49,8 +54,14 @@ public final class GrpcH2Client implements AutoCloseable {
     private volatile boolean closed;
 
     public GrpcH2Client(String host, int port) {
+        this(host, port, null);
+    }
+
+    /** TLS 模式（ALPN h2；mTLS 时 sslContext 需含客户端证书）。 */
+    public GrpcH2Client(String host, int port, javax.net.ssl.SSLContext sslContext) {
         this.host = host;
         this.port = port;
+        this.sslContext = sslContext;
     }
 
     /**
@@ -102,8 +113,21 @@ public final class GrpcH2Client implements AutoCloseable {
         synchronized (this) {
             c = conn;
             if (c != null && c.alive) return c;
-            Socket s = new Socket(host, port);
-            s.setTcpNoDelay(true);
+            Socket s;
+            if (sslContext != null) {
+                SSLSocketFactory f = sslContext.getSocketFactory();
+                SSLSocket ssl = (SSLSocket) f.createSocket(host, port);
+                ssl.setTcpNoDelay(true);
+                SSLParameters params = ssl.getSSLParameters();
+                params.setProtocols(new String[]{"TLSv1.3"});
+                params.setApplicationProtocols(new String[]{"h2"});
+                ssl.setSSLParameters(params);
+                ssl.startHandshake();
+                s = ssl;
+            } else {
+                s = new Socket(host, port);
+                s.setTcpNoDelay(true);
+            }
             s.setSoTimeout(0);
             Conn nc = new Conn(s);
             nc.out.write(PREFACE); // preface 必须在所有帧之前
