@@ -395,7 +395,7 @@
 | 2026-12-25 | P8 WASM（本机） | 单次判定 75.8–211.3 ns（<1 µs） |
 | 2026-12-25 | P10 冷启动（本机） | native-image 启动 30 ms / RSS 99 MB / 64 B p99 −53%，但 256 KiB p99 +330% → 大包场景不建议 |
 | 2026-12-26 | 主题 14 `H2TlsClient`（本机 + bench-host） | 本机 64 B mean −60.3%、p99 −74.0%、256 KiB seq mean −26.4%；bench-host 修连接池缺陷后 4 场景全胜（64 B mean −61.0% / p99 −55.9%，256 KiB seq mean −26.4%） |
-| 2026-12-26 | 主题 15 入队路径 + 复核 | 每线程 64 条批量入队 96–153 → 85–99 ns/rec、零丢弃；bench-host seq p99 +3.0% 达标、conc8 p99 +9.8% 残留 |
+| 2026-12-26 | 主题 15 入队路径 + 复核 + P22 收尾 | 每线程 64 条批量入队 96–153 → 85–99 ns/rec、零丢弃；热路径分配削减（all-async 301.7→235.8 ns/call）；同 JVM 配对 conc8 p99 **+1.8%** 达标；10 ms netem 尖刺根因=连接池懒建连，`preConnect()` 后 p99 65–76 ms → 10.4–10.6 ms（`P22-RESULTS.md`） |
 | 2026-12-26 | P20 复核（bench-host） | P3 64 B seq p99 波动 2.5%；P6 handler 16 KiB mean −33.7%；P7 native `-march=native` 968 µs 持平 JVM；P12 256 KiB 同 TLS −30.0%；P13 流式 95.2%/97.2%/89.4%；P8 真实 istiod EDS 通 |
 
 ## 4.13 基准边界、观察项与待复核
@@ -414,7 +414,7 @@
 
 - ~~**B1 客户端传输层 `H2TlsClient`**~~ **已实施（主题 14，`../P14-RESULTS.md`、`../P20-RESULTS.md` §1）**：`SSLSocket` TLSv1.3 + ALPN h2 + mTLS 直连、按线程 4 连接池、小请求 HEADERS+DATA 合并一次写、连接/流发送窗口；bench-host 4 场景全胜（64 B mean −61%、256 KiB mean −26.4%）。残余：非阻塞 `SSLEngine` 管线（当前收益已达标，可选项）。
 - **C 服务端合并帧头 + 首段载荷为一次 TLS record 写**：服务端 `Writer.response` 对 ≤16 KiB 响应已是单次写（既有）；未改服务端。
-- ~~**治理并发队列 MPSC 无锁化**~~ **已实施并否决无锁队列（主题 15，`../P15-RESULTS.md`）**：Vyukov MPSC 实测 375–505 ns/op + 尾刺 4–21 ms，比原实现更差；最终方案是**每线程 64 条本地聚合 → 一次整批入队**（85–99 ns/rec、零丢弃）。bench-host conc8 p99 +9.8% 记为残留（同机跨轮 ±9.8% 无判别力，不再追改）。
+- ~~**治理并发队列 MPSC 无锁化**~~ **已实施并否决无锁队列（主题 15，`../P15-RESULTS.md`）**：Vyukov MPSC 实测 375–505 ns/op + 尾刺 4–21 ms，比原实现更差；最终方案是**每线程 64 条本地聚合 → 一次整批入队**（85–99 ns/rec、零丢弃）。bench-host conc8 p99 +9.8% 曾记为残留；2026-12-26 P22 同 JVM 配对归因后为 **+1.8%（≤5%）**，并完成客户端治理热路径每调用分配削减与 10 ms netem 尖刺修复（`P22-RESULTS.md` §1–§2）。
 - **10 ms concurrent8 尖刺**：bench-host 复核仍在 P4 观察项（`../p4-results/P4-RESULTS.md` §4.4），需真实跨机环境。
 
 ## 4.14 复现入口

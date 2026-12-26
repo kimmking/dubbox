@@ -281,6 +281,19 @@ public final class H2Server implements Server {
         return this;
     }
 
+    /**
+     * 主题 18 残余：注册<b>流式</b>迁移桥端点（Dubbo 3.3 Triple server-stream consumer → Dubbox）。
+     * 与 {@link #registerBridge} 同语义：跳过信封校验（Triple/gRPC 消费端不带 dubbox-* 头），保留
+     * 4 MiB 消息上限与抗 DoS 限额；{@code handler} 收到的是剥离 5 字节帧前缀后的单条 gRPC 消息，
+     * 通过 {@link dev.dubbox.core.StreamSink#send} 逐条写出响应消息（传输层自动加 gRPC 帧前缀）。
+     */
+    public Server registerStreamBridge(String method, StreamHandler handler) {
+        requireNotRegistered(method);
+        streamHandlers.put(method, handler);
+        bridgeMethods.add(method);
+        return this;
+    }
+
     /** 启动并阻塞等待连接（在调用线程 accept，每连接派发线程）。TLS 时用 SSLServerSocket + ALPN h2。 */
     public void start() throws IOException {
         if (sslContext != null) {
@@ -408,10 +421,12 @@ public final class H2Server implements Server {
                     bridgeMethods.contains(e.getKey())));
         }
         for (Map.Entry<String, StreamHandler> e : streamHandlers.entrySet()) {
-            routes.put("/" + e.getKey(), new Route(null, e.getValue(), null, false, false));
+            routes.put("/" + e.getKey(), new Route(null, e.getValue(), null, false,
+                    bridgeMethods.contains(e.getKey())));
         }
         for (Map.Entry<String, DuplexStreamHandler> e : duplexHandlers.entrySet()) {
-            routes.put("/" + e.getKey(), new Route(null, null, e.getValue(), false, false));
+            routes.put("/" + e.getKey(), new Route(null, null, e.getValue(), false,
+                    bridgeMethods.contains(e.getKey())));
         }
         new Conn(s, in, out, peerPrincipal, routes).run();
     }

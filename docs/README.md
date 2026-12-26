@@ -29,14 +29,14 @@
 | 维度 | 实测/交付 | 证据 |
 |---|---|---|
 | 定义 | ≤ 20,000 行内核、≤ 12 个扩展点、0 运行时传递依赖的 HTTP 语义 RPC 框架 | `../README.md`、`../index.html` 第 05 节 |
-| 当前规模 | 13 个 Maven 模块（+根 POM 共 14 个 POM），主代码 **17,539** 行 Java / 110 文件（2026-12-26 spec 0.9 统计）；测试 9,866 行 / 63 文件、**332** 用例；Go/TS SDK 共 3,196 行；内核三模块 0 第三方运行时依赖（codec 仅 protobuf-java 为设计内例外） | 本文档 §03 §3.12，命令可复核 |
+| 当前规模 | 14 个 Maven 模块（+根 POM 共 15 个 POM；新增可选 `dubbox-resolver-discovery`），主代码 **18,953** 行 Java / 119 文件（2026-12-26 spec 0.9 统计）；测试 11,205 行 / 73 文件、**364** 用例（本地 3 个依赖真实 ZK/Nacos 的用例 skip，bench-host 全绿）；内核三模块 0 第三方运行时依赖（codec 仅 protobuf-java 为设计内例外） | 本文档 §03 §3.12，命令可复核 |
 | 协议规范 | Dubbox/1 规范 0.9：一种 wire 三种形态（Binary / gRPC 兼容 / JSON 映射）、信封头与固定判定优先级、两层错误模型（21 条 reason）、预算令牌 HMAC-SHA256/`kid`/`exp` 验签、幂等重放契约、策略限额执行语义、抗 DoS 默认限额、`@dubbox: method-kind=write` 注解、覆盖边界与验证锚点、资料性附录 A（HTTP/3 映射）与附录 B（WASM 拦截器宿主 ABI） | `../spec/dubbox-1.md` |
-| 一致性 | 28 个夹具用例 + 2 个黄金帧 + 4 预算令牌向量 ALL PASS（`runner.py` 28/28）；Java **332/332**、Go **34 PASS + 1 SKIP**、TS **40 pass + 1 skipped**、Rust **26 pass**；规范↔实现矩阵 **61/61 covered**；洁净室（隔离代理，仅读 `spec/`）Node 标准库 server 0.5 时点 22/22；`scripts/ci.sh` **11/11 PASS**；官方 MCP TS SDK / A2A JS SDK 互操作各 7/7（`../experiments/official-agent-interop/`） | `../spec/conformance/`、`../experiments/p12-cleanroom/`、`../scripts/ci.sh` |
+| 一致性 | 28 个夹具用例 + 2 个黄金帧 + 4 预算令牌向量 ALL PASS（`runner.py` 28/28）；Java **364/364**、Go **34 PASS + 1 SKIP**、TS **40 pass + 1 skipped**、Rust **26 pass**；规范↔实现矩阵 **61/61 covered**；洁净室（隔离代理，仅读 `spec/`）Node 标准库 server 0.5 时点 22/22；`scripts/ci.sh` **11/11 PASS**；官方 MCP TS SDK / A2A JS SDK 互操作各 7/7（`../experiments/official-agent-interop/`）；主题 16/17/18 残余与性能残留收尾见 `../P22-RESULTS.md` | `../spec/conformance/`、`../experiments/p12-cleanroom/`、`../scripts/ci.sh` |
 | 性能（vs Dubbo 3.3.8，同机同轮，bench-host） | 64 B sequential：Dubbox（含 mTLS）mean 45.6–49.2 µs vs Dubbo 3.3 Triple（明文）83.7–87.5 µs；E6 v2 的 10 个 sequential/concurrent8 对比指标中，除 32 KiB sequential p50 与 256 KiB sequential mean/p50（均为 Dubbo 明文口径）外，Dubbox 均不慢于 Dubbo（详见 04 文档；同 TLS 公平口径见下表） | `../experiments/e6-dubbo-perf/RESULTS.md`、`../p3-results/P3-RESULTS.md` |
 | 公平 TLS 口径（bench-host，同 CA mTLS） | 0.1 ms RTT：64 B seq mean 208.2 vs 418.1 µs（−50.2%）；256 KiB seq mean 594.4 vs 871.2 µs（−31.8%）；1 ms RTT 256 KiB seq −18.3%；10 ms RTT sequential 收敛至 ~10.7–11.5 ms；P20 刷新：256 KiB 同 TLS Dubbox 445.4 vs Dubbo TLS 636.2（−30.0%） | `../p4-results/P4-RESULTS.md` §4、`../P20-RESULTS.md` §7 |
 | 启动 | Dubbox 2–3 ms vs Dubbo 3.3 437–453 ms（约 150×） | `../experiments/e6-dubbo-perf/RESULTS.md` §5 |
 | 依赖体量 | Dubbo 3.3.8 Triple 单服务 63 jar / 30 MB / 空载 RSS ≈ 240 MB；Dubbox 内核仅 JDK | `../experiments/e3-migration/RESULTS.md` |
-| 已知未闭环 | bench-host 复核已全部完成（`P20-RESULTS.md`、`P21-RESULTS.md`）；真实 Istio 联调完成；仍未闭环：3 个内部服务 2 周真实影子流量（需业务侧）、GA-24 真人洁净室复验、主题 16/18/19 外部组件残余、主题 15 concurrent8 +9.8% 与 10 ms netem 尖刺、主题 18 ZK/Nacos 发现 | `../P20-RESULTS.md`、`../P21-RESULTS.md`、`../P19-RESULTS.md`、`../p4-results/PENDING-147.md` |
+| 已知未闭环 | bench-host 复核已全部完成；性能残留（主题 14/15）与主题 16/17/18 残余已收口（`P22-RESULTS.md`）；仍未闭环：3 个内部服务 2 周真实影子流量（需业务侧）、GA-24 真人洁净室复验、主题 19 Go/TS 第三服务端、OPA/TinyGo wasm 互操作（记为边界）、主题 18 双向流反向桥 | `../P20-RESULTS.md`、`../P21-RESULTS.md`、`../P19-RESULTS.md`、`../p4-results/PENDING-147.md` |
 
 ## 阅读建议
 
@@ -63,7 +63,7 @@
 | P10 主题 10 冷启动 | `../p10-results/P10-RESULTS.md` | `../p10-results/startup-matrix.jsonl` |
 | P11/P13 主题 11/13 抗 DoS + 符合性矩阵 | `../p11-results/P11-RESULTS.md` | `../p11-results/h2-dos-*.jsonl` |
 | P12 主题 12 洁净室复现 | `../p12-results/P12-RESULTS.md`、`../experiments/p12-cleanroom/SPEC-GAPS.md` | `../experiments/p12-cleanroom/` |
-| 主题 14–19 收尾 | `../P14-RESULTS.md`、`../P15-RESULTS.md`、`../P16-RESULTS.md`、`../P17-RESULTS.md`、`../P18-RESULTS.md`、`../P19-RESULTS.md` | `../p14-results/`、`../p15-results/`、`../experiments/official-agent-interop/results/` |
+| 主题 14–19 收尾 | `../P14-RESULTS.md`、`../P15-RESULTS.md`、`../P16-RESULTS.md`、`../P17-RESULTS.md`、`../P18-RESULTS.md`、`../P19-RESULTS.md`、`../P22-RESULTS.md`（性能残留 + 主题 16/17/18 残余） | `../p14-results/`、`../p15-results/`、`../p22-results/`、`../experiments/official-agent-interop/results/` |
 | bench-host 全量复核 / 真实 Istio | `../P20-RESULTS.md`、`../P21-RESULTS.md` | `../p20-results/` |
 | 10 个后续方向 | `../ROADMAP.md` | — |
 | 下一阶段方向（主题 11–19） | `../ROADMAP-NEXT.md` | — |

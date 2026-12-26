@@ -1,8 +1,8 @@
 # 下一阶段研究方向（主题 11–19）· 2026-12-25 调研（状态更新至 2026-12-26 夜：全部本机可闭环项收尾）
 
-依据：调研基线为 2026-12-25（HEAD `69cbc62`）；主题 11–19 结果已更新至 2026-12-26（规范 **0.9** / Java **332/332** / 符合性矩阵 **61/61 covered** / CI **11/11**）。bench-host 于 2026-12-26 恢复并完成全部复核（`P20-RESULTS.md`、`P21-RESULTS.md`），`p4-results/PENDING-147.md` 仅剩 P9/P10 真实影子流量。
+依据：调研基线为 2026-12-25（HEAD `69cbc62`）；主题 11–19 结果已更新至 2026-12-26（规范 **0.9** / Java **364/364** / 符合性矩阵 **61/61 covered** / CI **11/11**（P22：性能残留与主题 16/17/18 残余收尾，见 `P22-RESULTS.md`））。bench-host 于 2026-12-26 恢复并完成全部复核（`P20-RESULTS.md`、`P21-RESULTS.md`），`p4-results/PENDING-147.md` 仅剩 P9/P10 真实影子流量。
 
-ROADMAP 1–10 主题均已处理（主题 6 Envoy/Istio 已联调）；主题 11–19 中 14/16/17 完成、15 部分（conc8 +9.8% 残留）、18 直连矩阵完成、19 除 Go/TS 第三服务端外完成。剩余未闭环项均需外部条件：
+ROADMAP 1–10 主题均已处理（主题 6 Envoy/Istio 已联调）；主题 11–19 中 14/15/16/17/18 完成（P22 收尾：性能残留 + 主题 16/17/18 残余），19 除 Go/TS 第三服务端外完成。剩余未闭环项均需外部条件：
 ① P1 上线门槛（3 个内部服务 2 周真实影子流量）；② P-1 退出条件（真实未参与设计的工程师 1 天写出互通 server，GA-24）；③ 生态/部署残余（主题 16 跨副本/KMS、主题 18 ZK/Nacos 与流式反向桥、主题 19 Go/TS 第三服务端、TinyGo/OPA 互操作、非阻塞 SSLEngine 管线）。
 
 ## 总览
@@ -13,7 +13,7 @@ ROADMAP 1–10 主题均已处理（主题 6 Envoy/Istio 已联调）；主题 1
 | 12 | 规范洁净室复现实验（P-1 退出条件） | P0 | 退出条件「未参与设计的工程师 1 天内写出互通 server」未验证；`dubbox-schema-hash` 定义与实现不一致、conformance Echo 服务无 proto/descriptor 集 | **已处理（2026-12-26）**：隔离代理仅读 `spec/` 用 Node 标准库实现 `experiments/p12-cleanroom/server.mjs`，中立 `runner.py` 22/22 PASS；`SPEC-GAPS.md` 25 条（16 已修 / 4 文档待修 / 5 需设计决策）；spec 0.5；Echo `echo.proto`/`echo.pb`；符合性矩阵 36/36；见 `p12-results/P12-RESULTS.md` | 本机闭环（代理非真人，真人复验仍待 GA-24） |
 | 13 | 规范 ↔ 实现符合性矩阵（compliance matrix） | P1 | 规范 39 处 MUST（含 5 处 MUST NOT）无到代码/测试的映射；已发现 §2 规则 4 未执行、§8 仍写「14 个用例」而 `cases.json` 已 22 | **已处理（2026-12-25；P12 后 36/36 covered）**：`spec/compliance.json` 36 条（P11 阶段 34 covered / 1 partial / 1 gap；P12 关闭 C09/C33 后 **36/36 covered**），`compliance_check.py` + `ci.sh` 步骤 2 门禁上线；F1/F2/F3/F5 关闭 | 本机已闭环 |
 | 14 | 客户端 `H2TlsClient`（SSLEngine）与服务端 TLS 写合并 | P1 | **已完成**：本机 `P14` + bench-host `P20` §1（并修连接池缺陷）：4 场景全胜（64 B mean −61%/p99 −56%；256 KiB mean −26.4%/−24.2%） | 残余仅非阻塞 SSLEngine 管线 | 完成 |
-| 15 | 尾延迟收敛：治理 concurrent8 +10.5% 与 10 ms RTT 尖刺 | P1 | 已改每线程 64 条批量入队（`P15`）；bench-host 复核 `P20` §2：seq p99 +3.0% 达标、conc8 +9.8% 未达（同机跨轮 ±9.8%，无判别力） | 剩余：concurrent8 p99 需长稳/独立复核；10 ms netem 尖刺仍未归因（P4 §4.4 观察项） | 残留 |
+| 15 | 尾延迟收敛：治理 concurrent8 +10.5% 与 10 ms RTT 尖刺 | P1 | 批量入队 + 热路径分配削减（`P22` §1）；同 JVM 配对 conc8 p99 **+1.8%** 达标 | 10 ms netem 尖刺根因=连接池懒建连（`preConnect()` 修复，`P22` §2）→ 已闭环 | 完成 |
 | 16 | 控制面规范与预算令牌签发（spec 0.6 已定验签；剩余签发端点/轮换） | P1 | §5 已在 spec 0.6 定 `exp`/`kid`/HMAC-SHA256/±30s/`DUBBOX_BUDGET_INVALID` 与固定向量（GA-16 关闭） | **已处理（2026-12-26，spec 0.8，`P16-RESULTS.md`）**：§5.1 签发端点 + §5.2 密钥轮换；`dubbox-controlplane` 参考实现 16 测试 + 端到端轮换演练；残余仅跨副本扣减/KMS 分发 | 残余需外部存储 |
 | 17 | WASM 拦截器主路径接入与恶意模块健壮性 | P2 | `H2Server.interceptor(...)` 接入点已有但主路径未默认装配；无恶意模块矩阵 | **已处理（2026-12-26，spec 0.9 附录 B，`P17-RESULTS.md`）**：9 处缺陷失败关闭 + 矩阵 13 + fuzz 20k + 成本表（allow-all p50 42 ns）+ 宿主 ABI 入规范；残余 TinyGo/OPA 互操作 | 残余需外部工具链 |
 | 18 | 反向互操作与发现集成（Dubbo 3.3 consumer → Dubbox；ZK/Nacos） | P2 | 主题 7 只做 Dubbox 桥 → Dubbo provider 单向；Dubbo 3.3 Triple 客户端调 Dubbox 服务端未验证；ZK/Nacos 发现未验证 | **直连矩阵已处理（2026-12-26，`P18-RESULTS.md`）**：真实 Dubbo 3.3.8 consumer 经 `tri://` 调 Dubbox 7 用例（echo/跨帧/错误映射/grpc-timeout/mTLS/TLS 轻量路径）；`GrpcH2Client` 补 TLS/ALPN h2 | 残余 ZK/Nacos 与流式反向桥需外部组件 |
@@ -72,7 +72,7 @@ ROADMAP 1–10 主题均已处理（主题 6 Envoy/Istio 已联调）；主题 1
 - **顺带修复 2 处真实缺陷**：`KernelBench` 就绪等待 `currentTimeMillis() < currentTimeMillis()+5000` 恒真→服务端失败时永久挂起（改固定截止时刻+抛错）；`H2TlsClient.readLoop` 未捕 `RuntimeException`（HPACK/帧异常）→读线程静默退出、在途流永不完成（改转 `IOException` 失败关闭并完成所有 future）。
 - **验收**：256 KiB seq mean ≥10% 降幅达标（−26.4%）；64 B 无回归且大幅优化；新增 `H2TlsClientTest` 9 用例（328/328 PASS）。残余：未做非阻塞 `SSLEngine` 管线（当前收益已达标）、bench-host `run-p4-rtt-tls.sh` 同口径复核 pending。
 
-## 15 · 尾延迟收敛（**已处理 2026-12-26，见 `P15-RESULTS.md`；bench-host 已复核 `P20-RESULTS.md` §2：seq p99 +3.0% 达标、conc8 +9.8% 未达残留**）
+## 15 · 尾延迟收敛（**已处理 2026-12-26：`P15-RESULTS.md` + `P20-RESULTS.md` §2 + `P22-RESULTS.md` §1–§2 收口**）
 
 - **要回答的问题**：(a) `all-async` 64 B concurrent8 p99 +10.5% 的锁竞争/调度占比；(b) bench-host 10 ms netem concurrent8 p99 67–134 ms 尖刺来自写队列、调度、`flush` 时机还是 GC？
 - **做法（已做）**：① `AsyncJsonlCallLedger` / `SamplingJsonlTelemetrySink` 改为**每线程 64 条本地聚合 → 一次整批入队**（热路径无锁、无共享写；`close()` 冲刷尾批）；② 归因开关 `async-ledger` / `async-telemetry` 进 `GovernanceFlagBench`；③ 隔离微基准 `p15-results/EnqueuePathBench.java`（逐条 `ABQ.offer` vs 批量入队）。
@@ -133,7 +133,7 @@ A 组 10 项设计决策（spec 0.6）、B 类 8 项工程残余（spec 0.7）�
 | 1 | **GA-24 · 真人洁净室复验** | P0（P-1 退出条件） | 隔离代理 22/22 已证明规范自洽，但退出条件写的是「**未参与设计的工程师 1 天**」；目前是唯一靠真人才能关闭的 P-1 项 | 找 1 位未参与 Dubbox 的工程师仅读 `spec/` 计时实现，中立 `runner.py` 28/28 PASS，记录真实卡点 | 需协调真人 |
 | 2 | **C1 · 3 个内部服务 × 14 天真实影子流量** | P0（GA 退出条件） | 脚手架、脱敏、门槛、nightly 已全就绪，仅缺真实业务接入；14 天是日历窗口，**越早启动越早闭环** | 填 `shadow/services.json` → tap 抓包 → `scripts/nightly.sh` 每日回放 → 14 天全门槛 PASS 报告签字 | 业务侧 3 服务 + 14 天 |
 | 3 | **16 残余 · 跨副本预算扣减存储与 KMS 分发** | P1 | spec 0.8 已闭环签发/轮换/审计本地实现；跨副本共享扣减（Redis/DB）、KMS/HSM 密钥下发、审计集中化尚为部署侧空白 | 共享存储扣减参考实现 + 并发一致性用例；密钥由 KMS 注入/轮换演练；控制面端点 TLS/限流 | 外部存储/组件 |
-| 4 | ~~15 残余 · bench-host 复核~~ **已完成（`P20-RESULTS.md` §2）** | P1 | 复核结论：seq p99 **+3.0% 达标**、conc8 p99 **+9.8% 未达**（同机跨轮 ±9.8%，12-25 为 −3.3%，无判别力 → 记残留不再追改）；10 ms netem 尖刺仍为 P4 观察项 | — | 残留（需独立长稳机） |
+| 4 | ~~15 残余 · bench-host 复核~~ **已完成并收口（`P20-RESULTS.md` §2 + `P22-RESULTS.md` §1–§2）** | P1 | 同 JVM 配对归因：conc8 p99 **+1.8%（≤5%）**；热路径分配削减（all-async 301.7→235.8 ns/call）；10 ms netem 尖刺=连接池懒建连，`preConnect()` 修复（65–76 ms → 10.4 ms） | — | 完成 |
 | 5 | ~~14 · 客户端 `H2TlsClient` 与服务端 TLS 写合并~~ | P1 | **已完成（2026-12-26，`P14-RESULTS.md`）**：`H2TlsClient`+`H2TlsTransport` 直连 TLS/ALPN h2；64 B mean −60%/p99 −74%，256 KiB seq mean −26.4%；`H2TlsClientTest` 9 用例 → 328/328 | 残余仅非阻塞 `SSLEngine` 管线与 bench-host 复核（pending） | — |
 | 6 | **18 残余 · ZK/Nacos 发现 + 流式反向桥** | P2 | 直连反向矩阵已闭环（`P18-RESULTS.md`，7 用例）；桥延迟复测已随 P20 完成（`P20-RESULTS.md` §4）；剩 ZK/Nacos（需外部组件）、流式反向桥、经注册中心 consumer | 发现热更新实验、流式反向桥 | 外部组件 |
 | 7 | ~~17 · WASM 拦截器主路径接入与恶意模块健壮性~~ | P2 | **已完成（2026-12-26，`P17-RESULTS.md`）**：9 处缺陷修复 + 13 矩阵 + fuzz 20k + spec 0.9 附录 B + CI 步骤 11 | 残余仅 TinyGo/OPA 互操作（需外部工具链） | — |

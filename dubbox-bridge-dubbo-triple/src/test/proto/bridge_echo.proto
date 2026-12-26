@@ -25,4 +25,6 @@ service BridgeEcho {
   rpc echo(EchoRequest) returns (EchoReply);
   // 业务异常（provider 抛 IllegalStateException）→ 真实 Dubbo 3.3 映射为 grpc-status 2 (UNKNOWN)
   rpc fail(FailRequest) returns (FailReply);
+  // 主题 18 残余：服务端流（Dubbo 3.3 server-stream consumer → Dubbox 反向桥）
+  rpc streamEcho(EchoRequest) returns (stream EchoReply);
 }

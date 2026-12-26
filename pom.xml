@@ -16,6 +16,7 @@
         <module>dubbox-transport-h3</module>
         <module>dubbox-controlplane</module>
         <module>dubbox-resolver-xds</module>
+        <module>dubbox-resolver-discovery</module>
         <module>dubbox-telemetry-otel</module>
         <module>dubbox-telemetry-otel-grpc</module>
         <module>dubbox-agent</module>

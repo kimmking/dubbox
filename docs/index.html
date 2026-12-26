@@ -224,7 +224,7 @@ td code,th code{font-size:12.4px}
 <a class="nav-sub-link" href="#doc-03-3-10-测试矩阵与当前门禁状态" data-target="doc-03-3-10-测试矩阵与当前门禁状态">3.10 测试矩阵与当前门禁状态</a>
 <a class="nav-sub-link" href="#doc-03-3-11-能力边界与已知未完成" data-target="doc-03-3-11-能力边界与已知未完成">3.11 能力边界与已知未完成</a>
 <a class="nav-sub-link" href="#doc-03-3-12-模块与代码规模统计-2026-12-26-spec-0-9-修订后" data-target="doc-03-3-12-模块与代码规模统计-2026-12-26-spec-0-9-修订后">3.12 模块与代码规模统计（2026-12-26，spec 0.9 修订后）</a>
-<a class="nav-sub-link lvl3" href="#doc-03-3-12-1-maven-模块-13-个子模块-根聚合-pom-共-14-个-pom-xml" data-target="doc-03-3-12-1-maven-模块-13-个子模块-根聚合-pom-共-14-个-pom-xml">3.12.1 Maven 模块（13 个子模块 + 根聚合 POM，共 14 个 pom.xml）</a>
+<a class="nav-sub-link lvl3" href="#doc-03-3-12-1-maven-模块-14-个子模块-根聚合-pom-共-15-个-pom-xml" data-target="doc-03-3-12-1-maven-模块-14-个子模块-根聚合-pom-共-15-个-pom-xml">3.12.1 Maven 模块（14 个子模块 + 根聚合 POM，共 15 个 pom.xml）</a>
 <a class="nav-sub-link lvl3" href="#doc-03-3-12-2-其他资产" data-target="doc-03-3-12-2-其他资产">3.12.2 其他资产</a>
 <a class="nav-sub-link lvl3" href="#doc-03-3-12-3-复核命令" data-target="doc-03-3-12-3-复核命令">3.12.3 复核命令</a>
 </div>
@@ -283,7 +283,7 @@ td code,th code{font-size:12.4px}
     <div class="sidebar-note">
       <b>口径提醒：</b>延迟数字均标注机器、JDK、TLS 状态与轮次；离开口径的单点数字不可直接比较。详见文档 04 §4.1。
     </div>
-    <div class="sidebar-foot">基线：main HEAD <code style="color:#E7C77A;background:none;border:none">bb39794</code><br>2026-12-26 · 6 篇文档 ≈ 24,145 汉字</div>
+    <div class="sidebar-foot">基线：main HEAD <code style="color:#E7C77A;background:none;border:none">102f87f</code><br>2026-12-26 · 6 篇文档 ≈ 24,616 汉字</div>
   </aside>
 
   <main>
@@ -293,10 +293,10 @@ td code,th code{font-size:12.4px}
         <h1>从 <em>Dubbo 的十年包袱</em><br>到 HTTP 语义的 <em>RPC 基座</em></h1>
         <p class="lead">背景与出发点、架构与设计取舍、功能与实现地图，以及迄今全部性能实测——尤其是与 Dubbo 3.3.8 的同机同轮对比。每个结论都带证据位置与适用口径。</p>
         <div class="meta">
-          <span class="chip">基线 <b>main @ bb39794</b></span>
+          <span class="chip">基线 <b>main @ 102f87f</b></span>
           <span class="chip"><b>6</b> 篇文档</span>
-          <span class="chip">主代码 <b>17,539</b> 行 Java · 110 文件 · 13 模块</span>
-          <span class="chip">测试 <b>332/332</b> Java · Go 34 · TS 40 · Rust 26</span>
+          <span class="chip">主代码 <b>18,953</b> 行 Java · 119 文件 · 14 模块</span>
+          <span class="chip">测试 <b>364/364</b> Java · Go 34 · TS 40 · Rust 26</span>
           <span class="chip">一致性 <b>28</b> 用例 + <b>61/61</b> 符合性矩阵</span>
           <span class="chip">CI <b>11/11</b> PASS</span>
         </div>
@@ -387,7 +387,7 @@ td code,th code{font-size:12.4px}
 </tr>
 <tr>
 <td>当前规模</td>
-<td>13 个 Maven 模块（+根 POM 共 14 个 POM），主代码 <strong>17,539</strong> 行 Java / 110 文件（2026-12-26 spec 0.9 统计）；测试 9,866 行 / 63 文件、<strong>332</strong> 用例；Go/TS SDK 共 3,196 行；内核三模块 0 第三方运行时依赖（codec 仅 protobuf-java 为设计内例外）</td>
+<td>14 个 Maven 模块（+根 POM 共 15 个 POM；新增可选 <code>dubbox-resolver-discovery</code>），主代码 <strong>18,953</strong> 行 Java / 119 文件（2026-12-26 spec 0.9 统计）；测试 11,205 行 / 73 文件、<strong>364</strong> 用例（本地 3 个依赖真实 ZK/Nacos 的用例 skip，bench-host 全绿）；内核三模块 0 第三方运行时依赖（codec 仅 protobuf-java 为设计内例外）</td>
 <td>本文档 §03 §3.12，命令可复核</td>
 </tr>
 <tr>
@@ -397,7 +397,7 @@ td code,th code{font-size:12.4px}
 </tr>
 <tr>
 <td>一致性</td>
-<td>28 个夹具用例 + 2 个黄金帧 + 4 预算令牌向量 ALL PASS（<code>runner.py</code> 28/28）；Java <strong>332/332</strong>、Go <strong>34 PASS + 1 SKIP</strong>、TS <strong>40 pass + 1 skipped</strong>、Rust <strong>26 pass</strong>；规范↔实现矩阵 <strong>61/61 covered</strong>；洁净室（隔离代理，仅读 <code>spec/</code>）Node 标准库 server 0.5 时点 22/22；<code>scripts/ci.sh</code> <strong>11/11 PASS</strong>；官方 MCP TS SDK / A2A JS SDK 互操作各 7/7（<code>../experiments/official-agent-interop/</code>）</td>
+<td>28 个夹具用例 + 2 个黄金帧 + 4 预算令牌向量 ALL PASS（<code>runner.py</code> 28/28）；Java <strong>364/364</strong>、Go <strong>34 PASS + 1 SKIP</strong>、TS <strong>40 pass + 1 skipped</strong>、Rust <strong>26 pass</strong>；规范↔实现矩阵 <strong>61/61 covered</strong>；洁净室（隔离代理，仅读 <code>spec/</code>）Node 标准库 server 0.5 时点 22/22；<code>scripts/ci.sh</code> <strong>11/11 PASS</strong>；官方 MCP TS SDK / A2A JS SDK 互操作各 7/7（<code>../experiments/official-agent-interop/</code>）；主题 16/17/18 残余与性能残留收尾见 <code>../P22-RESULTS.md</code></td>
 <td><code>../spec/conformance/</code>、<code>../experiments/p12-cleanroom/</code>、<code>../scripts/ci.sh</code></td>
 </tr>
 <tr>
@@ -422,7 +422,7 @@ td code,th code{font-size:12.4px}
 </tr>
 <tr>
 <td>已知未闭环</td>
-<td>bench-host 复核已全部完成（<code>P20-RESULTS.md</code>、<code>P21-RESULTS.md</code>）；真实 Istio 联调完成；仍未闭环：3 个内部服务 2 周真实影子流量（需业务侧）、GA-24 真人洁净室复验、主题 16/18/19 外部组件残余、主题 15 concurrent8 +9.8% 与 10 ms netem 尖刺、主题 18 ZK/Nacos 发现</td>
+<td>bench-host 复核已全部完成；性能残留（主题 14/15）与主题 16/17/18 残余已收口（<code>P22-RESULTS.md</code>）；仍未闭环：3 个内部服务 2 周真实影子流量（需业务侧）、GA-24 真人洁净室复验、主题 19 Go/TS 第三服务端、OPA/TinyGo wasm 互操作（记为边界）、主题 18 双向流反向桥</td>
 <td><code>../P20-RESULTS.md</code>、<code>../P21-RESULTS.md</code>、<code>../P19-RESULTS.md</code>、<code>../p4-results/PENDING-147.md</code></td>
 </tr>
 </tbody>
@@ -516,8 +516,8 @@ td code,th code{font-size:12.4px}
 </tr>
 <tr>
 <td>主题 14–19 收尾</td>
-<td><code>../P14-RESULTS.md</code>、<code>../P15-RESULTS.md</code>、<code>../P16-RESULTS.md</code>、<code>../P17-RESULTS.md</code>、<code>../P18-RESULTS.md</code>、<code>../P19-RESULTS.md</code></td>
-<td><code>../p14-results/</code>、<code>../p15-results/</code>、<code>../experiments/official-agent-interop/results/</code></td>
+<td><code>../P14-RESULTS.md</code>、<code>../P15-RESULTS.md</code>、<code>../P16-RESULTS.md</code>、<code>../P17-RESULTS.md</code>、<code>../P18-RESULTS.md</code>、<code>../P19-RESULTS.md</code>、<code>../P22-RESULTS.md</code>（性能残留 + 主题 16/17/18 残余）</td>
+<td><code>../p14-results/</code>、<code>../p15-results/</code>、<code>../p22-results/</code>、<code>../experiments/official-agent-interop/results/</code></td>
 </tr>
 <tr>
 <td>bench-host 全量复核 / 真实 Istio</td>
@@ -808,13 +808,13 @@ td code,th code{font-size:12.4px}
 <td>主代码行</td>
 <td>331,080</td>
 <td>≤ 20,000（内核）</td>
-<td>当前全仓 17,539 行 Java（110 文件，含可选模块，13 模块；2026-12-26 spec 0.9）</td>
+<td>当前全仓 18,953 行 Java（119 文件，含可选模块，14 模块；2026-12-26 spec 0.9）</td>
 </tr>
 <tr>
 <td>构建模块</td>
 <td>121 个 POM</td>
 <td>≤ 15 个</td>
-<td>13 个子模块 + 根 POM（14 个 POM）</td>
+<td>14 个子模块 + 根 POM（15 个 POM）</td>
 </tr>
 <tr>
 <td>扩展点</td>
@@ -1114,6 +1114,13 @@ Dubbo 的经验是：一旦治理规则可以写在进程内，它就会不断�
 <td>独立可选依赖（envoy proto / gRPC 仅在此模块）</td>
 </tr>
 <tr>
+<td><code>dubbox-resolver-discovery</code></td>
+<td>ZooKeeper / Nacos 服务发现端点解析（主题 18 残余）</td>
+<td>独立可选</td>
+<td>507 行 / 4 文件</td>
+<td>主代码仅依赖 core；Curator/ZK 仅在此模块</td>
+</tr>
+<tr>
 <td><code>dubbox-telemetry-otel</code></td>
 <td>OTLP/HTTP JSON 指标导出 + Prometheus 文本</td>
 <td>≤ 1,500</td>
@@ -1164,10 +1171,10 @@ Dubbo 的经验是：一旦治理规则可以写在进程内，它就会不断�
 </tr>
 <tr>
 <td><strong>合计</strong></td>
-<td><strong>13 个 Maven 模块</strong>（+根 POM = 14 个 POM）</td>
+<td><strong>14 个 Maven 模块</strong>（+根 POM = 15 个 POM；含可选 <code>dubbox-resolver-discovery</code>）</td>
 <td>内核 ≤ 20,000</td>
-<td><strong>17,539 行 Java / 110 文件</strong></td>
-<td><code>core + codec + transport</code> = 8,913 行，预算内</td>
+<td><strong>18,953 行 Java / 119 文件</strong></td>
+<td><code>core + codec + transport</code> = 9,467 行，预算内</td>
 </tr>
 </tbody>
 </table></div>
@@ -2740,7 +2747,7 @@ P9 差分 fuzz 的实测说明了原因：三语言对畸形 trailer 头的行�
 </tr>
 <tr>
 <td>Java 单元/集成测试</td>
-<td><strong>332 / 332</strong>（13 个 Maven 子模块 + 根 POM，<code>mvn -B test</code> 全 BUILD SUCCESS；Zulu JDK 25.0.3 实跑）</td>
+<td><strong>364 / 364</strong>（14 个 Maven 子模块 + 根 POM，<code>mvn -B test</code> 全 BUILD SUCCESS；Zulu JDK 25.0.3 实跑；本地 3 个真实 ZK/Nacos 用例 skip，bench-host 全绿）</td>
 </tr>
 <tr>
 <td>Go SDK</td>
@@ -2796,9 +2803,9 @@ P9 差分 fuzz 的实测说明了原因：三语言对畸形 trailer 头的行�
 </ol>
 <h2 id="doc-03-3-12-模块与代码规模统计-2026-12-26-spec-0-9-修订后">3.12 模块与代码规模统计（2026-12-26，spec 0.9 修订后）</h2>
 <blockquote>
-<p>口径：行数按 <code>wc -l</code>（含空行与注释）；Java 主代码 = 各模块 <code>src/main/java/**/*.java</code>，测试 = <code>src/test/java/**/*.java</code>；测试用例数取 <code>mvn -B test</code> 的 Surefire 统计（332，非 <code>@Test</code> 文本出现次数）。实验代码统计扩展名 <code>*.java/*.go/*.py/*.sh/*.mjs/*.rs</code>，排除 <code>build/</code>、<code>target/</code>、<code>node_modules/</code>。</p>
+<p>口径：行数按 <code>wc -l</code>（含空行与注释）；Java 主代码 = 各模块 <code>src/main/java/**/*.java</code>，测试 = <code>src/test/java/**/*.java</code>；测试用例数取 <code>mvn -B test</code> 的 Surefire 统计（364，非 <code>@Test</code> 文本出现次数；本地 3 个依赖真实 ZK/Nacos 的用例 skip）。实验代码统计扩展名 <code>*.java/*.go/*.py/*.sh/*.mjs/*.rs</code>，排除 <code>build/</code>、<code>target/</code>、<code>node_modules/</code>。</p>
 </blockquote>
-<h3 id="doc-03-3-12-1-maven-模块-13-个子模块-根聚合-pom-共-14-个-pom-xml">3.12.1 Maven 模块（13 个子模块 + 根聚合 POM，共 14 个 <code>pom.xml</code>）</h3>
+<h3 id="doc-03-3-12-1-maven-模块-14-个子模块-根聚合-pom-共-15-个-pom-xml">3.12.1 Maven 模块（14 个子模块 + 根聚合 POM，共 15 个 <code>pom.xml</code>）</h3>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -2812,10 +2819,10 @@ P9 差分 fuzz 的实测说明了原因：三语言对畸形 trailer 头的行�
 <tbody>
 <tr>
 <td><code>dubbox-core</code></td>
-<td style="text-align:right">3,167 / 52</td>
-<td style="text-align:right">1,248 / 13</td>
-<td style="text-align:right">72</td>
-<td>薄内核 + 治理执行点 + 幂等存储 + <code>ClientStream</code>/<code>StreamClient</code> + <code>Budget.canonical/sign</code>，仅 JDK</td>
+<td style="text-align:right">3,594 / 55</td>
+<td style="text-align:right">1,519 / 15</td>
+<td style="text-align:right">87</td>
+<td>薄内核 + 治理执行点 + 幂等存储 + <code>ClientStream</code>/<code>StreamClient</code> + <code>Budget.canonical/sign</code> + <code>BudgetStore</code>/<code>InMemoryBudgetStore</code>/<code>RedisBudgetStore</code>，仅 JDK</td>
 </tr>
 <tr>
 <td><code>dubbox-codec-proto</code></td>
@@ -2826,10 +2833,10 @@ P9 差分 fuzz 的实测说明了原因：三语言对畸形 trailer 头的行�
 </tr>
 <tr>
 <td><code>dubbox-transport-http</code></td>
-<td style="text-align:right">5,622 / 15</td>
-<td style="text-align:right">3,420 / 18</td>
-<td style="text-align:right">96</td>
-<td>H2 服务端/客户端/流控/抗 DoS/HPACK 协商/流客户端/长稳压测</td>
+<td style="text-align:right">5,749 / 15</td>
+<td style="text-align:right">3,644 / 19</td>
+<td style="text-align:right">99</td>
+<td>H2 服务端/客户端/流控/抗 DoS/HPACK 协商/流客户端/长稳压测 + <code>preConnect()</code> + <code>budgetStore</code> + <code>registerStreamBridge</code></td>
 </tr>
 <tr>
 <td><code>dubbox-transport-h3</code></td>
@@ -2840,10 +2847,10 @@ P9 差分 fuzz 的实测说明了原因：三语言对畸形 trailer 头的行�
 </tr>
 <tr>
 <td><code>dubbox-controlplane</code></td>
-<td style="text-align:right">932 / 6</td>
-<td style="text-align:right">431 / 3</td>
-<td style="text-align:right">16</td>
-<td>预算令牌签发/授权/审计/密钥轮换（主题 16）</td>
+<td style="text-align:right">1,159 / 7</td>
+<td style="text-align:right">603 / 5</td>
+<td style="text-align:right">21</td>
+<td>预算令牌签发/授权/审计/密钥轮换（主题 16）+ <code>KmsEnvelope</code>（AES-GCM 封装）+ 审计落盘 + 可选 TLS + 限流</td>
 </tr>
 <tr>
 <td><code>dubbox-resolver-xds</code></td>
@@ -2851,6 +2858,13 @@ P9 差分 fuzz 的实测说明了原因：三语言对畸形 trailer 头的行�
 <td style="text-align:right">414 / 2</td>
 <td style="text-align:right">4</td>
 <td>delta xDS 策略 + EDS（含真实 istiod 版本串兼容，P8）</td>
+</tr>
+<tr>
+<td><code>dubbox-resolver-discovery</code></td>
+<td style="text-align:right">507 / 4</td>
+<td style="text-align:right">467 / 4</td>
+<td style="text-align:right">9</td>
+<td><strong>新增可选模块</strong>：<code>NacosResolver</code> + <code>ZooKeeperResolver</code>（主题 18 残余；真实 Nacos/ZK 验证，本机 3 用例 skip）</td>
 </tr>
 <tr>
 <td><code>dubbox-telemetry-otel</code></td>
@@ -2889,24 +2903,24 @@ P9 差分 fuzz 的实测说明了原因：三语言对畸形 trailer 头的行�
 </tr>
 <tr>
 <td><code>dubbox-bridge-dubbo-triple</code></td>
-<td style="text-align:right">1,141 / 8</td>
-<td style="text-align:right">1,092 / 8</td>
-<td style="text-align:right">33</td>
-<td>Dubbo 3.3 Triple 直连桥 + 反向入站桥 + ProtoJson 官方对照</td>
+<td style="text-align:right">1,196 / 9</td>
+<td style="text-align:right">1,313 / 9</td>
+<td style="text-align:right">38</td>
+<td>Dubbo 3.3 Triple 直连桥 + 反向入站桥（unary + server-stream）+ ProtoJson 官方对照 + 经 ZK 注册表发现的 consumer</td>
 </tr>
 <tr>
 <td><code>dubbox-wasm-interceptor</code></td>
-<td style="text-align:right">1,441 / 2</td>
-<td style="text-align:right">1,129 / 4</td>
-<td style="text-align:right">36</td>
-<td>零依赖 WASM 解释器 + 恶意模块矩阵/fuzz（主题 17）</td>
+<td style="text-align:right">1,514 / 2</td>
+<td style="text-align:right">1,171 / 4</td>
+<td style="text-align:right">38</td>
+<td>零依赖 WASM 解释器 + 恶意模块矩阵/fuzz（主题 17）+ <code>newInstance()</code> 实例隔离 + <code>invoke3</code> 零分配热路径</td>
 </tr>
 <tr>
 <td><strong>合计</strong></td>
-<td style="text-align:right"><strong>17,539 / 110</strong></td>
-<td style="text-align:right"><strong>9,866 / 63</strong></td>
-<td style="text-align:right"><strong>332</strong></td>
-<td>内核三模块（core + codec-proto + transport-http）= <strong>8,913 行</strong>（预算 ≤ 20,000）</td>
+<td style="text-align:right"><strong>18,953 / 119</strong></td>
+<td style="text-align:right"><strong>11,205 / 73</strong></td>
+<td style="text-align:right"><strong>364</strong></td>
+<td>内核三模块（core + codec-proto + transport-http）= <strong>9,467 行</strong>（预算 ≤ 20,000）</td>
 </tr>
 </tbody>
 </table></div>
@@ -2963,15 +2977,15 @@ P9 差分 fuzz 的实测说明了原因：三语言对畸形 trailer 头的行�
 </tbody>
 </table></div>
 <h3 id="doc-03-3-12-3-复核命令">3.12.3 复核命令</h3>
-<pre><code class="language-bash"># 模块主代码 / 测试行数与文件数（合计 110 / 17,539、63 / 9,866）
+<pre><code class="language-bash"># 模块主代码 / 测试行数与文件数（合计 119 / 18,953、73 / 11,205）
 find dubbox-*/src/main/java -name '*.java' | wc -l
 find dubbox-*/src/main/java -name '*.java' | xargs wc -l | tail -1
 find dubbox-*/src/test/java -name '*.java' | wc -l
 find dubbox-*/src/test/java -name '*.java' | xargs wc -l | tail -1
 
-# 模块数（13 个子模块 + 根 POM = 14）与测试用例数（332）
+# 模块数（14 个子模块 + 根 POM = 15）与测试用例数（364）
 find . -maxdepth 2 -name pom.xml | wc -l
-JAVA_HOME=&quot;$HOME/.jenv/versions/25.0.3&quot; mvn -B test   # Surefire: Java 332/332
+JAVA_HOME=&quot;$HOME/.jenv/versions/25.0.3&quot; mvn -B test   # Surefire: Java 364/364
 
 # SDK / spec / 实验 / 文档
 find sdks/go -name '*.go' | xargs wc -l | tail -1
@@ -4498,8 +4512,8 @@ wc -l docs/*.md README.md
 </tr>
 <tr>
 <td>2026-12-26</td>
-<td>主题 15 入队路径 + 复核</td>
-<td>每线程 64 条批量入队 96–153 → 85–99 ns/rec、零丢弃；bench-host seq p99 +3.0% 达标、conc8 p99 +9.8% 残留</td>
+<td>主题 15 入队路径 + 复核 + P22 收尾</td>
+<td>每线程 64 条批量入队 96–153 → 85–99 ns/rec、零丢弃；热路径分配削减（all-async 301.7→235.8 ns/call）；同 JVM 配对 conc8 p99 <strong>+1.8%</strong> 达标；10 ms netem 尖刺根因=连接池懒建连，<code>preConnect()</code> 后 p99 65–76 ms → 10.4–10.6 ms（<code>P22-RESULTS.md</code>）</td>
 </tr>
 <tr>
 <td>2026-12-26</td>
@@ -4523,7 +4537,7 @@ wc -l docs/*.md README.md
 <ul>
 <li><s><strong>B1 客户端传输层 <code>H2TlsClient</code></strong></s> <strong>已实施（主题 14，<code>../P14-RESULTS.md</code>、<code>../P20-RESULTS.md</code> §1）</strong>：<code>SSLSocket</code> TLSv1.3 + ALPN h2 + mTLS 直连、按线程 4 连接池、小请求 HEADERS+DATA 合并一次写、连接/流发送窗口；bench-host 4 场景全胜（64 B mean −61%、256 KiB mean −26.4%）。残余：非阻塞 <code>SSLEngine</code> 管线（当前收益已达标，可选项）。</li>
 <li><strong>C 服务端合并帧头 + 首段载荷为一次 TLS record 写</strong>：服务端 <code>Writer.response</code> 对 ≤16 KiB 响应已是单次写（既有）；未改服务端。</li>
-<li><s><strong>治理并发队列 MPSC 无锁化</strong></s> <strong>已实施并否决无锁队列（主题 15，<code>../P15-RESULTS.md</code>）</strong>：Vyukov MPSC 实测 375–505 ns/op + 尾刺 4–21 ms，比原实现更差；最终方案是<strong>每线程 64 条本地聚合 → 一次整批入队</strong>（85–99 ns/rec、零丢弃）。bench-host conc8 p99 +9.8% 记为残留（同机跨轮 ±9.8% 无判别力，不再追改）。</li>
+<li><s><strong>治理并发队列 MPSC 无锁化</strong></s> <strong>已实施并否决无锁队列（主题 15，<code>../P15-RESULTS.md</code>）</strong>：Vyukov MPSC 实测 375–505 ns/op + 尾刺 4–21 ms，比原实现更差；最终方案是<strong>每线程 64 条本地聚合 → 一次整批入队</strong>（85–99 ns/rec、零丢弃）。bench-host conc8 p99 +9.8% 曾记为残留；2026-12-26 P22 同 JVM 配对归因后为 <strong>+1.8%（≤5%）</strong>，并完成客户端治理热路径每调用分配削减与 10 ms netem 尖刺修复（<code>P22-RESULTS.md</code> §1–§2）。</li>
 <li><strong>10 ms concurrent8 尖刺</strong>：bench-host 复核仍在 P4 观察项（<code>../p4-results/P4-RESULTS.md</code> §4.4），需真实跨机环境。</li>
 </ul>
 <h2 id="doc-04-4-14-复现入口">4.14 复现入口</h2>
@@ -4646,9 +4660,9 @@ wc -l docs/*.md README.md
 </tr>
 <tr>
 <td>② Java 单元/集成测试</td>
-<td>13 个子模块（+根 POM），332 个测试（<code>mvn -B test</code>；主代码 17,539 行 / 110 文件，测试 9,866 行 / 63 文件）</td>
-<td>内核、传输、治理、SDK、桥、WASM、控制面的行为正确性</td>
-<td>✅ 332/332，Zulu JDK 25.0.3 实跑（需显式 <code>JAVA_HOME</code>）；13 个子模块 BUILD SUCCESS</td>
+<td>14 个子模块（+根 POM），364 个测试（<code>mvn -B test</code>；主代码 18,953 行 / 119 文件，测试 11,205 行 / 73 文件）</td>
+<td>内核、传输、治理、SDK、桥、WASM、控制面、发现的正确性</td>
+<td>✅ 364/364，Zulu JDK 25.0.3 实跑（需显式 <code>JAVA_HOME</code>）；14 个子模块 BUILD SUCCESS（本地 3 个真实 ZK/Nacos 用例 skip）</td>
 </tr>
 <tr>
 <td>③ 多语言 conformance + 中立执行器</td>
@@ -4700,7 +4714,7 @@ wc -l docs/*.md README.md
 <li>Rust 服务端（<code>scripts/rust_server_check.sh</code>；<code>dubbox-server</code> × <code>runner.py</code> 28 用例）</li>
 <li>WASM 恶意模块 fuzz（<code>WasmFuzzTest</code>；<code>DUBBOX_WASM_FUZZ</code> 默认 300 / nightly 20000）</li>
 </ol>
-<p>最新记录（spec 0.9 + 四语言 SDK + 主题 14–19，2026-12-26）：<strong>Java 332/332（主代码 17,539 行 / 13 子模块）、Go 34 PASS + 1 SKIP / TS 40 pass + 1 skipped / Rust 26 pass（conformance 18 + 单元 8）、spec 0.9 28 用例 + 2 黄金帧 + 4 预算向量 + 控制面 schema 自检 ALL PASS、符合性矩阵 61/61 covered、<code>runner.py</code> 对 Java 参考实现 28/28、洁净室 Node server 0.5 时点 22/22、CI 11/11 PASS（含 Rust SDK、Rust 服务端、四语 fuzz 与 WASM 恶意模块 fuzz）</strong>。</p>
+<p>最新记录（spec 0.9 + 四语言 SDK + 主题 14–19 + P22 残余收尾，2026-12-26）：<strong>Java 364/364（主代码 18,953 行 / 14 子模块）、Go 34 PASS + 1 SKIP / TS 40 pass + 1 skipped / Rust 26 pass（conformance 18 + 单元 8）、spec 0.9 28 用例 + 2 黄金帧 + 4 预算向量 + 控制面 schema 自检 ALL PASS、符合性矩阵 61/61 covered、<code>runner.py</code> 对 Java 参考实现 28/28、洁净室 Node server 0.5 时点 22/22、CI 11/11 PASS（含 Rust SDK、Rust 服务端、四语 fuzz 与 WASM 恶意模块 fuzz）</strong>。</p>
 <h3 id="doc-05-差分测试为什么能抓住真问题">差分测试为什么能抓住真问题</h3>
 <ul>
 <li><strong>信封 fuzz（P9）</strong>：1000 例首轮发现 <code>fz-0867</code>/<code>fz-0922</code> 差异——Go <code>net/http</code> 拒绝头值 CR/LF，Java <code>HttpClient</code> 与 TS <code>node:http2</code> 未一致拒绝；进一步发现非 ASCII 头值三语言分叉。修复：统一 RFC 9113 §8.2.1 严格 ASCII（仅 <code>0x09</code> 与 <code>0x20–0x7e</code>），三语言在 <code>send</code> 前校验；固化 <code>cases.json</code> 第 22 用例 <code>wire_ctrl_char_rejected</code>。</li>
@@ -4882,7 +4896,7 @@ wc -l docs/*.md README.md
 <tbody>
 <tr>
 <td>Java</td>
-<td><strong>332 / 332</strong>，13 个 Maven 子模块（+根 POM）BUILD SUCCESS；主代码 17,539 行 / 110 文件，测试 9,866 行 / 63 文件；内核三模块 8,913 行 ≤ 20,000</td>
+<td><strong>364 / 364</strong>，14 个 Maven 子模块（+根 POM）BUILD SUCCESS；主代码 18,953 行 / 119 文件，测试 11,205 行 / 73 文件；内核三模块 9,467 行 ≤ 20,000</td>
 </tr>
 <tr>
 <td>Go / TS / Rust</td>
@@ -5009,10 +5023,11 @@ wc -l docs/*.md README.md
 <ul>
 <li><strong>P-1 退出条件</strong>：隔离代理洁净室（仅授予 <code>spec/</code>，Node 标准库）已 22/22 通过并产出规范缺口清单；&quot;真实未参与设计的工程师 1 天内依据规范写出互通 server&quot;仍待真实人员验证（GA-24）；</li>
 <li><strong>真实影子流量（P9/P10）</strong>：<code>shadow/</code> 脚手架与 <code>scripts/nightly.sh</code> 已就绪，缺 3 个内部服务接入与 14 天窗口；</li>
-<li><strong>主题 15 残留</strong>：<code>all-async</code> 64 B concurrent8 p99 +9.8%（P20 §2；同机跨轮 ±9.8%，12-25 为 −3.3%，符号相反 → 无判别力，不再追改）；10 ms netem concurrent8 尖刺仍未归因（P4 §4.4 观察项）；</li>
-<li><strong>主题 16 残余</strong>：跨副本预算扣减存储（Redis/DB）、KMS/HSM 密钥分发、审计集中化、控制面端点 TLS/限流（<code>../P16-RESULTS.md</code> §6）；</li>
-<li><strong>主题 17 残余</strong>：TinyGo / OPA wasm 互操作（需外部工具链）；有状态模块需每调用克隆实例（未做）；</li>
-<li><strong>主题 18 残余</strong>：ZK/Nacos 发现集成（需外部组件）、流式反向桥（<code>TripleInboundBridge</code> 仅 unary）、经注册中心的 Dubbo consumer；</li>
+<li><strong>主题 14 残余（已关闭）</strong>：非阻塞 <code>SSLEngine</code> 管线经 JFR 量化后不改（<code>../P22-RESULTS.md</code> §3）：<code>H2TlsClient</code> 已无 JDK HttpClient 分配热点、单连接 1.7–2.5× JDK；</li>
+<li><strong>主题 15 残留（已收口）</strong>：<code>../P22-RESULTS.md</code> §1–§2：同 JVM 配对归因 conc8 p99 <strong>+1.8%</strong>（≤5%）；客户端治理热路径每调用分配削减（<code>all-async</code> 301.7→235.8 ns/call），8 档开关 <code>all-async</code> seq p99 −11.5% / conc p99 −1.3%；10 ms netem 尖刺根因=连接池懒建连（TLS 握手落在测量窗口），<code>preConnect()</code> 后 conc8 p99 65–76 ms → 10.4–10.6 ms。独立进程矩阵仍有 ±10% 轮间噪声（64 B conc8 +3.8% / 4096 B conc8 +11.5%）不再据此改内核；</li>
+<li><strong>主题 16 残余（已交付，见 <code>../P22-RESULTS.md</code> §4）</strong>：<code>BudgetStore</code> SPI + <code>InMemoryBudgetStore</code> + <code>RedisBudgetStore</code>（JDK Socket RESP + Lua 原子扣减，真实 Redis 7.4 验证）、<code>H2Server.budgetStore</code>/<code>budgetConsumeBilling</code>、<code>KmsEnvelope</code>（AES-256-GCM 封装 kid 密钥，落盘无明文）、<code>ControlPlaneServer.auditFile</code>、可选 TLS、每路由限流；<strong>仍开放</strong>：跨副本扣减未接入签发侧（签发无状态；扣减在数据面）、KMS/HSM 只到 AES 信封参考实现（未接云 KMS）；</li>
+<li><strong>主题 17 残余（部分，见 <code>../P22-RESULTS.md</code> §5）</strong>：有状态模块隔离已交付（<code>WasmModule.newInstance()</code> 克隆 memory/globals）；<strong>OPA 0.70 wasm 不兼容</strong>（真实 <code>opa build -t wasm</code> 139 KB：f64/f32 + bulk-memory + OPA 宿主 ABI）→ 记为支持边界；TinyGo 未验证（镜像未拉到）；</li>
+<li><strong>主题 18 残余（已交付，见 <code>../P22-RESULTS.md</code> §6）</strong>：流式反向桥（<code>H2Server.registerStreamBridge</code> + <code>TripleInboundStreamBridge</code>；真实 Dubbo 3.3.8 server-stream consumer 收 3 条消息）；新可选模块 <code>dubbox-resolver-discovery</code>（<code>NacosResolver</code> + <code>ZooKeeperResolver</code>，真实 Nacos 2.4.3 / ZooKeeper 3.9 验证；经 ZK 注册表发现的 Dubbo 3.3.8 consumer 调用 Dubbox 通过）；<strong>仍开放</strong>：双向流反向桥未做、Nacos 为轮询（默认 1s，非长轮询）；</li>
 <li><strong>主题 19 残余</strong>：Go/TS 第三服务端（Rust 已覆盖第二服务端语言）；</li>
 <li><strong>主题 6 边界</strong>：Istio 只承载 Envoy 原生 xDS 类型，<code>DubboxPolicy</code> 需独立控制面；SotW xDS 未测（设计只选 delta）；</li>
 <li><strong>P3 主题 1 原始验收</strong>：<code>256 KiB seq mean ≤417 µs</code> 与 <code>p99 ≤ −20%</code> 未按原口径达成（451.7 µs / −15.4%）；已按主题 4 同 TLS 公平口径闭环，主题 14 <code>H2TlsClient</code> 进一步降到 348.3 µs（bench-host）。</li>
@@ -5129,27 +5144,27 @@ wc -l docs/*.md README.md
 <tr>
 <td>14</td>
 <td>客户端 <code>H2TlsClient</code> 与服务端 TLS 写合并</td>
-<td>✅ 已处理（<code>../P14-RESULTS.md</code> + <code>../P20-RESULTS.md</code> §1）：4 场景全胜（64 B mean −61%/p99 −56%；256 KiB mean −26.4%/−24.2%）；bench-host 暴露并修单连接写锁缺陷（按线程 4 连接池）；残余仅非阻塞 SSLEngine 管线</td>
+<td>✅ 已处理（<code>../P14-RESULTS.md</code> + <code>../P20-RESULTS.md</code> §1 + <code>../P22-RESULTS.md</code> §3）：4 场景全胜；<code>preConnect()</code> 预热池连接；非阻塞 SSLEngine 管线经 JFR 量化后不改（已无分配热点、单连接 1.7–2.5× JDK）</td>
 </tr>
 <tr>
 <td>15</td>
 <td>尾延迟收敛</td>
-<td>◐ 部分达成（<code>../P15-RESULTS.md</code> + <code>../P20-RESULTS.md</code> §2）：每线程 64 条批量入队（96–153 → 85–99 ns/rec、零丢弃）；seq p99 +3.0% 达标；conc8 +9.8% 残留；10 ms netem 尖刺未归因</td>
+<td>✅ 已处理（<code>../P15-RESULTS.md</code> + <code>../P20-RESULTS.md</code> §2 + <code>../P22-RESULTS.md</code> §1–§2）：每线程 64 条批量入队；热路径每调用分配削减（all-async 301.7→235.8 ns/call）；同 JVM 配对 conc8 p99 <strong>+1.8%</strong> 达标；10 ms netem 尖刺归因=连接池懒建连，<code>preConnect()</code> 后 p99 65–76 ms → 10.4–10.6 ms</td>
 </tr>
 <tr>
 <td>16</td>
 <td>控制面规范与预算令牌签发</td>
-<td>✅ 已处理（spec 0.8，<code>../P16-RESULTS.md</code>）：§5.1 签发端点 + §5.2 密钥轮换，<code>dubbox-controlplane</code> 参考实现 16 测试 + 端到端轮换演练；残余跨副本扣减/KMS 分发见 §5.5</td>
+<td>✅ 已处理（spec 0.8，<code>../P16-RESULTS.md</code>；残余见 <code>../P22-RESULTS.md</code> §4）：§5.1 签发端点 + §5.2 密钥轮换；<code>BudgetStore</code>+<code>RedisBudgetStore</code> 跨副本扣减、<code>KmsEnvelope</code>、审计落盘、控制面 TLS/限流</td>
 </tr>
 <tr>
 <td>17</td>
 <td>WASM 拦截器主路径接入与恶意模块健壮性</td>
-<td>✅ 已处理（<code>../P17-RESULTS.md</code>，spec 0.9 附录 B）：9 处缺陷失败关闭 + 矩阵 13 + fuzz 20k + CI 步骤 11；主路径钩子 <code>H2Server.interceptor(...)</code> 已装配验证（<code>GovernanceFlagBench interceptor</code>）；残余 TinyGo/OPA 互操作</td>
+<td>✅ 已处理（<code>../P17-RESULTS.md</code>，spec 0.9 附录 B；残余见 <code>../P22-RESULTS.md</code> §5）：9 处缺陷失败关闭 + 矩阵 13 + fuzz 20k + CI 步骤 11；<code>newInstance()</code> 有状态隔离；OPA wasm 记为不支持边界（f64/bulk-memory/宿主 ABI）</td>
 </tr>
 <tr>
 <td>18</td>
 <td>反向互操作与发现集成</td>
-<td>◐ 直连矩阵已处理（<code>../P18-RESULTS.md</code>）：真实 Dubbo 3.3 consumer → Dubbox 7 用例；ZK/Nacos 发现、流式反向桥、经注册中心 consumer 仍未做</td>
+<td>✅ 已处理（<code>../P18-RESULTS.md</code> + <code>../P22-RESULTS.md</code> §6）：直连 7 用例 + 真实 Dubbo 3.3.8 server-stream 反向桥；<code>dubbox-resolver-discovery</code>（Nacos/ZooKeeper，真实组件验证）；经 ZK 注册表发现的 Dubbo 3.3.8 consumer 通过；双向流反向桥未做</td>
 </tr>
 <tr>
 <td>19</td>
@@ -5161,8 +5176,8 @@ wc -l docs/*.md README.md
 <h2 id="doc-05-5-7-下一步-仅剩外部条件项">5.7 下一步：仅剩外部条件项</h2>
 <ol>
 <li><strong>等人 / 等日历（GA 门槛）</strong>：GA-24 真人洁净室复验（P-1 退出条件）；C1 三个内部服务 × 14 天真实影子流量（P1 退出条件，脚手架已就绪）。</li>
-<li><strong>等外部组件</strong>：主题 16 残余（共享扣减存储 + KMS 分发）；主题 18 残余（ZK/Nacos 发现 + 流式反向桥 + 注册中心 consumer）；主题 19 残余（Go/TS 第三服务端）；主题 17 残余（TinyGo/OPA wasm 互操作）。</li>
-<li><strong>可选性能残余</strong>：主题 15 concurrent8 p99 +9.8%（需独立长稳机判定）；10 ms netem concurrent8 尖刺归因；主题 14 非阻塞 <code>SSLEngine</code> 管线。</li>
+<li><strong>已收口的机制残余（2026-12-26 夜，<code>../P22-RESULTS.md</code>）</strong>：主题 16（Redis 跨副本扣减/KMS 信封/审计落盘/控制面 TLS+限流）、主题 17（WASM 实例隔离；OPA wasm 记为边界）、主题 18（server-stream 反向桥/ZK+Nacos 发现/注册中心 consumer）。<strong>仍外部条件</strong>：主题 19 Go/TS 第三服务端；主题 17 TinyGo 互操作；主题 18 双向流反向桥。</li>
+<li><strong>性能/机制残余已收口（2026-12-26 夜，<code>../P22-RESULTS.md</code>）</strong>：主题 15 同 JVM 配对 conc8 p99 +1.8%（≤5%）；10 ms netem 尖刺根因=连接池懒建连，<code>preConnect()</code> 修复；主题 14 非阻塞管线量化后不改；主题 16/17/18 残余（预算共享存储/KMS/审计/TLS/限流、WASM 实例隔离、流式反向桥、ZK/Nacos 发现、注册中心 consumer）已交付。<strong>仍开放</strong>（外部条件）：GA-24 真人复验、P9/P10 真实影子流量、主题 19 Go/TS 第三服务端、OPA/TinyGo wasm 互操作（记为边界）、主题 18 双向流反向桥。</li>
 <li><strong>文档同步</strong>：任何数字刷新后，更新对应 <code>*-RESULTS.md</code> 与 <code>docs/04-performance-results.md</code> 的口径/结论，保持&quot;数字必须带口径&quot;的约定；<code>docs/index.html</code> 由 <code>docs/*.md</code> 重新生成。</li>
 </ol>
 <h2 id="doc-05-5-8-如何维护这套文档">5.8 如何维护这套文档</h2>
@@ -5175,7 +5190,7 @@ wc -l docs/*.md README.md
 
 </section>
       <div class="footer">
-        Dubbox 详细文档集 · HTML 版（由 <code>docs/*.md</code> 生成） · 基线 main HEAD bb39794 · 2026-12-26<br>
+        Dubbox 详细文档集 · HTML 版（由 <code>docs/*.md</code> 生成） · 基线 main HEAD 102f87f · 2026-12-26<br>
         数字以仓库内各 <code>*-RESULTS.md</code> 与原始输出为准；147 未验证项均记为 pending。
       </div>
     </div>

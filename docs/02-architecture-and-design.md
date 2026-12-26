@@ -53,6 +53,7 @@ Dubbo 的经验是：一旦治理规则可以写在进程内，它就会不断�
 | `dubbox-transport-h3` | 附录 A HTTP/3 映射契约（资料性，无 QUIC/QPACK） | 独立可选 | 98 行 / 1 文件 | 仅 JDK + core |
 | `dubbox-controlplane` | 预算令牌签发 / 授权 / 审计 / 密钥轮换（spec 0.8 §5.1/§5.2） | 不计内核预算 | 932 行 / 6 文件 | 仅 JDK + core + transport-http |
 | `dubbox-resolver-xds` | delta xDS 客户端（`DubboxPolicy` 与 EDS `ClusterLoadAssignment`） | ≤ 3,000 | 728 行 / 4 文件 | 独立可选依赖（envoy proto / gRPC 仅在此模块） |
+| `dubbox-resolver-discovery` | ZooKeeper / Nacos 服务发现端点解析（主题 18 残余） | 独立可选 | 507 行 / 4 文件 | 主代码仅依赖 core；Curator/ZK 仅在此模块 |
 | `dubbox-telemetry-otel` | OTLP/HTTP JSON 指标导出 + Prometheus 文本 | ≤ 1,500 | 453 行 / 2 文件 | 仅 JDK HttpClient |
 | `dubbox-telemetry-otel-grpc` | OTLP/gRPC `:4317` + `CallRecord` → Span/Log 桥接 | ≤ 1,500 | 619 行 / 4 文件 | 独立可选；唯一带 gRPC 依赖的模块 |
 | `dubbox-agent` | descriptor → MCP tools / A2A Agent Card、MCP stdio 与 Streamable HTTP、A2A 任务协议 | ≤ 2,500 | 2,144 行 / 7 文件 | 只读 schema 与信封；无第三方依赖 |
@@ -60,7 +61,7 @@ Dubbo 的经验是：一旦治理规则可以写在进程内，它就会不断�
 | `dubbox-bridge-dubbo` | Dubbox/1 JSON → Dubbo 2.7 泛化调用 `$invoke` | 不计内核预算 | 414 行 / 4 文件 | 独立可选；允许被废弃 |
 | `dubbox-bridge-dubbo-triple` | 直连 Dubbo 3.3 Triple（gRPC 兼容）桥 + 反向入站桥 + JSON↔protobuf `DynamicMessage` + 错误矩阵 | 不计内核预算 | 1,141 行 / 8 文件 | 主代码唯一新增依赖 `protobuf-java`；**不依赖 Dubbo 客户端 / Netty** |
 | `dubbox-wasm-interceptor` | 零依赖 WASM 解析/解释器 + 策略拦截器 | 独立可选 | 1,441 行 / 2 文件 | 零第三方依赖 |
-| **合计** | **13 个 Maven 模块**（+根 POM = 14 个 POM） | 内核 ≤ 20,000 | **17,539 行 Java / 110 文件** | `core + codec + transport` = 8,913 行，预算内 |
+| **合计** | **14 个 Maven 模块**（+根 POM = 15 个 POM；含可选 `dubbox-resolver-discovery`） | 内核 ≤ 20,000 | **18,953 行 Java / 119 文件** | `core + codec + transport` = 9,467 行，预算内 |
 
 > 预算备注：`dubbox-transport-http` 5,622 行超出 4,000 预算——增量来自主题 14 `H2TlsClient`（SSLSocket 直连 + 连接池）、主题 17 抗 DoS/HPACK 协商与流式/取消/长稳压测；内核三模块合计 8,913 行仍 ≤ 20,000 硬预算。预算表此前的"11 个模块 / 14,401 行"为 spec 0.6 时点，已在 `docs/03` §3.12 逐模块对齐。
 

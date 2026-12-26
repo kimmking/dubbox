@@ -67,6 +67,16 @@ class TripleInboundRealConsumerTest {
             lastDeadline.set(c == null ? 0 : c.deadlineMs());
             return payload;
         }));
+        // 主题 18 残余：服务端流反向桥（Dubbo 3.3 server-stream consumer → Dubbox）
+        srv.registerStreamBridge((base + "streamEcho").substring(1),
+                new TripleInboundStreamBridge((c, payload, sink) -> {
+                    EchoRequest req = EchoRequest.parseFrom(payload);
+                    for (int i = 1; i <= 3; i++) {
+                        sink.send(EchoReply.newBuilder()
+                                .setPayload(req.getPayload() + "#" + i).build().toByteArray());
+                    }
+                    sink.end();
+                }));
         server = srv;
         Thread t = new Thread(() -> {
             try { srv.start(); } catch (Exception ignored) { }
@@ -221,6 +231,24 @@ class TripleInboundRealConsumerTest {
         } finally {
             tlsServer.stop();
         }
+    }
+
+    /** 主题 18 残余：真实 Dubbo 3.3.8 server-stream consumer（stub.streamEcho）→ Dubbox 流式反向桥。 */
+    @Test
+    void dubbo33ConsumerServerStreamReceivesAllMessagesThroughDubboxBridge() throws Exception {
+        java.util.List<String> parts = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+        java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicReference<Throwable> err = new java.util.concurrent.atomic.AtomicReference<>();
+        org.apache.dubbo.common.stream.StreamObserver<EchoReply> observer =
+                new org.apache.dubbo.common.stream.StreamObserver<>() {
+                    @Override public void onNext(EchoReply value) { parts.add(value.getPayload()); }
+                    @Override public void onError(Throwable t) { err.set(t); done.countDown(); }
+                    @Override public void onCompleted() { done.countDown(); }
+                };
+        echo.streamEcho(EchoRequest.newBuilder().setPayload("stream-me").build(), observer);
+        assertTrue(done.await(8, java.util.concurrent.TimeUnit.SECONDS), "server-stream 应在 8s 内完成");
+        assertNull(err.get(), "server-stream 不应失败: " + err.get());
+        assertEquals(java.util.List.of("stream-me#1", "stream-me#2", "stream-me#3"), parts);
     }
 
     private static final java.util.concurrent.atomic.AtomicLong echoEchoDeadlineProbe =

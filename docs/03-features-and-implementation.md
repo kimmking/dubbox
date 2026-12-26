@@ -205,7 +205,7 @@ Dubbox/1 JSON 请求 → Dubbo 2.7.18 `GenericService.$invoke`；后端异常补
 |---|---|
 | 规范夹具 | 28 用例 + 2 黄金帧 + 4 预算向量 + 控制面 API schema 自检，ALL PASS；符合性矩阵 **61/61 covered** PASS（52 行 MUST 全覆盖）；`runner.py` 28/28 PASS |
 | 洁净室 | 隔离代理 Node 标准库 server `runner.py` **22/22 PASS**（0.5 时点）；Java 参考实现同 runner 22/22 PASS；`SPEC-GAPS.md` 25 条 |
-| Java 单元/集成测试 | **332 / 332**（13 个 Maven 子模块 + 根 POM，`mvn -B test` 全 BUILD SUCCESS；Zulu JDK 25.0.3 实跑） |
+| Java 单元/集成测试 | **364 / 364**（14 个 Maven 子模块 + 根 POM，`mvn -B test` 全 BUILD SUCCESS；Zulu JDK 25.0.3 实跑；本地 3 个真实 ZK/Nacos 用例 skip，bench-host 全绿） |
 | Go SDK | **34 PASS + 1 SKIP**（fuzz 未设环境变量时 Skip）；conformance 含 0.6 新增 6 用例全绿 |
 | TypeScript SDK | **40 pass + 1 skipped**（conformance 28 + sdk 9 + budget 3 + fuzz skip 1；`node --test test/*.test.ts`） |
 | Rust SDK | **26 pass**（conformance 18 + 单元 8；`cargo test`，自拉 Java `ConformanceServer`） |
@@ -232,26 +232,27 @@ Dubbox/1 JSON 请求 → Dubbo 2.7.18 `GenericService.$invoke`；后端异常补
 
 ## 3.12 模块与代码规模统计（2026-12-26，spec 0.9 修订后）
 
-> 口径：行数按 `wc -l`（含空行与注释）；Java 主代码 = 各模块 `src/main/java/**/*.java`，测试 = `src/test/java/**/*.java`；测试用例数取 `mvn -B test` 的 Surefire 统计（332，非 `@Test` 文本出现次数）。实验代码统计扩展名 `*.java/*.go/*.py/*.sh/*.mjs/*.rs`，排除 `build/`、`target/`、`node_modules/`。
+> 口径：行数按 `wc -l`（含空行与注释）；Java 主代码 = 各模块 `src/main/java/**/*.java`，测试 = `src/test/java/**/*.java`；测试用例数取 `mvn -B test` 的 Surefire 统计（364，非 `@Test` 文本出现次数；本地 3 个依赖真实 ZK/Nacos 的用例 skip）。实验代码统计扩展名 `*.java/*.go/*.py/*.sh/*.mjs/*.rs`，排除 `build/`、`target/`、`node_modules/`。
 
-### 3.12.1 Maven 模块（13 个子模块 + 根聚合 POM，共 14 个 `pom.xml`）
+### 3.12.1 Maven 模块（14 个子模块 + 根聚合 POM，共 15 个 `pom.xml`）
 
 | 模块 | 主代码行 / 文件 | 测试行 / 文件 | 测试用例 | 备注 |
 |---|---:|---:|---:|---|
-| `dubbox-core` | 3,167 / 52 | 1,248 / 13 | 72 | 薄内核 + 治理执行点 + 幂等存储 + `ClientStream`/`StreamClient` + `Budget.canonical/sign`，仅 JDK |
+| `dubbox-core` | 3,594 / 55 | 1,519 / 15 | 87 | 薄内核 + 治理执行点 + 幂等存储 + `ClientStream`/`StreamClient` + `Budget.canonical/sign` + `BudgetStore`/`InMemoryBudgetStore`/`RedisBudgetStore`，仅 JDK |
 | `dubbox-codec-proto` | 124 / 2 | 50 / 2 | 5 | 唯一设计内依赖 protobuf-java |
-| `dubbox-transport-http` | 5,622 / 15 | 3,420 / 18 | 96 | H2 服务端/客户端/流控/抗 DoS/HPACK 协商/流客户端/长稳压测 |
+| `dubbox-transport-http` | 5,749 / 15 | 3,644 / 19 | 99 | H2 服务端/客户端/流控/抗 DoS/HPACK 协商/流客户端/长稳压测 + `preConnect()` + `budgetStore` + `registerStreamBridge` |
 | `dubbox-transport-h3` | 98 / 1 | 57 / 1 | 3 | 附录 A 映射契约（资料性，无 QUIC/QPACK） |
-| `dubbox-controlplane` | 932 / 6 | 431 / 3 | 16 | 预算令牌签发/授权/审计/密钥轮换（主题 16） |
+| `dubbox-controlplane` | 1,159 / 7 | 603 / 5 | 21 | 预算令牌签发/授权/审计/密钥轮换（主题 16）+ `KmsEnvelope`（AES-GCM 封装）+ 审计落盘 + 可选 TLS + 限流 |
 | `dubbox-resolver-xds` | 728 / 4 | 414 / 2 | 4 | delta xDS 策略 + EDS（含真实 istiod 版本串兼容，P8） |
+| `dubbox-resolver-discovery` | 507 / 4 | 467 / 4 | 9 | **新增可选模块**：`NacosResolver` + `ZooKeeperResolver`（主题 18 残余；真实 Nacos/ZK 验证，本机 3 用例 skip） |
 | `dubbox-telemetry-otel` | 453 / 2 | 232 / 2 | 7 | OTLP/HTTP JSON + Prometheus 文本导出 |
 | `dubbox-telemetry-otel-grpc` | 619 / 4 | 271 / 1 | 5 | OTLP/gRPC + Span/Log |
 | `dubbox-agent` | 2,144 / 7 | 1,022 / 6 | 38 | MCP / A2A（含官方 SDK 互操作后 Agent Card 传输声明修正） |
 | `dubbox-schema-registry` | 656 / 3 | 260 / 1 | 9 | registry / breaking / lint / 写方法注解 |
 | `dubbox-bridge-dubbo` | 414 / 4 | 240 / 2 | 8 | Dubbo 2.7 泛化桥 |
-| `dubbox-bridge-dubbo-triple` | 1,141 / 8 | 1,092 / 8 | 33 | Dubbo 3.3 Triple 直连桥 + 反向入站桥 + ProtoJson 官方对照 |
-| `dubbox-wasm-interceptor` | 1,441 / 2 | 1,129 / 4 | 36 | 零依赖 WASM 解释器 + 恶意模块矩阵/fuzz（主题 17） |
-| **合计** | **17,539 / 110** | **9,866 / 63** | **332** | 内核三模块（core + codec-proto + transport-http）= **8,913 行**（预算 ≤ 20,000） |
+| `dubbox-bridge-dubbo-triple` | 1,196 / 9 | 1,313 / 9 | 38 | Dubbo 3.3 Triple 直连桥 + 反向入站桥（unary + server-stream）+ ProtoJson 官方对照 + 经 ZK 注册表发现的 consumer |
+| `dubbox-wasm-interceptor` | 1,514 / 2 | 1,171 / 4 | 38 | 零依赖 WASM 解释器 + 恶意模块矩阵/fuzz（主题 17）+ `newInstance()` 实例隔离 + `invoke3` 零分配热路径 |
+| **合计** | **18,953 / 119** | **11,205 / 73** | **364** | 内核三模块（core + codec-proto + transport-http）= **9,467 行**（预算 ≤ 20,000） |
 
 ### 3.12.2 其他资产
 
@@ -269,15 +270,15 @@ Dubbox/1 JSON 请求 → Dubbo 2.7.18 `GenericService.$invoke`；后端异常补
 ### 3.12.3 复核命令
 
 ```bash
-# 模块主代码 / 测试行数与文件数（合计 110 / 17,539、63 / 9,866）
+# 模块主代码 / 测试行数与文件数（合计 119 / 18,953、73 / 11,205）
 find dubbox-*/src/main/java -name '*.java' | wc -l
 find dubbox-*/src/main/java -name '*.java' | xargs wc -l | tail -1
 find dubbox-*/src/test/java -name '*.java' | wc -l
 find dubbox-*/src/test/java -name '*.java' | xargs wc -l | tail -1
 
-# 模块数（13 个子模块 + 根 POM = 14）与测试用例数（332）
+# 模块数（14 个子模块 + 根 POM = 15）与测试用例数（364）
 find . -maxdepth 2 -name pom.xml | wc -l
-JAVA_HOME="$HOME/.jenv/versions/25.0.3" mvn -B test   # Surefire: Java 332/332
+JAVA_HOME="$HOME/.jenv/versions/25.0.3" mvn -B test   # Surefire: Java 364/364
 
 # SDK / spec / 实验 / 文档
 find sdks/go -name '*.go' | xargs wc -l | tail -1

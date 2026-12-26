@@ -9,7 +9,7 @@
 | 层 | 资产 | 证明什么 | 当前状态 |
 |---|---|---|---|
 | ① 规范与夹具（P-1） | `spec/dubbox-1.md`（0.9）+ 2 个 JSON Schema + `cases.json`（28 用例）+ 2 黄金帧 + `budget-vectors.json` + Echo `proto/echo.pb` + `validate.py` + `compliance_check.py` + `runner.py` | 规范可执行、错误模型/信封/限额/预算验签/幂等重放契约一致、MUST 条款有实现/测试锚点 | ✅ ALL PASS；符合性矩阵 61/61 covered；`runner.py` 28/28 |
-| ② Java 单元/集成测试 | 13 个子模块（+根 POM），332 个测试（`mvn -B test`；主代码 17,539 行 / 110 文件，测试 9,866 行 / 63 文件） | 内核、传输、治理、SDK、桥、WASM、控制面的行为正确性 | ✅ 332/332，Zulu JDK 25.0.3 实跑（需显式 `JAVA_HOME`）；13 个子模块 BUILD SUCCESS |
+| ② Java 单元/集成测试 | 14 个子模块（+根 POM），364 个测试（`mvn -B test`；主代码 18,953 行 / 119 文件，测试 11,205 行 / 73 文件） | 内核、传输、治理、SDK、桥、WASM、控制面、发现的正确性 | ✅ 364/364，Zulu JDK 25.0.3 实跑（需显式 `JAVA_HOME`）；14 个子模块 BUILD SUCCESS（本地 3 个真实 ZK/Nacos 用例 skip） |
 | ③ 多语言 conformance + 中立执行器 | Java / Go / TS / Rust 共用 `cases.json`（28 用例）；`runner.py` 对 Java 参考实现 28/28、对 Rust 服务端 28/28、对洁净室 Node server（0.5 时点）22/22 PASS | 同一规范在不同语言行为一致，且仅凭 `spec/` 可独立实现 | ✅ |
 | ④ 差分 fuzz / wire fuzz | `wire_fuzz.py`（wire 头集 1000 例）+ `fuzz.py`/`fuzz.sh`（信封 1000 例）+ H2Server 200 连接 wire fuzz + WASM 恶意模块 fuzz | 畸形输入下四语言一致、SDK 不抛未受检异常、服务端不崩、WASM 失败关闭 | ✅ 两套 1000 例 0 差异；WASM fuzz 20,000 例通过 |
 | ⑤ 性能基准 | `experiments/`（E2/E6/P3/P4/P5/P7/P8/P10/H2-DoS/P12/TripleBridge/Istio）+ 各 `RESULTS.md` + 原始输出 | 性能预算与相对 Dubbo/grpc 的位置 | ✅ 本机 + bench-host 双路径已完成；仅真实影子流量（P9/P10）未做 |
@@ -37,7 +37,7 @@
 10. Rust 服务端（`scripts/rust_server_check.sh`；`dubbox-server` × `runner.py` 28 用例）
 11. WASM 恶意模块 fuzz（`WasmFuzzTest`；`DUBBOX_WASM_FUZZ` 默认 300 / nightly 20000）
 
-最新记录（spec 0.9 + 四语言 SDK + 主题 14–19，2026-12-26）：**Java 332/332（主代码 17,539 行 / 13 子模块）、Go 34 PASS + 1 SKIP / TS 40 pass + 1 skipped / Rust 26 pass（conformance 18 + 单元 8）、spec 0.9 28 用例 + 2 黄金帧 + 4 预算向量 + 控制面 schema 自检 ALL PASS、符合性矩阵 61/61 covered、`runner.py` 对 Java 参考实现 28/28、洁净室 Node server 0.5 时点 22/22、CI 11/11 PASS（含 Rust SDK、Rust 服务端、四语 fuzz 与 WASM 恶意模块 fuzz）**。
+最新记录（spec 0.9 + 四语言 SDK + 主题 14–19 + P22 残余收尾，2026-12-26）：**Java 364/364（主代码 18,953 行 / 14 子模块）、Go 34 PASS + 1 SKIP / TS 40 pass + 1 skipped / Rust 26 pass（conformance 18 + 单元 8）、spec 0.9 28 用例 + 2 黄金帧 + 4 预算向量 + 控制面 schema 自检 ALL PASS、符合性矩阵 61/61 covered、`runner.py` 对 Java 参考实现 28/28、洁净室 Node server 0.5 时点 22/22、CI 11/11 PASS（含 Rust SDK、Rust 服务端、四语 fuzz 与 WASM 恶意模块 fuzz）**。
 
 ### 差分测试为什么能抓住真问题
 
@@ -87,7 +87,7 @@
 
 | 项 | 结果 |
 |---|---|
-| Java | **332 / 332**，13 个 Maven 子模块（+根 POM）BUILD SUCCESS；主代码 17,539 行 / 110 文件，测试 9,866 行 / 63 文件；内核三模块 8,913 行 ≤ 20,000 |
+| Java | **364 / 364**，14 个 Maven 子模块（+根 POM）BUILD SUCCESS；主代码 18,953 行 / 119 文件，测试 11,205 行 / 73 文件；内核三模块 9,467 行 ≤ 20,000 |
 | Go / TS / Rust | Go 34 PASS + 1 SKIP、TS 40 pass + 1 skipped、Rust 26 pass；conformance 共用 28 用例夹具 PASS；**预算令牌验签四语对等**（golden 向量逐字节 + 4 类 cause） |
 | spec conformance | 28 用例 + 2 黄金帧 + 4 预算向量 ALL PASS；符合性矩阵 61/61 covered PASS；`runner.py` 28/28 PASS |
 | 洁净室 | 隔离代理 Node 标准库 server 22/22 PASS（`runner.py --port … --bridge-port …`）；Java 参考实现同 runner 22/22 PASS |
@@ -125,10 +125,11 @@
 
 - **P-1 退出条件**：隔离代理洁净室（仅授予 `spec/`，Node 标准库）已 22/22 通过并产出规范缺口清单；"真实未参与设计的工程师 1 天内依据规范写出互通 server"仍待真实人员验证（GA-24）；
 - **真实影子流量（P9/P10）**：`shadow/` 脚手架与 `scripts/nightly.sh` 已就绪，缺 3 个内部服务接入与 14 天窗口；
-- **主题 15 残留**：`all-async` 64 B concurrent8 p99 +9.8%（P20 §2；同机跨轮 ±9.8%，12-25 为 −3.3%，符号相反 → 无判别力，不再追改）；10 ms netem concurrent8 尖刺仍未归因（P4 §4.4 观察项）；
-- **主题 16 残余**：跨副本预算扣减存储（Redis/DB）、KMS/HSM 密钥分发、审计集中化、控制面端点 TLS/限流（`../P16-RESULTS.md` §6）；
-- **主题 17 残余**：TinyGo / OPA wasm 互操作（需外部工具链）；有状态模块需每调用克隆实例（未做）；
-- **主题 18 残余**：ZK/Nacos 发现集成（需外部组件）、流式反向桥（`TripleInboundBridge` 仅 unary）、经注册中心的 Dubbo consumer；
+- **主题 14 残余（已关闭）**：非阻塞 `SSLEngine` 管线经 JFR 量化后不改（`../P22-RESULTS.md` §3）：`H2TlsClient` 已无 JDK HttpClient 分配热点、单连接 1.7–2.5× JDK；
+- **主题 15 残留（已收口）**：`../P22-RESULTS.md` §1–§2：同 JVM 配对归因 conc8 p99 **+1.8%**（≤5%）；客户端治理热路径每调用分配削减（`all-async` 301.7→235.8 ns/call），8 档开关 `all-async` seq p99 −11.5% / conc p99 −1.3%；10 ms netem 尖刺根因=连接池懒建连（TLS 握手落在测量窗口），`preConnect()` 后 conc8 p99 65–76 ms → 10.4–10.6 ms。独立进程矩阵仍有 ±10% 轮间噪声（64 B conc8 +3.8% / 4096 B conc8 +11.5%）不再据此改内核；
+- **主题 16 残余（已交付，见 `../P22-RESULTS.md` §4）**：`BudgetStore` SPI + `InMemoryBudgetStore` + `RedisBudgetStore`（JDK Socket RESP + Lua 原子扣减，真实 Redis 7.4 验证）、`H2Server.budgetStore`/`budgetConsumeBilling`、`KmsEnvelope`（AES-256-GCM 封装 kid 密钥，落盘无明文）、`ControlPlaneServer.auditFile`、可选 TLS、每路由限流；**仍开放**：跨副本扣减未接入签发侧（签发无状态；扣减在数据面）、KMS/HSM 只到 AES 信封参考实现（未接云 KMS）；
+- **主题 17 残余（部分，见 `../P22-RESULTS.md` §5）**：有状态模块隔离已交付（`WasmModule.newInstance()` 克隆 memory/globals）；**OPA 0.70 wasm 不兼容**（真实 `opa build -t wasm` 139 KB：f64/f32 + bulk-memory + OPA 宿主 ABI）→ 记为支持边界；TinyGo 未验证（镜像未拉到）；
+- **主题 18 残余（已交付，见 `../P22-RESULTS.md` §6）**：流式反向桥（`H2Server.registerStreamBridge` + `TripleInboundStreamBridge`；真实 Dubbo 3.3.8 server-stream consumer 收 3 条消息）；新可选模块 `dubbox-resolver-discovery`（`NacosResolver` + `ZooKeeperResolver`，真实 Nacos 2.4.3 / ZooKeeper 3.9 验证；经 ZK 注册表发现的 Dubbo 3.3.8 consumer 调用 Dubbox 通过）；**仍开放**：双向流反向桥未做、Nacos 为轮询（默认 1s，非长轮询）；
 - **主题 19 残余**：Go/TS 第三服务端（Rust 已覆盖第二服务端语言）；
 - **主题 6 边界**：Istio 只承载 Envoy 原生 xDS 类型，`DubboxPolicy` 需独立控制面；SotW xDS 未测（设计只选 delta）；
 - **P3 主题 1 原始验收**：`256 KiB seq mean ≤417 µs` 与 `p99 ≤ −20%` 未按原口径达成（451.7 µs / −15.4%）；已按主题 4 同 TLS 公平口径闭环，主题 14 `H2TlsClient` 进一步降到 348.3 µs（bench-host）。
@@ -155,18 +156,18 @@
 | 11 | HTTP/2 攻击面与资源耗尽评估 | ✅ 已处理：8 类攻击 before/after、`H2HardeningTest` 11、规范 0.4；bench-host 复核完成（修 gRPC 4 MiB 帧前缀回归） |
 | 12 | 规范洁净室复现实验 | ✅ 已处理：隔离代理 Node server 22/22、`SPEC-GAPS.md` 25 条、规范 0.5；真人复验 GA-24 待做 |
 | 13 | 规范↔实现符合性矩阵 | ✅ 已处理：`compliance_check.py` + CI 步骤 2；**61 条 / 61/61 covered**（MUST 行 52/52） |
-| 14 | 客户端 `H2TlsClient` 与服务端 TLS 写合并 | ✅ 已处理（`../P14-RESULTS.md` + `../P20-RESULTS.md` §1）：4 场景全胜（64 B mean −61%/p99 −56%；256 KiB mean −26.4%/−24.2%）；bench-host 暴露并修单连接写锁缺陷（按线程 4 连接池）；残余仅非阻塞 SSLEngine 管线 |
-| 15 | 尾延迟收敛 | ◐ 部分达成（`../P15-RESULTS.md` + `../P20-RESULTS.md` §2）：每线程 64 条批量入队（96–153 → 85–99 ns/rec、零丢弃）；seq p99 +3.0% 达标；conc8 +9.8% 残留；10 ms netem 尖刺未归因 |
-| 16 | 控制面规范与预算令牌签发 | ✅ 已处理（spec 0.8，`../P16-RESULTS.md`）：§5.1 签发端点 + §5.2 密钥轮换，`dubbox-controlplane` 参考实现 16 测试 + 端到端轮换演练；残余跨副本扣减/KMS 分发见 §5.5 |
-| 17 | WASM 拦截器主路径接入与恶意模块健壮性 | ✅ 已处理（`../P17-RESULTS.md`，spec 0.9 附录 B）：9 处缺陷失败关闭 + 矩阵 13 + fuzz 20k + CI 步骤 11；主路径钩子 `H2Server.interceptor(...)` 已装配验证（`GovernanceFlagBench interceptor`）；残余 TinyGo/OPA 互操作 |
-| 18 | 反向互操作与发现集成 | ◐ 直连矩阵已处理（`../P18-RESULTS.md`）：真实 Dubbo 3.3 consumer → Dubbox 7 用例；ZK/Nacos 发现、流式反向桥、经注册中心 consumer 仍未做 |
+| 14 | 客户端 `H2TlsClient` 与服务端 TLS 写合并 | ✅ 已处理（`../P14-RESULTS.md` + `../P20-RESULTS.md` §1 + `../P22-RESULTS.md` §3）：4 场景全胜；`preConnect()` 预热池连接；非阻塞 SSLEngine 管线经 JFR 量化后不改（已无分配热点、单连接 1.7–2.5× JDK） |
+| 15 | 尾延迟收敛 | ✅ 已处理（`../P15-RESULTS.md` + `../P20-RESULTS.md` §2 + `../P22-RESULTS.md` §1–§2）：每线程 64 条批量入队；热路径每调用分配削减（all-async 301.7→235.8 ns/call）；同 JVM 配对 conc8 p99 **+1.8%** 达标；10 ms netem 尖刺归因=连接池懒建连，`preConnect()` 后 p99 65–76 ms → 10.4–10.6 ms |
+| 16 | 控制面规范与预算令牌签发 | ✅ 已处理（spec 0.8，`../P16-RESULTS.md`；残余见 `../P22-RESULTS.md` §4）：§5.1 签发端点 + §5.2 密钥轮换；`BudgetStore`+`RedisBudgetStore` 跨副本扣减、`KmsEnvelope`、审计落盘、控制面 TLS/限流 |
+| 17 | WASM 拦截器主路径接入与恶意模块健壮性 | ✅ 已处理（`../P17-RESULTS.md`，spec 0.9 附录 B；残余见 `../P22-RESULTS.md` §5）：9 处缺陷失败关闭 + 矩阵 13 + fuzz 20k + CI 步骤 11；`newInstance()` 有状态隔离；OPA wasm 记为不支持边界（f64/bulk-memory/宿主 ABI） |
+| 18 | 反向互操作与发现集成 | ✅ 已处理（`../P18-RESULTS.md` + `../P22-RESULTS.md` §6）：直连 7 用例 + 真实 Dubbo 3.3.8 server-stream 反向桥；`dubbox-resolver-discovery`（Nacos/ZooKeeper，真实组件验证）；经 ZK 注册表发现的 Dubbo 3.3.8 consumer 通过；双向流反向桥未做 |
 | 19 | 生态一致性 | ◐ 大部分已处理（`../P19-RESULTS.md`、`SDK-PARITY.md`）：Rust SDK + Rust 服务端、ProtoJson 官方对照 7 用例、四语对等表、**官方 MCP TS SDK / A2A JS SDK 互操作各 7/7**；剩 Go/TS 第三服务端 |
 
 ## 5.7 下一步：仅剩外部条件项
 
 1. **等人 / 等日历（GA 门槛）**：GA-24 真人洁净室复验（P-1 退出条件）；C1 三个内部服务 × 14 天真实影子流量（P1 退出条件，脚手架已就绪）。
-2. **等外部组件**：主题 16 残余（共享扣减存储 + KMS 分发）；主题 18 残余（ZK/Nacos 发现 + 流式反向桥 + 注册中心 consumer）；主题 19 残余（Go/TS 第三服务端）；主题 17 残余（TinyGo/OPA wasm 互操作）。
-3. **可选性能残余**：主题 15 concurrent8 p99 +9.8%（需独立长稳机判定）；10 ms netem concurrent8 尖刺归因；主题 14 非阻塞 `SSLEngine` 管线。
+2. **已收口的机制残余（2026-12-26 夜，`../P22-RESULTS.md`）**：主题 16（Redis 跨副本扣减/KMS 信封/审计落盘/控制面 TLS+限流）、主题 17（WASM 实例隔离；OPA wasm 记为边界）、主题 18（server-stream 反向桥/ZK+Nacos 发现/注册中心 consumer）。**仍外部条件**：主题 19 Go/TS 第三服务端；主题 17 TinyGo 互操作；主题 18 双向流反向桥。
+3. **性能/机制残余已收口（2026-12-26 夜，`../P22-RESULTS.md`）**：主题 15 同 JVM 配对 conc8 p99 +1.8%（≤5%）；10 ms netem 尖刺根因=连接池懒建连，`preConnect()` 修复；主题 14 非阻塞管线量化后不改；主题 16/17/18 残余（预算共享存储/KMS/审计/TLS/限流、WASM 实例隔离、流式反向桥、ZK/Nacos 发现、注册中心 consumer）已交付。**仍开放**（外部条件）：GA-24 真人复验、P9/P10 真实影子流量、主题 19 Go/TS 第三服务端、OPA/TinyGo wasm 互操作（记为边界）、主题 18 双向流反向桥。
 4. **文档同步**：任何数字刷新后，更新对应 `*-RESULTS.md` 与 `docs/04-performance-results.md` 的口径/结论，保持"数字必须带口径"的约定；`docs/index.html` 由 `docs/*.md` 重新生成。
 
 ## 5.8 如何维护这套文档

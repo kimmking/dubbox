@@ -51,6 +51,13 @@
             <version>${dubbo33.version}</version>
             <scope>test</scope>
         </dependency>
+        <!-- 主题 18 残余：真实 ZooKeeper 注册中心发现（仅测试范围；主代码不依赖注册中心） -->
+        <dependency>
+            <groupId>org.apache.dubbo</groupId>
+            <artifactId>dubbo-registry-zookeeper</artifactId>
+            <version>${dubbo33.version}</version>
+            <scope>test</scope>
+        </dependency>
         <dependency>
             <groupId>org.slf4j</groupId>
             <artifactId>slf4j-simple</artifactId>
