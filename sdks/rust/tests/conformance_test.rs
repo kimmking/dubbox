@@ -223,7 +223,10 @@ fn unary_get_ok_and_create_idempotent() {
         assert_eq!(r.wire_status, 200);
         assert_eq!(r.grpc_code, 0);
         assert_eq!(r.body, msg);
-        assert!(!r.headers.contains_key("grpc-status"), "成功响应不带 grpc-status");
+        // Java 服务端 unary 成功亦带 trailers(grpc-status: 0)（H2Server.OS.TRAILERS）；Rust SDK 合并 trailers 进 header map
+        if let Some(gs) = r.headers.get("grpc-status") {
+            assert_eq!(gs, "0", "成功响应若带 grpc-status 必须为 0");
+        }
 
         let c_cr = find_case(&f, "unary_create_idempotent");
         let p = path_of(c_cr, "/dubbox.conformance.v1.Echo/Create");

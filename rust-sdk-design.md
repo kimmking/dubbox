@@ -20,6 +20,7 @@
 | `sdks/rust/src/budget.rs` | 161 | 预算令牌 v1 验签：`canonical` / `sign` / `parse`（HMAC-SHA256、30s 偏差、四个 `cause`：malformed/unknown_kid/bad_signature/expired、fail-closed） |
 | `sdks/rust/src/bin/wire_diff.rs` | 63 | wire 差分 fuzz 执行器（TSV → TSV，走生产路径 `grpc_status_from`/`error_from`） |
 | `sdks/rust/src/bin/fuzz_runner.rs` | 272 | 信封差分 fuzz 执行器（读 `DUBBOX_FUZZ_CASES`，输出规范化 JSONL） |
+| `sdks/rust/src/bin/server.rs` | 950 | 第三种服务端实现 `dubbox-server`（`h2::server` + tokio；明文 h2c / mTLS；runner 28/28）——见 `RUST-SERVER-RESULTS.md` |
 | `sdks/rust/tests/conformance_test.rs` | 626 | 18 个测试对 `spec/conformance/cases.json` **28 用例**逐字段断言（自拉 Java `ConformanceServer`，mTLS，随机端口；支持 `DUBBOX_CONFORMANCE_TARGET` 跨主机模式） |
 | `sdks/rust/tests/sdk_test.rs` | 171 | 8 个单测：§4.4 容错读取、错误映射（含 413/429 分叉）、头值校验、预算令牌 golden 向量与四个负向 cause |
 | `sdks/rust/README.md` | 87 | API、conformance、fuzz 执行器、边界 |

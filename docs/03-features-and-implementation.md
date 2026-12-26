@@ -125,7 +125,7 @@ Protobuf 编解码（3 种形态共用消息模型）、`SchemaHash`（descripto
 1. **信封差分 fuzz**（`spec/conformance/fuzz.py` + `scripts/fuzz.sh`）：1000 例固定种子，`ok=645, error=355, diffs=0`；修复前发现 HTTP/2 头值控制字符/非 ASCII 三语言口径分叉（RFC 9113 §8.2.1 严格 ASCII：仅 `0x09` 与 `0x20–0x7e`），固化为 `cases.json` 第 22 用例 `wire_ctrl_char_rejected`。**Rust runner 已接入**（`scripts/fuzz.sh` 自动追加 `--rust`；200 例 `diffs=0`）。
 2. **wire 差分 fuzz**（`spec/conformance/wire_fuzz.py`）：1000 例固定种子（20261224），修复前 Java 587/1000 偏差（449 例 `NumberFormatException`）、Go 434/1000（360 例 fail-open）、TS 447/1000；修复后 oracle 偏差 0、跨语言差异 0；**四语言（java/go/ts/rust）60 例 `oracle 偏差=0 跨语言差异=0`**；H2Server 服务端 wire fuzz 200 条畸形连接不崩不挂。
 
-CI 门禁 9 步（fuzz 为步骤 7/8，Rust SDK 为步骤 9）：PR 默认 50 例，nightly `WIRE_FUZZ_N=1000` / `DUBBOX_FUZZ_COUNT=1000`。
+CI 门禁 10 步（fuzz 为步骤 7/8，Rust SDK 步骤 9，Rust 服务端步骤 10）：PR 默认 50 例，nightly `WIRE_FUZZ_N=1000` / `DUBBOX_FUZZ_COUNT=1000`。
 
 ## 3.7 Schema registry 与 Agent 生态（P2）
 
@@ -204,6 +204,7 @@ Dubbox/1 JSON 请求 → Dubbo 2.7.18 `GenericService.$invoke`；后端异常补
 | Go SDK | **32 PASS + 1 SKIP**（fuzz 未设环境变量时 Skip）；conformance 含 0.6 新增 6 用例全绿 |
 | TypeScript SDK | **40 pass + 1 skipped**（conformance 28 + sdk 9 + budget 3 + fuzz skip 1；`node --test test/*.test.ts`） |
 | Rust SDK | **26 pass**（conformance 18 + 单元 8；`cargo test`，自拉 Java `ConformanceServer`） |
+| Rust 服务端 | **28/28 PASS**（`dubbox-server` × 中立 `runner.py`，明文 h2c；Rust 客户端对其 mTLS 18/18） |
 | Go SDK（预算补齐） | 新增 `ParseBudget`（2 测试）；Go 测试 34 PASS + 1 SKIP |
 | CI 门禁 | `scripts/ci.sh` **8/8 PASS**（含 nightly fuzz=1000）；`scripts/nightly.sh` **3 PASS + 1 SKIP**（CI 8/8 + 30 s soak + shadow dry-run；真实影子流量 SKIP 待业务环境） |
 | 外部互操作 | gRPC-Java 1.66.0 / gRPC-Go 1.66.0 全 PASS；真实 Dubbo 3.3.8 Triple provider、Dubbo 2.7.18 provider 直连；真实 otelcol 0.116.1 端到端 |
@@ -253,7 +254,7 @@ Dubbox/1 JSON 请求 → Dubbo 2.7.18 `GenericService.$invoke`；后端异常补
 |---|---|---|
 | `sdks/go` | 7 个 `.go` 文件 / 1,628 行 | 源码 585 行（`client.go` 516 + `cmd/fuzzdiff/main.go` 69）；测试 1,043 行 |
 | `sdks/typescript` | 5 个 `.ts` 文件 / 1,054 行 | 源码 404 行（`src/index.ts` 367 + `tools/wire_diff.ts` 37）；测试 650 行；另 `package.json` 11 行、`run.sh` 7 行 |
-| `sdks/rust` | 8 个 `.rs` 文件 / 2,079 行 | 源码 1,282 行（`lib.rs` 786 + `budget.rs` 161 + `bin/wire_diff.rs` 63 + `bin/fuzz_runner.rs` 272）；测试 797 行（conformance 626 + sdk 171）；`Cargo.toml` 36 + `Cargo.lock` 随仓库 + `README.md` 87 |
+| `sdks/rust` | 10 个 `.rs` 文件 / 3,032 行 | 源码 2,232 行（`lib.rs` 786 + `budget.rs` 161 + `bin/wire_diff.rs` 63 + `bin/fuzz_runner.rs` 272 + `bin/server.rs` 950）；测试 800 行（conformance 626 + sdk 171）；`Cargo.toml` 40 + `Cargo.lock` 随仓库 + `README.md` 87 |
 | `spec/` | 17 个文本/代码文件 / 4,725 行 | 含 `dubbox-1.md` 0.8、`compliance.json` 61 条、`cases.json` 28 用例、schema/golden 与 conformance 脚本；另有二进制 `echo.pb` 与 golden hex |
 | `scripts/` | 5 个文件 | `ci.sh`、`fuzz.sh`、`soak.sh`、`shadow.sh`、`nightly.sh` |
 | `shadow/` | 4 个文件 | C 类影子流量脚手架（`shadow.py` / `services.example.json` / `README.md` / `REPORT-TEMPLATE.md`） |

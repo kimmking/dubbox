@@ -9,6 +9,7 @@
 #   7) wire 差分 fuzz        python3 spec/conformance/wire_fuzz.py run（四语言 java/go/ts/rust；WIRE_FUZZ_N 默认 50，nightly 1000）
 #   8) 多方信封差分 fuzz     scripts/fuzz.sh（DUBBOX_FUZZ_COUNT 默认 50，nightly 1000；含 Rust runner）
 #   9) Rust SDK              cd sdks/rust && cargo test（conformance 18 + 单元 8；缺 cargo 记 SKIP）
+#  10) Rust 服务端           scripts/rust_server_check.sh（dubbox-server × runner.py 28 用例）
 #
 # 用法：scripts/ci.sh [--allow-skip]
 #   --allow-skip  工具缺失或版本不满足时记 SKIP 而不是 FAIL（本机缺 Go 1.25+/Node 时用）
@@ -179,6 +180,17 @@ else
     skip "rust sdk (sdks/rust)" "cargo 不可用"
   else
     FAIL=$((FAIL+1)); SUMMARY+=("FAIL  rust sdk (sdks/rust)  (cargo 不可用)")
+  fi
+fi
+
+# 9) Rust 服务端（第四语言的服务端实现，对中立 runner.py 28 用例；cargo 缺失时 SKIP）
+if command -v "$CARGO_BIN" >/dev/null 2>&1; then
+  step "rust server conformance (runner.py)" bash "$ROOT/scripts/rust_server_check.sh"
+else
+  if [ "$ALLOW_SKIP" = 1 ]; then
+    skip "rust server conformance (runner.py)" "cargo 不可用"
+  else
+    FAIL=$((FAIL+1)); SUMMARY+=("FAIL  rust server conformance (runner.py)  (cargo 不可用)")
   fi
 fi
 

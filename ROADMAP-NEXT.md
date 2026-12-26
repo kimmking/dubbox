@@ -101,9 +101,10 @@ ROADMAP 1–10 主题除 6（Envoy/Istio，环境阻塞）外均已处理；剩�
 ## 19 · 生态一致性（P2；**Rust SDK 已交付 2026-12-26**）
 
 - **要回答的问题**：`ProtoJson` 与 protobuf 官方 JSON mapping（默认值、未知字段、oneof、map、well-known types、int64 字符串边界）差多少？Go/TS/Rust SDK 相对 Java 缺哪些能力（预算令牌校验、重试预算、策略限额预检、遥测、grpc-web/connect 形态）？`dubbox-agent` 的 MCP/A2A 端点对官方客户端是否互通？
-- **已完成（Rust 主线，见 `rust-sdk-design.md`）**：第四语言 `sdks/rust`（1,282 行源码 + 797 行测试）：`unary`/`stream`/`new_stream`/`call`、§4.4 容错读取、预算令牌验签 `budget::parse` 与 golden 向量逐字节一致；26 测试全绿；`dubbox-wire-diff`/`dubbox-fuzz-runner` 接入既有门禁（四语 wire 60 例 0 偏差 / 信封 200 例 0 差异）；CI 扩为 9 步（步骤 9 `rust sdk`）。
+- **已完成（Rust 主线，见 `rust-sdk-design.md` / `RUST-SERVER-RESULTS.md`）**：第四语言 `sdks/rust`（源码 1,282 行 + 测试 797 行 + 服务端 `bin/server.rs`）：`unary`/`stream`/`new_stream`/`call`、§4.4 容错读取、预算令牌验签 `budget::parse` 与 golden 向量逐字节一致；26 测试全绿；`dubbox-wire-diff`/`dubbox-fuzz-runner` 接入既有门禁（四语 wire 60 例 0 偏差 / 信封 200 例 0 差异）；CI 扩为 9 步（步骤 9 `rust sdk`）。
 - **已完成（对等补齐）**：② 四语能力对等表 `SDK-PARITY.md`（四语在信封/流式/错误归一化/幂等键/预算验签/两套 fuzz 全对等；治理链仅 Java 内核属设计边界）；Go/TS 各补 `ParseBudget`/`parseBudget`（golden 向量逐字节 + 4 类 cause，Go +2 测试、TS +3 测试）。
-- **剩余**：① `ProtoJson` 对 protobuf 官方 JSON mapping 用例；③ 官方 MCP 客户端（TS SDK）+ A2A 规范校验器对端测试 `dubbox-agent`。
+- **新增（Rust 服务端）**：第三种独立服务端实现 `dubbox-server`（`h2::server`），对 `runner.py` 28/28 PASS、对 Rust 客户端 mTLS 18/18；CI 10 步。
+- **剩余**：① `ProtoJson` 对 protobuf 官方 JSON mapping 用例；③ 官方 MCP 客户端（TS SDK）+ A2A 规范校验器对端测试 `dubbox-agent`；④ 第三服务端（Go/TS）未做（Rust 已覆盖第二语言）。
 - **验收**：JSON conformance 通过率 ≥95% 或列明不支持项；SDK 对等表缺口关闭或有书面豁免；官方客户端互通报告。
 - **成本与风险**：低；工作量分散。
 

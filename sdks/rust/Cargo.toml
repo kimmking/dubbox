@@ -17,6 +17,10 @@ path = "src/bin/wire_diff.rs"
 name = "dubbox-fuzz-runner"
 path = "src/bin/fuzz_runner.rs"
 
+[[bin]]
+name = "dubbox-server"
+path = "src/bin/server.rs"
+
 [dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "time", "sync"] }
 h2 = "0.4"
