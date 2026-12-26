@@ -1,0 +1,5 @@
+19:16:03.015 EVENT APPLIED version=1 retry=0.10 max_bytes=4194304 refund_denied=false source=xds
+19:16:03.818 EVENT HOT_UPDATE version=2 retry=0.25 max_bytes=2097152 refund_denied=true policy_id=pol-deny-refund-2026-12
+19:16:04.615 EVENT ROLLBACK_REJECTED stale_rejected=1 version_after=2 retry=0.25 refund_denied=true
+19:16:04.616 EVENT READY_FOR_KILL version=2
+19:16:07.676 EVENT RESULT pass=true checks=map[calls_continued_during_outage:true deny_rule_still_enforced:true disconnect_observed:true no_policy_rollback:true policy_survived:true stale_rollback_rejected:true v1_applied:true v2_hot_updated:true]

@@ -119,7 +119,7 @@ ROADMAP 1–10 主题除 6（Envoy/Istio，环境阻塞）外均已处理；剩�
 4. **16 → 17**：控制面预算令牌签发端点实现（spec 0.6 已定验签；GA-16 关闭）与 WASM 主路径接入。
 5. **18 / 19**：生态扩展，按外部组件可得性排。
 
-> bench-host 已恢复（2026-12-26）：`p4-results/PENDING-147.md` 的 P3/P6/P7/P11/P12/P13 已复核并闭环（`P20-RESULTS.md`）；仅 **P8（真实 Envoy/Istio，已备 kind/Envoy 镜像未起集群）** 与 **P9/P10（真实影子流量样本）** 仍 pending。不得把未跑的写成已通过。
+> bench-host 已恢复（2026-12-26）：`p4-results/PENDING-147.md` 的 P3/P6/P7/P11/P12/P13 已复核闭环（`P20-RESULTS.md`）；**P8 真实 Envoy/Istio 联调也已做（`P21-RESULTS.md`：kind+istio 1.24.2，真实 istiod EDS 通、修 2 处口径、Istio 不下发自定义 `DubboxPolicy`）**；仅 **P9/P10（真实影子流量样本）** 仍 pending。不得把未跑的写成已通过。
 
 ---
 

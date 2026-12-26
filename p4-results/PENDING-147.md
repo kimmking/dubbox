@@ -12,14 +12,16 @@
 | P5 | 主题 5 | ledger 采样/批量化后的复测（若实施） | all 配置 p99 增量 ≤5% | **已完成（2026-12-25）**：`all-async` sequential p99 −3.3%（64 B）/ −1.6%（4096 B），达 ≤5%；`p5-results/P5-RESULTS.md` §8.3 |
 | P6 | 主题 7 | `TripleBridge` 与 bench-host 上 Dubbo 3.3 分支（`3.3.8-SNAPSHOT`）实机对照 | 桥接延迟相对 2.7 泛化下降 ≥30%（同轮，bench-host）；本机（M4/JDK25，3.3.8 发布版）已测：16 KiB p50 −32%、mean −26%，4 KiB −21%，64 B 持平 |  **已完成（2026-12-26，见 `P20-RESULTS.md`）** |
 | P7 | 主题 10 | GraalVM native-image / jlink 在 bench-host（Linux/x86）上构建与度量 | 启动 <50 ms、p99 退化 ≤20%、体积/RSS 表；本机（macOS aarch64，GraalVM 25.0.4）已测：native 启动 30 ms/RSS 99 MB/64 B p99 −53%，**256 KiB p99 +330%**（疑似 native 无 AES-GCM 硬件加速，`-XX:-UseAES` 对照 +4.1×）→ x86/Linux 是否同样退化待 bench-host 复核 |  **已完成（2026-12-26，见 `P20-RESULTS.md`）** |
-| P8 | 主题 6（阻塞） | 真实 Envoy/Istio 控制面联调（kind/k3s + Istio，自定义 xDS type URL） | v1→v2 热更新 / stale NACK / removed 清空 / 控制面 `kill -9` fail-static 四项通过 | 需 bench-host 上 Docker/k3s 环境（bench-host 之前有 docker） |
+| P8 | 主题 6（阻塞） | 真实 Envoy/Istio 控制面联调（kind/k3s + Istio，自定义 xDS type URL） | v1→v2 热更新 / stale NACK / removed 清空 / 控制面 `kill -9` fail-static 四项通过 | **已完成（2026-12-26，见 `P21-RESULTS.md`）**：kind 集群 + istio 1.24.2 minimal（镜像经 docker save/ctr 导入）；修 2 处口径（EDS 资源名=istio cluster 名 `outbound|8080||<svc>.<ns>.svc.cluster.local`；`system_version_info` 为非数字时间戳串 → 不再 `Long.parseLong` 而是保原串续传）；真实 istiod 端点下发 `https://10.244.0.6:8080`（acks=1 nacks=0）、删端点清空/恢复再现；**Istio 不能下发自定义 `DubboxPolicy`（回 `removed=[default]`，客户端 `removed_ignored=1` 保 LKG）**；E5 四项演练（v1→v2/stale NACK/removed/kill -9 fail-static）用 Go 控制面全通过 |
 | P9 | 主题 6 | 影子流量自动化接 nightly（离线 `experiments/shadow-drill/run.sh` 已可） | 3 服务 24h 差异率 0 + 报告 | 需真实服务样本 |
 | P10 | P1 退出条件 | 「3 个内部服务真实影子流量 2 周」 | 真实业务环境 | 需业务侧 |
 | P11 | P2 遗留 | Go/TS 跨主机 conformance（`DUBBOX_CONFORMANCE_TARGET`）在 bench-host 复跑 | Go 23/23、TS 23/23 跨主机一致 |  **已完成（2026-12-26，见 `P20-RESULTS.md`）** |
 | P12 | E6 | E6 v2 四档 payload 数表在 P3/P4 之后刷新（bench-host，含 TLS 两档） | 64 B 结论不变 + 256 KiB 同 TLS 段 |  **已完成（2026-12-26，见 `P20-RESULTS.md`）** |
 | P13 | P3-3 | 流式吞吐（4 KiB/64 KiB/1 MiB）与取消释放时延在 bench-host 复测 | ≥80% grpc-java |  **已完成（2026-12-26，见 `P20-RESULTS.md`）** |
 
-**进度（2026-12-26 17:35–18:45）**：PP1–P7/P11/P12/P13 已在 bench-host 完成（P20 汇总 `P20-RESULTS.md`；主题 14 加连接池后 4 场景全胜；P7 发现 native-image 默认 `-march=compatibility` 关 AES-NI 导致 256 KiB +713%，`-march=native` 后持平）；P8（真实 Envoy/Istio）已备 kind/Envoy 镜像未起集群；P9/P10 仍待真实样本。**历史**：P1 / P2 / P4 / P5 已在 bench-host 完成并闭环（见 `p4-results/P4-RESULTS.md` §4、`p5-results/P5-RESULTS.md` §8）；主题 7 / 8 / 10 已在本机推进（`p7-results/`、`p8-results/`、`p10-results/`），P6（TripleBridge bench-host 对照）与 P7（native-image Linux）等 bench-host 项仍 pending。建议顺序：E6 v2 刷新 → Go/TS 跨主机 conformance → P3 流式复测。
+**进度（2026-12-26 19:20）**：P8 也已做（见 `P21-RESULTS.md`）；P9/P10 仍待真实影像样本。
+
+**进度（2026-12-26 17:35–18:45）**：P1–P7/P11/P12/P13 已在 bench-host 完成（P20 汇总 `P20-RESULTS.md`；主题 14 加连接池后 4 场景全胜；P7 发现 native-image 默认 `-march=compatibility` 关 AES-NI 导致 256 KiB +713%，`-march=native` 后持平）；P8（真实 Envoy/Istio）已备 kind/Envoy 镜像未起集群；P9/P10 仍待真实样本。**历史**：P1 / P2 / P4 / P5 已在 bench-host 完成并闭环（见 `p4-results/P4-RESULTS.md` §4、`p5-results/P5-RESULTS.md` §8）；主题 7 / 8 / 10 已在本机推进（`p7-results/`、`p8-results/`、`p10-results/`），P6（TripleBridge bench-host 对照）与 P7（native-image Linux）等 bench-host 项仍 pending。建议顺序：E6 v2 刷新 → Go/TS 跨主机 conformance → P3 流式复测。
 
 **参考**：本机等效结果见 `p4-results/P4-RESULTS.md` §1（主题 4）/ §2（主题 5）；P3 归因见 `p3-results/P3-PERF-ANALYSIS.md`。
 

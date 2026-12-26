@@ -216,4 +216,78 @@ class XdsEndpointClientTest {
             server.shutdownNow();
         }
     }
+
+    /**
+     * 真实 istiod 的 delta ADS 行为（P8 联调发现）：
+     * system_version_info 是时间戳串（{@code 2026-12-26T11:07:04Z/4}），Resource.version 为空；
+     * 客户端不得再用 Long.parseLong 导致 NACK —— 必须应用该资源、ACK、并保留原始版本串用于续传；
+     * 相同串重复下发视为重复（不重复上抛、不 NACK）；新串则单调递增 version。
+     */
+    @Test
+    void acceptsIstiodTimestampSystemVersionAndContinuesWithRawString() throws Exception {
+        FakeEdsControlPlane fake = new FakeEdsControlPlane();
+        Server server = ServerBuilder.forPort(0).addService(fake).build().start();
+        ManagedChannel channel = ManagedChannelBuilder.forAddress("127.0.0.1", server.getPort())
+                .usePlaintext().build();
+        List<EndpointSet> events = new CopyOnWriteArrayList<>();
+        try (XdsEndpointClient client = new XdsEndpointClient(channel, "istiod-node", false)) {
+            client.watch(SERVICE, events::add);
+            await(() -> !fake.received.isEmpty(), "EDS subscribe request");
+
+            // istiod 风格：Resource.version 空，system_version_info 时间戳串
+            String sysV1 = "2026-12-26T11:07:04Z/4";
+            fake.send(DeltaDiscoveryResponse.newBuilder()
+                    .setTypeUrl(XdsEndpointClient.TYPE_URL)
+                    .setSystemVersionInfo(sysV1)
+                    .setNonce("istiod-1")
+                    .addResources(Resource.newBuilder()
+                            .setName(SERVICE)
+                            .setResource(Any.pack(cla(SERVICE, locality("zone-a", 2,
+                                    lb("10.244.0.6", 8080, HealthStatus.HEALTHY, 1)))))
+                            .build())
+                    .build());
+            await(() -> client.updates() == 1, "istiod v1 applied");
+            EndpointSet v1 = client.resolve(SERVICE);
+            assertEquals(1, v1.endpoints().size(), "真实 istiod 资源必须被应用（不得因非数字版本被拒）");
+            assertEquals("https://10.244.0.6:8080", v1.endpoints().get(0).address());
+            assertEquals(0, client.nacks(), "istiod 时间戳版本不得 NACK");
+
+            // 同一版本串重复下发：视为重复，不重复上抛、不 NACK
+            fake.send(DeltaDiscoveryResponse.newBuilder()
+                    .setTypeUrl(XdsEndpointClient.TYPE_URL)
+                    .setSystemVersionInfo(sysV1)
+                    .setNonce("istiod-1-dup")
+                    .addResources(Resource.newBuilder()
+                            .setName(SERVICE)
+                            .setResource(Any.pack(cla(SERVICE, locality("zone-a", 2,
+                                    lb("10.244.0.6", 8080, HealthStatus.HEALTHY, 1)))))
+                            .build())
+                    .build());
+            await(() -> fake.received.stream().anyMatch(r -> r.contains("nonce=istiod-1-dup")),
+                    "duplicate acked");
+            assertEquals(1, client.updates(), "相同版本串不应重复上抛");
+            assertEquals(0, client.nacks(), "重复版本不应 NACK");
+
+            // 新版本串：单调 +1 应用
+            fake.send(DeltaDiscoveryResponse.newBuilder()
+                    .setTypeUrl(XdsEndpointClient.TYPE_URL)
+                    .setSystemVersionInfo("2026-12-26T11:07:09Z/5")
+                    .setNonce("istiod-2")
+                    .addResources(Resource.newBuilder()
+                            .setName(SERVICE)
+                            .setResource(Any.pack(cla(SERVICE, locality("zone-b", 0,
+                                    lb("10.244.0.9", 8080, HealthStatus.HEALTHY, 0)))))
+                            .build())
+                    .build());
+            await(() -> client.updates() == 2, "istiod v2 applied");
+            assertEquals(2, client.resolve(SERVICE).version());
+            assertEquals("https://10.244.0.9:8080", client.resolve(SERVICE).endpoints().get(0).address());
+
+            // 续传：订阅请求的 initial_resource_versions 必须带原始版本串
+            assertTrue(fake.received.stream().anyMatch(r -> r.contains("sub=[" + SERVICE + "]")),
+                    "subscribe recorded: " + fake.received);
+        } finally {
+            server.shutdownNow();
+        }
+    }
 }

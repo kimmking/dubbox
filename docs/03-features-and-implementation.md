@@ -200,7 +200,7 @@ Dubbox/1 JSON 请求 → Dubbo 2.7.18 `GenericService.$invoke`；后端异常补
 |---|---|
 | 规范夹具 | 28 用例 + 2 黄金帧 + 4 预算向量 + 控制面 API schema 自检，ALL PASS；符合性矩阵 **61/61 covered** PASS（52 行 MUST 全覆盖）；`runner.py` 28/28 PASS |
 | 洁净室 | 隔离代理 Node 标准库 server `runner.py` **22/22 PASS**（0.5 时点）；Java 参考实现同 runner 22/22 PASS；`SPEC-GAPS.md` 25 条 |
-| Java 单元/集成测试 | **330 / 330**（13 个 Maven 子模块 + 根 POM，`mvn -B test` 全 BUILD SUCCESS；Zulu JDK 25.0.3 实跑） |
+| Java 单元/集成测试 | **331 / 331**（13 个 Maven 子模块 + 根 POM，`mvn -B test` 全 BUILD SUCCESS；Zulu JDK 25.0.3 实跑） |
 | Go SDK | **32 PASS + 1 SKIP**（fuzz 未设环境变量时 Skip）；conformance 含 0.6 新增 6 用例全绿 |
 | TypeScript SDK | **40 pass + 1 skipped**（conformance 28 + sdk 9 + budget 3 + fuzz skip 1；`node --test test/*.test.ts`） |
 | Rust SDK | **26 pass**（conformance 18 + 单元 8；`cargo test`，自拉 Java `ConformanceServer`） |
@@ -216,7 +216,7 @@ Dubbox/1 JSON 请求 → Dubbo 2.7.18 `GenericService.$invoke`；后端异常补
 1. **HTTP/3**：spec 0.7 附录 A 仍为资料性；已交付独立 artifact `dubbox-transport-h3`（`H3Mapping` 固化 ALPN/头校验/0-RTT 幂等键契约，3 测试），**不含 QUIC/QPACK 传输实现**（0 第三方运行时依赖）。
 2. **Java 客户端流式 API**：已补齐公开 `ClientStream` / `StreamClient` 与 `H2ClientStream`（`HttpClientTransport implements StreamClient`），覆盖 client-stream / server-stream / full-duplex / cancel，与 Go/TS `ClientStream` 对等；`JavaClientStreamTest` 5 用例。
 3. **P-1 退出条件**：隔离代理洁净室（仅授予 `spec/`，Node 标准库）已 22/22 通过并产出规范缺口清单；"未参与设计的工程师 1 天内依据规范写出互通 server"尚未做**真实人员**验证（GA-24）。
-4. **真实 Envoy / Istio 控制面联调**：仅用进程内/自写 Go 假控制面验证了 delta xDS 协议语义；真实 Istio 联调环境阻塞（无 Docker/k8s）。
+4. **真实 Envoy / Istio 控制面联调（2026-12-26 已联调）**：在 bench-host 上起 kind + Istio 1.24.2 minimal，实测 `XdsEndpointClient` 连真实 istiod（delta ADS :15010）可拿到 EDS 端点；修两处口径（EDS 资源名=Istio cluster 名 `outbound|8080||<svc>.<ns>.svc.cluster.local`；`system_version_info` 为非数字时间戳串 → 保留原串续传而非 `Long.parseLong`）。**Istio 不能下发自定义 `DubboxPolicy`**（订阅返回 `removed=[default]`）；E5 四项演练用 Go 控制面通过（见 `../P21-RESULTS.md`）。
 5. **3 个内部服务 2 周真实影子流量**：已交付可执行脚手架 `shadow/`（配置守卫、脱敏、回放、差分、门槛、报告模板）与 `scripts/nightly.sh`；`--dry-run` 120 条显式合成样本全链路自测 PASS（含负向门槛检测），**真实业务流量仍待业务侧接入，未伪造数据**（见 `../shadow/README.md`）。
 6. **bench-host pending 项**：TripleBridge 对照（P6）、native-image Linux/x86 复核（P7）、Go/TS 跨主机 conformance、E6 v2 刷新、流式吞吐复测等（见 05 文档）。
 7. **规范未定/待实现**：spec 0.8 已关闭 A 组决策、B 类限额/头合法性与主题 16 控制面签发端点/密钥轮换（`dubbox-controlplane`）；仍待：跨副本预算扣减存储（Redis/DB 等外部存储，属部署细节）、HTTP/3 传输实现（附录 A 仅资料性）、GA-24 真人洁净室复验排期（见 `../experiments/p12-cleanroom/SPEC-GAPS.md`）。
@@ -227,7 +227,7 @@ Dubbox/1 JSON 请求 → Dubbo 2.7.18 `GenericService.$invoke`；后端异常补
 
 ## 3.12 模块与代码规模统计（2026-12-26，spec 0.8 修订后）
 
-> 口径：行数按 `wc -l`（含空行与注释）；Java 主代码 = 各模块 `src/main/java/**/*.java`，测试 = `src/test/java/**/*.java`；测试用例数取 `mvn -B test` 的 Surefire 统计（330，非 `@Test` 文本出现次数）。实验代码统计扩展名 `*.java/*.go/*.py/*.sh/*.mjs/*.rs`，排除 `build/`、`target/`、`node_modules/`。
+> 口径：行数按 `wc -l`（含空行与注释）；Java 主代码 = 各模块 `src/main/java/**/*.java`，测试 = `src/test/java/**/*.java`；测试用例数取 `mvn -B test` 的 Surefire 统计（331，非 `@Test` 文本出现次数）。实验代码统计扩展名 `*.java/*.go/*.py/*.sh/*.mjs/*.rs`，排除 `build/`、`target/`、`node_modules/`。
 
 ### 3.12.1 Maven 模块（13 个子模块 + 根聚合 POM，共 14 个 `pom.xml`）
 
@@ -238,7 +238,7 @@ Dubbox/1 JSON 请求 → Dubbo 2.7.18 `GenericService.$invoke`；后端异常补
 | `dubbox-transport-http` | 5,622 / 15 | 3,420 / 18 | 96 | H2 服务端/客户端/流控/抗 DoS/HPACK 协商/流客户端/长稳压测 |
 | `dubbox-transport-h3` | 98 / 1 | 57 / 1 | 3 | 附录 A 映射契约（资料性，无 QUIC/QPACK） |
 | `dubbox-controlplane` | 932 / 6 | 418 / 3 | 16 | 预算令牌签发/授权/审计/密钥轮换（主题 16） |
-| `dubbox-resolver-xds` | 684 / 4 | 339 / 2 | 3 | delta xDS 策略 + EDS |
+| `dubbox-resolver-xds` | 728 / 4 | 414 / 2 | 4 | delta xDS 策略 + EDS（含真实 istiod 版本串兼容，P8） |
 | `dubbox-telemetry-otel` | 453 / 2 | 232 / 2 | 7 | OTLP/HTTP JSON + Prometheus 文本导出 |
 | `dubbox-telemetry-otel-grpc` | 619 / 4 | 271 / 1 | 5 | OTLP/gRPC + Span/Log |
 | `dubbox-agent` | 2,142 / 7 | 1,011 / 6 | 37 | MCP / A2A |
@@ -246,7 +246,7 @@ Dubbox/1 JSON 请求 → Dubbo 2.7.18 `GenericService.$invoke`；后端异常补
 | `dubbox-bridge-dubbo` | 414 / 4 | 240 / 2 | 8 | Dubbo 2.7 泛化桥 |
 | `dubbox-bridge-dubbo-triple` | 1,141 / 8 | 1,092 / 8 | 33 | Dubbo 3.3 Triple 直连桥 + 反向入站桥 + ProtoJson 官方对照 |
 | `dubbox-wasm-interceptor` | 1,441 / 2 | 1,129 / 4 | 36 | 零依赖 WASM 解释器 + 恶意模块矩阵/fuzz（主题 17） |
-| **合计** | **17,493 / 110** | **9,780 / 63** | **330** | 内核三模块（core + codec-proto + transport-http）= **8,913 行**（预算 ≤ 20,000） |
+| **合计** | **17,537 / 110** | **9,855 / 63** | **331** | 内核三模块（core + codec-proto + transport-http）= **8,913 行**（预算 ≤ 20,000） |
 
 ### 3.12.2 其他资产
 

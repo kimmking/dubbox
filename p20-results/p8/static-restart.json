@@ -1,0 +1,23 @@
+{
+  "get_order": {
+    "allowed": true,
+    "retry_budget_ratio": 0.25,
+    "version": 2,
+    "source": "disk-lkg",
+    "connected": false
+  },
+  "mode": "probe-static",
+  "pass": true,
+  "refund_order": {
+    "allowed": false,
+    "policy_id": "pol-deny-refund-2026-12",
+    "fix_hint": "RefundOrder requires finance role; request an allow policy from control plane",
+    "retry_budget_ratio": 0.25,
+    "version": 2,
+    "source": "disk-lkg",
+    "connected": false
+  },
+  "retry_budget_ratio": 0.25,
+  "source": "disk-lkg",
+  "version": 2
+}

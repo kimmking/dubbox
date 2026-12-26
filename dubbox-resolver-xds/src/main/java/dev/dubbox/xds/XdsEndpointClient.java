@@ -42,6 +42,9 @@ public final class XdsEndpointClient implements Resolver, AutoCloseable {
     private static final class ServiceState {
         volatile EndpointSet current;
         volatile long version;
+        /** 最近一次应用的原始版本串（istiod 的 system_version_info 是时间戳串，不能转 long；
+         *  续传时按原样回送给控制面）。 */
+        volatile String rawVersion = "";
         boolean subscribed;
         final List<Consumer<EndpointSet>> watchers = new CopyOnWriteArrayList<>();
     }
@@ -95,13 +98,11 @@ public final class XdsEndpointClient implements Resolver, AutoCloseable {
         ServiceState s = states.computeIfAbsent(service, k -> new ServiceState());
         s.watchers.add(listener);
         boolean send;
-        long version;
         synchronized (s) {
             send = !s.subscribed;
             s.subscribed = true;
-            version = s.version;
         }
-        if (send) subscribe(service, version);
+        if (send) subscribe(service);
         if (s.current != null) listener.accept(s.current);
     }
 
@@ -112,9 +113,12 @@ public final class XdsEndpointClient implements Resolver, AutoCloseable {
                 .build();
     }
 
-    private void subscribe(String service, long version) {
+    private void subscribe(String service) {
         StreamObserver<DeltaDiscoveryRequest> stream;
+        String raw;
         synchronized (streamLock) { stream = requests; }
+        ServiceState st = states.get(service);
+        raw = st == null ? "" : st.rawVersion;
         if (stream == null) {
             connect();
             return;
@@ -123,7 +127,7 @@ public final class XdsEndpointClient implements Resolver, AutoCloseable {
                 .setNode(node())
                 .setTypeUrl(TYPE_URL)
                 .addResourceNamesSubscribe(service);
-        if (version > 0) b.putInitialResourceVersions(service, Long.toString(version));
+        if (raw != null && !raw.isEmpty()) b.putInitialResourceVersions(service, raw);
         try {
             stream.onNext(b.build());
         } catch (RuntimeException ignored) {
@@ -147,8 +151,8 @@ public final class XdsEndpointClient implements Resolver, AutoCloseable {
             for (Map.Entry<String, ServiceState> e : states.entrySet()) {
                 if (!e.getValue().subscribed) continue;
                 initial.addResourceNamesSubscribe(e.getKey());
-                long v = e.getValue().version;
-                if (v > 0) initial.putInitialResourceVersions(e.getKey(), Long.toString(v));
+                String raw = e.getValue().rawVersion;
+                if (raw != null && !raw.isEmpty()) initial.putInitialResourceVersions(e.getKey(), raw);
             }
             if (initial.getResourceNamesSubscribeCount() == 0) return; // 尚无订阅：等 watch() 再发
             stream.onNext(initial.build());
@@ -188,16 +192,22 @@ public final class XdsEndpointClient implements Resolver, AutoCloseable {
             ServiceState s = states.get(resource.getName());
             if (s == null) continue; // 未订阅的服务名：忽略
             try {
-                long version = parseVersion(resource.getVersion(), response.getSystemVersionInfo());
+                String raw = rawVersion(resource.getVersion(), response.getSystemVersionInfo());
                 synchronized (s) {
-                    if (s.current != null && version <= s.version) {
-                        error = "stale endpoint version " + version + " (current " + s.version + ")";
+                    // 真实 istiod 会重复下发同一 system_version_info（幂等重推）：相同原串 → 静默 ACK（不重复上抛、不 NACK）
+                    if (s.current != null && raw.equals(s.rawVersion)) {
+                        continue;
+                    }
+                    long version = resolveVersion(raw, s);
+                    if (version < 0) {
+                        error = "stale endpoint version " + raw + " (current " + s.rawVersion + ")";
                         break;
                     }
                     ClusterLoadAssignment cla = resource.getResource().unpack(ClusterLoadAssignment.class);
                     EndpointSet next = toEndpointSet(resource.getName(), cla, version);
                     s.current = next;
                     s.version = version;
+                    s.rawVersion = raw;
                     updates.incrementAndGet();
                     notifyWatchers(s, next);
                 }
@@ -232,10 +242,44 @@ public final class XdsEndpointClient implements Resolver, AutoCloseable {
         }
     }
 
-    private static long parseVersion(String resourceVersion, String systemVersion) {
+    /** 取本次响应的原始版本串（Resource.version 优先，空则用 system_version_info）。 */
+    private static String rawVersion(String resourceVersion, String systemVersion) {
         String v = resourceVersion == null || resourceVersion.isEmpty() ? systemVersion : resourceVersion;
         if (v == null || v.isEmpty()) throw new IllegalArgumentException("missing resource version");
-        return Long.parseLong(v);
+        return v;
+    }
+
+    /**
+     * 把原始版本串归约成 EndpointSet 的单调 long 版本：
+     * <ul>
+     *   <li>控制面给数字版本（自有 Go 控制面 / 测试假控制面）：直接按 long 比较，回退即 stale（返回 -1）；</li>
+     *   <li>真实 istiod 的 {@code system_version_info} 是 {@code <RFC3339 时间戳>/<序号>} 非数字串：
+     *       与上次相同 → 视为重复（返回 -1，不 NACK 但也不重复上抛）；不同 → 单调 +1 并记住原串。</li>
+     * </ul>
+     * 返回 -1 表示「不比当前新」，调用方据此 NACK + 保留当前端点集。
+     */
+    private static long resolveVersion(String raw, ServiceState s) {
+        Long numeric = tryParseLong(raw);
+        if (numeric != null) {
+            if (s.current != null && numeric <= s.version) return -1;
+            return numeric;
+        }
+        // 非数字版本串（istiod）：按原始串是否变化判定新旧
+        if (s.current != null && raw.equals(s.rawVersion)) return -1;
+        return s.version + 1;
+    }
+
+    private static Long tryParseLong(String v) {
+        if (v == null || v.isEmpty()) return null;
+        for (int i = 0; i < v.length(); i++) {
+            char c = v.charAt(i);
+            if (c < '0' || c > '9') return null;
+        }
+        try {
+            return Long.parseLong(v);
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     /** CLA → EndpointSet：zone 取 locality.zone；权重端点优先、否则 locality 权重、否则 1；UNHEALTHY/DEGRADED/TIMEOUT 视为不健康。 */
