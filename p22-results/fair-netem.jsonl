@@ -1,0 +1,6 @@
+{"scenario":"sequential","payload_bytes":64,"n":400,"pool":4,"mean_us":10460.0,"p50_us":10433.0,"p99_us":10956.9,"rps":96,"round":1,"delay":"5ms"}
+{"scenario":"concurrent8","payload_bytes":64,"n":400,"pool":4,"mean_us":11114.0,"p50_us":10299.1,"p99_us":65125.2,"rps":90,"round":1,"delay":"5ms"}
+{"scenario":"sequential","payload_bytes":64,"n":400,"pool":4,"mean_us":10424.8,"p50_us":10383.0,"p99_us":10881.6,"rps":96,"round":2,"delay":"5ms"}
+{"scenario":"concurrent8","payload_bytes":64,"n":400,"pool":4,"mean_us":11205.0,"p50_us":10315.6,"p99_us":73714.4,"rps":89,"round":2,"delay":"5ms"}
+{"scenario":"sequential","payload_bytes":64,"n":400,"pool":4,"mean_us":10467.2,"p50_us":10446.3,"p99_us":10904.0,"rps":96,"round":3,"delay":"5ms"}
+{"scenario":"concurrent8","payload_bytes":64,"n":400,"pool":4,"mean_us":11238.7,"p50_us":10285.6,"p99_us":76529.0,"rps":89,"round":3,"delay":"5ms"}

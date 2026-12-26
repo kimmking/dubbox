@@ -71,6 +71,10 @@ public final class KernelBench {
                 : new HttpClientTransport("https://127.0.0.1:" + clientPort, clientCtx);
         H2TlsTransport h2Client = useH2Tls
                 ? new H2TlsTransport("https://127.0.0.1:" + clientPort, clientCtx) : null;
+        if (h2Client != null && Boolean.getBoolean("kb.preconnect")) {
+            // 主题 15 残余（10 ms netem p99 尖刺）：把池内 TLS 握手移到测量窗口之外
+            h2Client.preConnect();
+        }
         System.out.println("{\"client\":\"" + (useH2Tls ? "h2tls" : "httpclient") + "\"}");
         // 预热 3000 次（E2 实证：100 次不足以让 HttpClient 路径 JIT 完全优化，p99 尾巴含编译暂停）
         for (int i = 0; i < Math.min(3000, Math.max(200, seqN)); i++) call(jdkClient, h2Client);

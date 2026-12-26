@@ -37,6 +37,14 @@ public final class GovernedClient implements Client {
     private final LongSupplier clockMs;
     private final Sleeper sleeper;
     private final Map<String, Transport> transports = new ConcurrentHashMap<>();
+    // 主题 15（性能残留收口）：按方法名缓存解析结果（full / service / "/"+full），消除每次调用的字符串拼接与 substring；
+    // 有界（≤ 1024 方法），超限清空重建（与 WasmModule 模块缓存同策略）。
+    private final ConcurrentHashMap<String, MethodParts> methodParts = new ConcurrentHashMap<>();
+    // 主题 15：遥测属性 Map 复用（rpc.method 固定、status/grpc_code 有限）——避免每次调用 2 个 Map.of + Integer.toString 分配。
+    private final ConcurrentHashMap<String, Map<String, String>> attrCache = new ConcurrentHashMap<>();
+    private static final int METHOD_CACHE_LIMIT = 1024;
+    private static final int ATTR_CACHE_LIMIT = 512;
+    private record MethodParts(String full, String service, String path) {}
 
     private GovernedClient(Builder b) {
         if (b.resolver == null) throw new IllegalArgumentException("resolver required");
@@ -74,8 +82,10 @@ public final class GovernedClient implements Client {
     @Override
     public byte[] call(String method, CallContext context, byte[] body) throws DubboxException {
         long startNs = System.nanoTime();
-        String full = method.startsWith("/") ? method.substring(1) : method;
-        String service = full.contains("/") ? full.substring(0, full.indexOf('/')) : full;
+        MethodParts parts = methodParts(method);
+        String full = parts.full();
+        String service = parts.service();
+        String path = parts.path();
         byte[] requestBody = body == null ? EMPTY : body;
         int attempts = 0;
         int grpcCode = 0;
@@ -121,7 +131,7 @@ public final class GovernedClient implements Client {
                 balancer.onStart(endpoint);
                 long attemptStart = System.nanoTime();
                 try {
-                    Request request = new Request("/" + full, context.toHeaders(), requestBody);
+                    Request request = new Request(path, context.toHeaders(), requestBody);
                     for (Interceptor ic : interceptors) request = ic.onRequest(request);
                     Response response = transport.send(request);
                     for (int i = interceptors.size() - 1; i >= 0; i--) response = interceptors.get(i).onResponse(response);
@@ -165,6 +175,18 @@ public final class GovernedClient implements Client {
         }
     }
 
+    private MethodParts methodParts(String method) {
+        MethodParts p = methodParts.get(method);
+        if (p != null) return p;
+        String full = method.startsWith("/") ? method.substring(1) : method;
+        String service = full.contains("/") ? full.substring(0, full.indexOf('/')) : full;
+        String path = method.startsWith("/") ? method : "/" + method;
+        MethodParts fresh = new MethodParts(full, service, path);
+        if (methodParts.size() >= METHOD_CACHE_LIMIT) methodParts.clear();
+        methodParts.putIfAbsent(method, fresh);
+        return fresh;
+    }
+
     private long backoffMs(int attempt, long retryAfterMs) {
         if (backoffBaseMs <= 0) return 0;
         long exp = backoffBaseMs << Math.min(20, Math.max(0, attempt - 1));
@@ -178,23 +200,63 @@ public final class GovernedClient implements Client {
         if (telemetry == TelemetrySink.NOOP) return;
         try {
             telemetry.emit(TelemetrySink.CLIENT_DURATION, "ms", durationNanos / 1_000_000.0,
-                    Map.of("rpc.method", fullMethod, "status", status,
-                            "rpc.grpc.status_code", Integer.toString(grpcCode)));
+                    durationAttrs(fullMethod, status, grpcCode));
             telemetry.emit(TelemetrySink.RETRY_BUDGET_REMAINING, "1", retryBudget.remaining(),
-                    Map.of("rpc.method", fullMethod));
+                    methodAttrs(fullMethod));
             if ("DUBBOX_POLICY_DENIED".equals(status)) {
-                telemetry.emit(TelemetrySink.POLICY_DENIED, "1", 1, Map.of("rpc.method", fullMethod));
+                telemetry.emit(TelemetrySink.POLICY_DENIED, "1", 1, methodAttrs(fullMethod));
             } else if ("DUBBOX_BUDGET_EXHAUSTED".equals(status)) {
-                telemetry.emit(TelemetrySink.BUDGET_EXHAUSTED, "1", 1, Map.of("rpc.method", fullMethod));
+                telemetry.emit(TelemetrySink.BUDGET_EXHAUSTED, "1", 1, methodAttrs(fullMethod));
             } else if ("DUBBOX_RATE_LIMITED".equals(status)) {
-                telemetry.emit(TelemetrySink.RATE_LIMITED, "1", 1, Map.of("rpc.method", fullMethod));
+                telemetry.emit(TelemetrySink.RATE_LIMITED, "1", 1, methodAttrs(fullMethod));
             } else if ("DUBBOX_MESSAGE_TOO_LARGE".equals(status)) {
-                telemetry.emit(TelemetrySink.MESSAGE_TOO_LARGE, "1", 1, Map.of("rpc.method", fullMethod));
+                telemetry.emit(TelemetrySink.MESSAGE_TOO_LARGE, "1", 1, methodAttrs(fullMethod));
             }
         } catch (RuntimeException ignored) {
             // 遥测永不阻塞/破坏热路径
         }
     }
+
+    /** 主题 15：按（方法, status, grpcCode）缓存属性 Map（调用方只读；sink 不得修改）。 */
+    private Map<String, String> durationAttrs(String fullMethod, String status, int grpcCode) {
+        LastAttrs la = lastAttrs.get();
+        if (la.duration != null && la.grpcCode == grpcCode && la.method == fullMethod
+                && (la.status == status || (la.status != null && la.status.equals(status)))) {
+            return la.duration; // 热路径：同方法/状态/码零分配
+        }
+        String key = fullMethod + '|' + status + '|' + grpcCode;
+        Map<String, String> m = attrCache.get(key);
+        if (m == null) {
+            m = Map.of("rpc.method", fullMethod, "status", status, "rpc.grpc.status_code", Integer.toString(grpcCode));
+            if (attrCache.size() >= ATTR_CACHE_LIMIT) attrCache.clear();
+            attrCache.putIfAbsent(key, m);
+        }
+        la.method = fullMethod; la.status = status; la.grpcCode = grpcCode; la.duration = m;
+        return m;
+    }
+
+    private Map<String, String> methodAttrs(String fullMethod) {
+        LastAttrs la = lastAttrs.get();
+        if (la.methodOnly != null && la.method == fullMethod) return la.methodOnly;
+        String key = fullMethod + '|';
+        Map<String, String> m = attrCache.get(key);
+        if (m == null) {
+            m = Map.of("rpc.method", fullMethod);
+            if (attrCache.size() >= ATTR_CACHE_LIMIT) attrCache.clear();
+            attrCache.putIfAbsent(key, m);
+        }
+        la.method = fullMethod; la.methodOnly = m;
+        return m;
+    }
+
+    private static final class LastAttrs {
+        String method;
+        String status;
+        int grpcCode;
+        Map<String, String> duration;
+        Map<String, String> methodOnly;
+    }
+    private final ThreadLocal<LastAttrs> lastAttrs = ThreadLocal.withInitial(LastAttrs::new);
 
     private void recordLedger(CallContext context, String fullMethod, String status, int grpcCode,
                               int attempts, String endpointAddress, String policyId,

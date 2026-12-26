@@ -275,6 +275,60 @@ class H2TlsClientTest {
         }
     }
 
+    @Test
+    void preConnectEstablishesAllPoolConnectionsUpFront() throws Exception {
+        // 主题 15 残余修复：10 ms netem concurrent8 首次用池内其他槽位时才 TLS 握手（手握手 60–76 ms 落进测量）
+        // → preConnect() 在测量前把池内连接全部建好，且首波并发不再新建连接。
+        javax.net.ssl.SSLContext clientCtx = Pem.context("certs/client.pem", "certs/client.key", "certs/ca.pem");
+        try (H2TlsTransport pooled = new H2TlsTransport("https://127.0.0.1:" + port, clientCtx, 4)) {
+            assertEquals(0, pooled.connectCount(), "未调用前不建连（懒建连语义保持）");
+            int ok = pooled.preConnect();
+            assertEquals(4, ok, "应建立池内全部 4 条连接");
+            assertEquals(4, pooled.connectCount(), "connectCount 反映 4 次握手");
+            int again = pooled.preConnect();
+            assertEquals(4, again, "重复调用幂等（复用已建连接）");
+            assertEquals(4, pooled.connectCount(), "重复调用不应新建连接");
+            int threads = 8, per = 50;
+            java.util.List<Throwable> errors = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+            java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(threads);
+            for (int t = 0; t < threads; t++) {
+                new Thread(() -> {
+                    try {
+                        for (int i = 0; i < per; i++) {
+                            assertArrayEquals(echoBody(),
+                                    pooled.call("dubbox.conformance.v1.Echo/Echo", ctx(future()), echoBody()));
+                        }
+                    } catch (Throwable e) {
+                        errors.add(e);
+                    } finally {
+                        done.countDown();
+                    }
+                }).start();
+            }
+            try {
+                assertTrue(done.await(60, java.util.concurrent.TimeUnit.SECONDS));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            assertTrue(errors.isEmpty(), "errors: " + errors);
+            assertEquals(4, pooled.connectCount(), "预连接后并发不再新建连接（无握手落入测量窗口）");
+        }
+    }
+
+    @Test
+    void preConnectIsBestEffortWhenServerUnreachable() throws Exception {
+        // 预连接失败不抛（保留懒建连语义）：指向一个未监听端口时返回 0，后续调用按原语义失败。
+        javax.net.ssl.SSLContext clientCtx = Pem.context("certs/client.pem", "certs/client.key", "certs/ca.pem");
+        int deadPort;
+        try (ServerSocket probe = new ServerSocket(0)) { deadPort = probe.getLocalPort(); }
+        try (H2TlsTransport c = new H2TlsTransport("https://127.0.0.1:" + deadPort, clientCtx, 2)) {
+            assertEquals(0, c.preConnect(), "服务端不可达时 preConnect 应返回 0 而非抛异常");
+            DubboxException e = assertThrows(DubboxException.class,
+                    () -> c.call("dubbox.conformance.v1.Echo/Echo", ctx(future()), echoBody()));
+            assertEquals("DUBBOX_UNAVAILABLE", e.code());
+        }
+    }
+
     private static void pump(java.net.Socket from, java.net.Socket to) {
         try {
             byte[] b = new byte[16384];

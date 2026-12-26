@@ -178,6 +178,33 @@ public final class H2TlsClient implements AutoCloseable {
 
     // ================= 连接池 =================
 
+    /**
+     * 预建连接池中的全部连接（主题 15 残余：bench-host 10 ms netem 下 concurrent8 首次用到池中
+     * 其他槽位时才建连，TLS 握手落在测量窗口内造成 60–76 ms p99 尖刺）。best-effort：
+     * 任一槽位建连失败不抛出（保留懒建连语义），返回成功建立的连接数。
+     */
+    public int preConnect() {
+        int ok = 0;
+        for (int i = 0; i < slots.length(); i++) {
+            Conn c = slots.get(i);
+            if (c != null && c.alive) { ok++; continue; }
+            synchronized (slotLocks[i]) {
+                c = slots.get(i);
+                if (c == null || !c.alive) {
+                    if (closed) return ok;
+                    try {
+                        c = connect();
+                        slots.set(i, c);
+                    } catch (IOException e) {
+                        continue;
+                    }
+                }
+                if (c.alive) ok++;
+            }
+        }
+        return ok;
+    }
+
     private Conn ensureConn() throws IOException {
         if (closed) throw new IOException("client closed");
         int i = bound.get();

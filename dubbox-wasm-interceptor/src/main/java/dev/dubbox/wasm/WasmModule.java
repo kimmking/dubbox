@@ -70,23 +70,51 @@ public final class WasmModule {
         }
     }
 
-    // ---- 解析结果（不可变） ----
-    private final Map<String, Integer> exports = new HashMap<>();
-    private final List<int[]> types = new ArrayList<>();            // [paramCount, resultCount, paramValTypes..., resultValTypes...]
-    private final List<String[]> funcImports = new ArrayList<>();   // {module, name}
-    private final List<Integer> funcTypeIdx = new ArrayList<>();    // 含导入（在前）
-    private final List<FuncMeta> funcs = new ArrayList<>();         // 仅定义函数（下标 = funcIdx - funcImports.size()）
-    private final List<Integer> funcParamCount = new ArrayList<>();
-    private final List<Integer> funcResultCount = new ArrayList<>();
+    // ---- 解析结果（构造后不再修改；实例克隆共享这些结构） ----
+    private Map<String, Integer> exports = new HashMap<>();
+    private List<int[]> types = new ArrayList<>();            // [paramCount, resultCount, paramValTypes..., resultValTypes...]
+    private List<String[]> funcImports = new ArrayList<>();   // {module, name}
+    private List<Integer> funcTypeIdx = new ArrayList<>();    // 含导入（在前）
+    private List<FuncMeta> funcs = new ArrayList<>();         // 仅定义函数（下标 = funcIdx - funcImports.size()）
+    private List<Integer> funcParamCount = new ArrayList<>();
+    private List<Integer> funcResultCount = new ArrayList<>();
     private int numFuncImports;
-    private final int maxSteps;
+    private int maxSteps;
     private byte[] memory;                                          // 线性内存（声明了 memory 段才非 null）
     private long[] globals = new long[0];
+    // 主题 17 残余：初始状态快照（parse 结束时记录；newInstance() 据此克隆隔离实例，支持有状态模块）
+    private byte[] initMemory;
+    private long[] initGlobals;
     private final ThreadLocal<Scratch> scratch = ThreadLocal.withInitial(Scratch::new);
 
     private WasmModule(int numFuncImports, int maxSteps) {
         this.numFuncImports = numFuncImports;
         this.maxSteps = maxSteps;
+    }
+
+    /** 克隆一个隔离实例：共享不可变的解析/编译结果，复制线性内存与全局变量（主题 17 残余）。 */
+    private WasmModule(WasmModule template) {
+        this.exports = template.exports;
+        this.types = template.types;
+        this.funcImports = template.funcImports;
+        this.funcTypeIdx = template.funcTypeIdx;
+        this.funcs = template.funcs;
+        this.funcParamCount = template.funcParamCount;
+        this.funcResultCount = template.funcResultCount;
+        this.numFuncImports = template.numFuncImports;
+        this.maxSteps = template.maxSteps;
+        this.memory = template.initMemory == null ? null : template.initMemory.clone();
+        this.globals = template.initGlobals == null ? new long[0] : template.initGlobals.clone();
+        this.initMemory = template.initMemory;
+        this.initGlobals = template.initGlobals;
+    }
+
+    /**
+     * 新建隔离实例（每调用克隆）：不共享可变状态（线性内存/globals），共享解析结果。
+     * 用于有状态策略模块（在内存里写计数/缓存）在并发下互不干扰；无状态模块无需克隆。
+     */
+    public WasmModule newInstance() {
+        return new WasmModule(this);
     }
 
     // ================= 解析 + 编译 =================
@@ -357,6 +385,8 @@ public final class WasmModule {
             compile(fm);
             m.funcs.add(fm);
         }
+        m.initMemory = m.memory == null ? null : m.memory.clone();
+        m.initGlobals = m.globals.clone();
         return m;
     }
 
@@ -590,6 +620,30 @@ public final class WasmModule {
         return (int) invoke0(exportName, host, toLongs(args));
     }
 
+    /**
+     * 主题 15：三参数导出函数的零分配热路径（{@code on_call(i32,i32,i32)->i32}）：
+     * 复用线程本地 long[3] 与燃料槽，不分配 varargs 包装数组、参数数组、燃料数组。
+     * 返回 i32 结果。
+     */
+    public int invoke3(String exportName, WasmHostContext host, int a0, int a1, int a2) {
+        Integer fi = exports.get(exportName);
+        if (fi == null) throw new IllegalArgumentException("export not found: " + exportName);
+        if (fi < numFuncImports) throw new IllegalArgumentException("cannot invoke imported function directly: " + exportName);
+        int paramCount = funcParamCount.get(fi);
+        if (paramCount != 3) {
+            throw new IllegalArgumentException("arity mismatch for " + exportName + ": want " + paramCount + ", got 3");
+        }
+        if (fi - numFuncImports >= funcs.size()) throw new IllegalArgumentException("bad function index " + fi);
+        long[] a = TL_ARGS.get();
+        a[0] = a0; a[1] = a1; a[2] = a2;
+        int[] fuel = TL_FUEL.get();
+        fuel[0] = maxSteps;
+        return (int) exec(fi, a, host, 0, fuel);
+    }
+
+    private static final ThreadLocal<long[]> TL_ARGS = ThreadLocal.withInitial(() -> new long[3]);
+    private static final ThreadLocal<int[]> TL_FUEL = ThreadLocal.withInitial(() -> new int[1]);
+
     /** 调用导出函数，返回完整 long（i64 结果）或低 32 位。 */
     public long invokeLong(String exportName, WasmHostContext host, long... args) {
         return invoke0(exportName, host, args);
@@ -611,7 +665,9 @@ public final class WasmModule {
                     + ", got " + args.length);
         }
         if (fi - numFuncImports >= funcs.size()) throw new IllegalArgumentException("bad function index " + fi);
-        return exec(fi, args, host, 0, new int[]{maxSteps});
+        int[] fuel = TL_FUEL.get();
+        fuel[0] = maxSteps;
+        return exec(fi, args, host, 0, fuel);
     }
 
     // ================= 解释执行 =================

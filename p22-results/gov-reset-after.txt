@@ -1,0 +1,18 @@
+READY dubbox-h2 port=19301
+READY dubbox-h2 port=19302
+READY dubbox-h2 port=19303
+READY dubbox-h2 port=19304
+READY dubbox-h2 port=19305
+READY dubbox-h2 port=19306
+READY dubbox-h2 port=19307
+block 0 P99 seq [87.719, 68.963, 73.18, 60.938, 73.868, 69.214, 60.111] conc [173.962, 121.734, 124.642, 121.476, 122.006, 123.874, 122.824]
+block 1 P99 seq [63.741, 103.985, 54.922, 63.32, 59.134, 55.182, 64.721] conc [121.175, 116.308, 118.101, 120.647, 124.831, 120.612, 118.534]
+block 2 P99 seq [73.091, 62.113, 55.884, 56.902, 68.633, 57.273, 64.65] conc [118.794, 117.608, 116.643, 121.284, 117.412, 117.524, 117.309]
+block 3 P99 seq [67.443, 54.121, 50.634, 63.068, 65.735, 38.813, 54.416] conc [118.963, 120.045, 117.598, 120.287, 118.772, 121.188, 118.688]
+flags=[none, gov-empty, policy, async-ledger, async-telemetry, interceptor, all-async]
+gov-empty        seqMean   -2.4% seqP99  -15.0% concMean   -1.1% concP99   -1.0%
+policy           seqMean   -8.9% seqP99  -16.6% concMean   -3.5% concP99   -1.8%
+async-ledger     seqMean   -0.2% seqP99   -6.5% concMean   -1.1% concP99   +1.1%
+async-telemetry  seqMean   -1.3% seqP99   -6.1% concMean   -2.5% concP99   -0.2%
+interceptor      seqMean   -5.3% seqP99  -21.1% concMean   +0.0% concP99   -0.5%
+all-async        seqMean   -4.8% seqP99  -11.5% concMean   -1.6% concP99   -1.3%

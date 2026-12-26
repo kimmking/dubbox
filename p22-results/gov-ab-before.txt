@@ -1,0 +1,14 @@
+READY dubbox-h2 port=19101
+READY dubbox-h2 port=19102
+block 0 seq none 40.1/35.3/107.0 vs async 36.8/34.0/87.4 | conc none 72.4/68.2/127.6 vs async 72.7/70.1/124.7
+block 1 seq none 31.7/29.7/62.5 vs async 38.7/33.4/104.3 | conc none 65.2/63.5/114.8 vs async 70.9/68.1/126.1
+block 2 seq none 32.8/30.8/50.0 vs async 33.9/30.3/60.4 | conc none 65.6/63.8/118.3 vs async 68.2/66.3/118.1
+block 3 seq none 33.0/29.6/57.8 vs async 34.0/30.6/64.4 | conc none 65.7/63.7/116.9 vs async 67.2/64.0/122.9
+block 4 seq none 34.3/31.3/67.7 vs async 35.6/31.1/66.3 | conc none 67.1/65.0/120.1 vs async 69.9/67.9/121.5
+block 5 seq none 32.6/29.3/52.1 vs async 35.3/31.2/65.7 | conc none 65.7/63.8/116.5 vs async 67.8/64.8/123.5
+block 6 seq none 33.0/29.7/62.0 vs async 34.2/30.4/65.7 | conc none 66.0/64.1/119.0 vs async 67.8/65.9/118.9
+block 7 seq none 33.1/29.6/60.7 vs async 35.0/30.6/58.6 | conc none 61.2/58.5/112.2 vs async 67.6/65.6/120.5
+SEQ  mean delta: median 3.9% IQR [3.2, 8.2] all=-8.3 21.9 3.2 3.1 3.9 8.2 3.8 5.8 
+SEQ  p99  delta: median 11.3% IQR [-2.0, 26.0] all=-18.3 66.9 20.9 11.3 -2.0 26.0 6.0 -3.5 
+CONC mean delta: median 4.1% IQR [2.7, 8.8] all=0.3 8.8 4.1 2.2 4.3 3.3 2.7 10.5 
+CONC p99  delta: median 5.1% IQR [-0.1, 7.5] all=-2.2 9.9 -0.2 5.1 1.2 6.0 -0.1 7.5 

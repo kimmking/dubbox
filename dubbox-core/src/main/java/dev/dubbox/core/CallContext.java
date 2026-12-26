@@ -22,6 +22,8 @@ public final class CallContext {
     private final boolean write;
     // 服务端 handler 可在重放命中时标记：传输层据此在响应 HEADERS 追加 dubbox-idempotent-replay: true（spec 0.6 §6.1）
     private boolean idempotentReplay;
+    // 主题 15：toHeaders() 结果缓存（CallContext 其余字段不可变；传输层只读该 Map）
+    private Map<String, String> headers;
 
     private CallContext(Builder b) {
         this.deadlineMs = b.deadlineMs;
@@ -56,8 +58,15 @@ public final class CallContext {
 
     public boolean idempotentReplay() { return idempotentReplay; }
 
-    /** 序列化为 HTTP 头集（小写头名）。principal 只在传输层注入时才写。 */
+    /**
+     * 序列化为 HTTP 头集（小写头名）。principal 只在传输层注入时才写。
+     *
+     * <p>主题 15：结果按 CallContext 实例缓存（CallContext 除 idempotentReplay 标记外不可变）；
+     * 调用方 MUST NOT 修改返回的 Map（传输层只读）。</p>
+     */
     public Map<String, String> toHeaders() {
+        Map<String, String> cached = this.headers;
+        if (cached != null) return cached;
         Map<String, String> h = new LinkedHashMap<>();
         h.put("dubbox-version", VERSION);
         h.put("dubbox-deadline", Long.toString(deadlineMs));
@@ -69,6 +78,7 @@ public final class CallContext {
         if (delegation != null) h.put("dubbox-delegation", delegation);
         if (retryBudgetPct != 10) h.put("dubbox-retry-budget", retryBudgetPct + "%");
         if (principal != null) h.put("dubbox-principal", principal);
+        this.headers = h;
         return h;
     }
 

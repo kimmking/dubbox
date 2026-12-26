@@ -48,6 +48,20 @@ public final class FairBenchClient {
 
         for (int i = 0; i < warmupN; i++) client.send(template);
 
+        // ROADMAP 主题 15 残余（10 ms netem concurrent8 p99 62–76 ms 尖刺归因）：
+        // HttpClientTransport 的连接池是「每线程绑定」，单线程 warmup 只打通 1 条连接；
+        // 并发阶段的其余 7 个线程会各自新建 HTTP/2 连接（TLS 握手在 10 ms RTT 下 ~60–76 ms），
+        // 落在测量窗口内形成 p99 尖刺。先以 concThreads 个线程各跑 1 次把池内连接全部建好并完成握手。
+        ExecutorService pre = Executors.newFixedThreadPool(concThreads);
+        CountDownLatch preDone = new CountDownLatch(concThreads);
+        for (int t = 0; t < concThreads; t++) {
+            pre.submit(() -> {
+                try { client.send(template); } finally { preDone.countDown(); }
+            });
+        }
+        preDone.await();
+        pre.shutdown();
+
         List<Long> seq = new ArrayList<>(seqN);
         for (int i = 0; i < seqN; i++) {
             long s = System.nanoTime();

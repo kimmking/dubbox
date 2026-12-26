@@ -2,13 +2,18 @@ package dev.dubbox.controlplane;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import com.sun.net.httpserver.HttpsConfigurator;
+import com.sun.net.httpserver.HttpsServer;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import javax.net.ssl.SSLContext;
 
 /**
  * 预算令牌控制面 HTTP 端点（spec 0.8 §5.1，参考实现；仅 JDK {@code com.sun.net.httpserver}）：
@@ -36,12 +41,33 @@ public final class ControlPlaneServer implements AutoCloseable {
     private final String adminToken;
     private final Path keyStore; // 非 null：rotate/retire 后落盘（0600）
     private final int port;
+    // 主题 16 残余：审计集中化（JSONL 追加文件）。非 null 时每次签发/拒绝落盘（append + flush），
+    // 不落令牌原文与密钥；可与外部采集（fluent-bit/filebeat）对接，/v1/audit 仍返回内存视图。
+    private volatile Path auditFile;
+    // 主题 16 残余：控制面端点限流（每路由每源令牌桶，默认 50 rps，可配；0 = 关闭）。
+    private volatile int rateLimitPerSec = 50;
+    // 主题 16 残余：可选 TLS（HttpsServer，PEM/KeyStore 由调用方给 SSLContext）。
+    private final SSLContext tlsContext;
 
     public ControlPlaneServer(int port, BudgetIssuer issuer, String adminToken, Path keyStore) throws IOException {
+        this(port, issuer, adminToken, keyStore, null);
+    }
+
+    /** 主题 16：可选 TLS 版本（{@code sslContext != null} → HttpsServer；否则 HTTP 仅回环）。 */
+    public ControlPlaneServer(int port, BudgetIssuer issuer, String adminToken, Path keyStore,
+                              SSLContext sslContext) throws IOException {
         this.issuer = issuer;
         this.adminToken = adminToken;
         this.keyStore = keyStore;
-        this.http = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
+        this.tlsContext = sslContext;
+        InetSocketAddress addr = new InetSocketAddress("127.0.0.1", port);
+        if (sslContext != null) {
+            HttpsServer hs = HttpsServer.create(addr, 0);
+            hs.setHttpsConfigurator(new HttpsConfigurator(sslContext));
+            this.http = hs;
+        } else {
+            this.http = HttpServer.create(addr, 0);
+        }
         this.port = http.getAddress().getPort();
         http.createContext("/v1/health", this::handleHealth);
         http.createContext("/v1/budget/issue", this::handleIssue);
@@ -50,6 +76,20 @@ public final class ControlPlaneServer implements AutoCloseable {
         http.createContext("/v1/keys", this::handleKeys);
         http.createContext("/v1/audit", this::handleAudit);
     }
+
+    /** 审计 JSONL 落盘路径（集中化采集的接入点）；null = 仅内存。 */
+    public ControlPlaneServer auditFile(Path path) {
+        this.auditFile = path;
+        return this;
+    }
+
+    /** 控制面端点限流（每路由每秒令牌数；默认 50；0 = 关闭）。 */
+    public ControlPlaneServer rateLimitPerSecond(int rps) {
+        this.rateLimitPerSec = Math.max(0, rps);
+        return this;
+    }
+
+    public boolean tlsEnabled() { return tlsContext != null; }
 
     public int port() { return port; }
 
@@ -64,14 +104,60 @@ public final class ControlPlaneServer implements AutoCloseable {
 
     private void handleHealth(HttpExchange ex) throws IOException {
         if (!ex.getRequestURI().getPath().equals("/v1/health")) { notFound(ex); return; }
+        if (rateLimited(ex)) return;
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("ok", true);
         m.put("active", issuer.keyRing().activeKid());
         sendJson(ex, 200, BudgetIssuer.toJson(m));
     }
 
+    // 每路由令牌桶（令牌数随时间的简单版：允许突发 = rps，补充速率 rps/s）
+    private final java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicLong[]> buckets =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    private boolean rateLimited(HttpExchange ex) throws IOException {
+        int rps = rateLimitPerSec;
+        if (rps <= 0) return false;
+        String path = ex.getRequestURI().getPath();
+        java.util.concurrent.atomic.AtomicLong[] b = buckets.computeIfAbsent(path, k -> {
+            java.util.concurrent.atomic.AtomicLong[] v = new java.util.concurrent.atomic.AtomicLong[]{
+                    new java.util.concurrent.atomic.AtomicLong(rps),
+                    new java.util.concurrent.atomic.AtomicLong(System.nanoTime())};
+            return v;
+        });
+        synchronized (b) {
+            long now = System.nanoTime();
+            double refill = Math.min(rps, (now - b[1].get()) * (rps / 1_000_000_000.0));
+            double tokens = Math.min(rps, b[0].get() + refill);
+            b[1].set(now);
+            if (tokens < 1.0) {
+                b[0].set((long) tokens);
+                ex.getResponseHeaders().set("retry-after", "1");
+                sendError(ex, 429, "CP_RATE_LIMITED", "control_plane_rate_limited");
+                return true;
+            }
+            b[0].set((long) (tokens - 1.0));
+            return false;
+        }
+    }
+
+    private void flushAuditIfConfigured() {
+        Path f = auditFile;
+        if (f == null) return;
+        try {
+            String jsonl = issuer.auditJsonl();
+            Path parent = f.toAbsolutePath().getParent();
+            if (parent != null) Files.createDirectories(parent);
+            Files.writeString(f, jsonl, StandardCharsets.UTF_8,
+                    StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE);
+        } catch (IOException ignored) {
+            // 审计落盘失败不阻断签发（审计内存视图仍在 /v1/audit）；生产应接集中采集并告警
+        }
+    }
+
     private void handleIssue(HttpExchange ex) throws IOException {
         if (!"POST".equals(ex.getRequestMethod())) { methodNotAllowed(ex); return; }
+        if (rateLimited(ex)) return;
         if (!authorized(ex)) { return; }
         Map<String, Object> body;
         try {
@@ -99,6 +185,7 @@ public final class ControlPlaneServer implements AutoCloseable {
         BudgetIssuer.IssueRequest req = new BudgetIssuer.IssueRequest(
                 principal, id, calls, bytes, cost, depth.intValue(), ttl);
         BudgetIssuer.IssueResult r = issuer.issue(req);
+        flushAuditIfConfigured();
         if (r.ok()) {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("token", r.token());
@@ -120,6 +207,7 @@ public final class ControlPlaneServer implements AutoCloseable {
 
     private void handleRotate(HttpExchange ex) throws IOException {
         if (!"POST".equals(ex.getRequestMethod())) { methodNotAllowed(ex); return; }
+        if (rateLimited(ex)) return;
         if (!authorized(ex)) { return; }
         Map<String, Object> body;
         try {
@@ -147,6 +235,7 @@ public final class ControlPlaneServer implements AutoCloseable {
 
     private void handleRetire(HttpExchange ex) throws IOException {
         if (!"POST".equals(ex.getRequestMethod())) { methodNotAllowed(ex); return; }
+        if (rateLimited(ex)) return;
         if (!authorized(ex)) { return; }
         Map<String, Object> body;
         try {

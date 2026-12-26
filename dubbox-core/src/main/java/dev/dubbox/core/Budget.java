@@ -169,6 +169,12 @@ public final class Budget {
     public String id() { return id; }
     public String kid() { return kid; }
     public long expEpochSec() { return expEpochSec; }
+    public long callsLimit() { return callsLimit; }
+    public long bytesLimit() { return bytesLimit; }
+    public long costLimit() { return costLimit; }
+    public int depthLimit() { return depthLimit; }
+    /** 令牌剩余有效秒数（≤0 表示已过期；用于共享存储计数的 TTL）。 */
+    public long remainingSeconds(long nowEpochSec) { return Math.max(0, expEpochSec + EXP_SKEW_SECONDS - nowEpochSec); }
 
     public void consumeCall() {
         if (callsUsed >= callsLimit) throw DubboxException.budgetExhausted("calls", callsLimit, 1000);

@@ -53,7 +53,7 @@ public final class PolicySnapshot {
      *               无策略返回 null（允许）。
      */
     public MethodPolicy method(String method) {
-        if (method == null) return null;
+        if (method == null || methods.isEmpty()) return null; // 主题 15：空策略表零分配快路径（原实现对无前导 / 的方法每次拼接 "/" + method）
         MethodPolicy p = methods.get(method);
         if (p != null) return p;
         if (method.startsWith("/")) return methods.get(method.substring(1));

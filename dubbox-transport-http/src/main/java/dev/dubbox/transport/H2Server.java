@@ -105,6 +105,9 @@ public final class H2Server implements Server {
     private final PolicySource policySource;
     // spec 0.6 §5（GA-16）：k1→密钥 集合；仅对携带 dubbox-budget 的请求按 kid 验签（fail-closed：未配置密钥=unknown_kid）。
     private volatile Map<String, byte[]> budgetKeys;
+    // 主题 16 残余：跨副本预算扣减存储（默认 NONE=仅进程内验签不跨副本扣减；装配后按令牌维度原子扣减）。
+    private volatile dev.dubbox.core.gov.BudgetStore budgetStore = dev.dubbox.core.gov.BudgetStore.NONE;
+    private volatile boolean budgetConsumeCalls = true; // 默认只扣减 calls（与一致性演示端点口径一致）；可开 bytes/cost
     private final QpsLimiter qpsLimiter = new QpsLimiter(); // spec §4.5：max_qps_per_principal 令牌桶
     private final CallLedger ledger;
     private final TelemetrySink telemetry;
@@ -157,13 +160,61 @@ public final class H2Server implements Server {
         return this;
     }
 
+    /**
+     * 装配跨副本预算扣减存储（主题 16 残余）：携带 {@code dubbox-budget} 的请求在验签通过后
+     * 按令牌维度原子扣减（calls + bytes，可另开 cost）；超限 → {@code DUBBOX_BUDGET_EXHAUSTED}；
+     * 存储不可用 → fail-closed（{@code DUBBOX_BUDGET_INVALID}，避免配额漂移）。
+     * 未装配时保持原语义（仅验签，不跨副本计数）。
+     */
+    public H2Server budgetStore(dev.dubbox.core.gov.BudgetStore store) {
+        this.budgetStore = store == null ? dev.dubbox.core.gov.BudgetStore.NONE : store;
+        return this;
+    }
+
+    /** 是否同时按令牌的 {@code bytes} / {@code cost} 扣减（默认只扣 {@code calls}）。 */
+    public H2Server budgetConsumeBilling(boolean bytes, boolean cost) {
+        this.budgetConsumeBytes = bytes;
+        this.budgetConsumeCost = cost;
+        return this;
+    }
+    private volatile boolean budgetConsumeBytes;
+    private volatile boolean budgetConsumeCost;
+
     /** 验签并检查 exp（不通过抛 DUBBOX_BUDGET_INVALID；无 dubbox-budget 头或桥端点跳过）。 */
     private void verifyBudget(Map<String, String> h, long nowMs, boolean bridge) {
         if (bridge) return;
         String token = h.get("dubbox-budget");
         if (token == null) return;
         Map<String, byte[]> keys = budgetKeys;
-        dev.dubbox.core.Budget.parse(token, keys == null ? Map.of() : keys, nowMs / 1000L);
+        dev.dubbox.core.Budget b = dev.dubbox.core.Budget.parse(token, keys == null ? Map.of() : keys, nowMs / 1000L);
+        consumeBudget(b, h.get("content-length") == null ? 0 : parseLongSafe(h.get("content-length")), nowMs);
+    }
+
+    private static long parseLongSafe(String s) {
+        try { return Long.parseLong(s.trim()); } catch (RuntimeException e) { return 0; }
+    }
+
+    /** 主题 16：跨副本原子扣减（calls/bytes/cost）；存储异常 → fail-closed。 */
+    private void consumeBudget(dev.dubbox.core.Budget b, long bodyBytes, long nowMs) {
+        dev.dubbox.core.gov.BudgetStore store = budgetStore;
+        if (store == null || store == dev.dubbox.core.gov.BudgetStore.NONE) return;
+        long ttl = b.remainingSeconds(nowMs / 1000L) + 60;
+        try {
+            if (!store.consume(b.id(), dev.dubbox.core.gov.BudgetStore.SCOPE_CALLS, b.callsLimit(), 1, ttl)) {
+                throw DubboxException.budgetExhausted("calls", b.callsLimit(), 1000);
+            }
+            if (budgetConsumeBytes && !store.consume(b.id(), dev.dubbox.core.gov.BudgetStore.SCOPE_BYTES,
+                    b.bytesLimit(), Math.max(0, bodyBytes), ttl)) {
+                throw DubboxException.budgetExhausted("bytes", b.bytesLimit(), 1000);
+            }
+            if (budgetConsumeCost && !store.consume(b.id(), dev.dubbox.core.gov.BudgetStore.SCOPE_COST,
+                    b.costLimit(), 1, ttl)) {
+                throw DubboxException.budgetExhausted("cost", b.costLimit(), 1000);
+            }
+        } catch (dev.dubbox.core.gov.BudgetStore.BudgetStoreException e) {
+            // 存储不可用：fail-closed（拒绝而不是放行，避免配额漂移变相放宽）
+            throw DubboxException.budgetInvalid("store_unavailable", b.id());
+        }
     }
 
     /** 装配拦截器（主题 5 热路径成本基线 / 主题 8 WASM 策略沙箱的接入点）。 */
@@ -1650,6 +1701,34 @@ public final class H2Server implements Server {
         }
     }
 
+    // 主题 15：服务端遥测属性 Map 按（方法, status, grpcCode）缓存（调用方只读；sink 不得修改）。
+    private final ConcurrentHashMap<String, Map<String, String>> serverAttrCache = new ConcurrentHashMap<>();
+    private final ThreadLocal<ServerAttrLast> serverAttrLast = ThreadLocal.withInitial(ServerAttrLast::new);
+
+    private static final class ServerAttrLast {
+        String method;
+        String status;
+        int grpcCode;
+        Map<String, String> attrs;
+    }
+
+    private Map<String, String> serverAttrs(String method, String status, int grpcCode) {
+        ServerAttrLast last = serverAttrLast.get();
+        if (last.attrs != null && last.grpcCode == grpcCode && last.method.equals(method)
+                && (last.status == status || (last.status != null && last.status.equals(status)))) {
+            return last.attrs; // 热路径：同方法/状态/码零分配
+        }
+        String key = method + '|' + status + '|' + grpcCode;
+        Map<String, String> m = serverAttrCache.get(key);
+        if (m == null) {
+            m = Map.of("rpc.method", method, "status", status, "rpc.grpc.status_code", Integer.toString(grpcCode));
+            if (serverAttrCache.size() >= 512) serverAttrCache.clear();
+            serverAttrCache.putIfAbsent(key, m);
+        }
+        last.method = method; last.status = status; last.grpcCode = grpcCode; last.attrs = m;
+        return m;
+    }
+
     private void recordServer(CallContext ctx, String method, String injectedPrincipal, String status,
                               int grpcCode, int attempts, byte[] body, long durationNanos, String policyId) {
         boolean needLedger = ledger != null && ledger != CallLedger.NOOP;
@@ -1658,8 +1737,7 @@ public final class H2Server implements Server {
         try {
             if (needTelemetry) {
                 telemetry.emit(TelemetrySink.SERVER_DURATION, "ms", durationNanos / 1_000_000.0,
-                        Map.of("rpc.method", method, "status", status,
-                                "rpc.grpc.status_code", Integer.toString(grpcCode)));
+                        serverAttrs(method, status, grpcCode));
                 if ("DUBBOX_POLICY_DENIED".equals(status)) {
                     telemetry.emit(TelemetrySink.POLICY_DENIED, "1", 1, Map.of("rpc.method", method));
                 } else if ("DUBBOX_BUDGET_EXHAUSTED".equals(status)) {

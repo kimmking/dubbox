@@ -1,0 +1,6 @@
+{"scenario":"sequential","payload_bytes":64,"n":400,"pool":4,"mean_us":10465.9,"p50_us":10439.2,"p99_us":10860.3,"rps":96,"kind":"jdk","round":1,"delay":"5ms"}
+{"scenario":"concurrent8","payload_bytes":64,"n":400,"pool":4,"mean_us":10442.7,"p50_us":10399.3,"p99_us":11449.9,"rps":96,"kind":"jdk","round":1,"delay":"5ms"}
+{"scenario":"sequential","payload_bytes":64,"n":400,"pool":4,"mean_us":10471.4,"p50_us":10451.7,"p99_us":10878.8,"rps":95,"kind":"jdk","round":2,"delay":"5ms"}
+{"scenario":"concurrent8","payload_bytes":64,"n":400,"pool":4,"mean_us":10368.8,"p50_us":10336.5,"p99_us":11236.5,"rps":96,"kind":"jdk","round":2,"delay":"5ms"}
+{"scenario":"sequential","payload_bytes":64,"n":400,"pool":4,"mean_us":10403.0,"p50_us":10376.0,"p99_us":10836.5,"rps":96,"kind":"jdk","round":3,"delay":"5ms"}
+{"scenario":"concurrent8","payload_bytes":64,"n":400,"pool":4,"mean_us":10332.5,"p50_us":10310.8,"p99_us":11156.0,"rps":97,"kind":"jdk","round":3,"delay":"5ms"}

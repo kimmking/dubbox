@@ -7,6 +7,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -122,5 +123,54 @@ class ControlPlaneServerTest {
         HttpResponse<String> r = post("/v1/budget/issue", "{not-json}", true);
         assertEquals(400, r.statusCode());
         assertTrue(r.body().contains("CP_ISSUE_INVALID"), r.body());
+    }
+
+    /** 主题 16 残余：审计 JSONL 落盘（集中采集接入点），不落令牌原文与密钥。 */
+    @Test
+    void auditIsPersistedToConfiguredFile() throws Exception {
+        Path auditFile = keyStore.getParent().resolve("audit.jsonl");
+        ControlPlaneServer s = new ControlPlaneServer(0, issuer, "secret-admin", keyStore).auditFile(auditFile);
+        try {
+            s.start();
+            String b = "http://127.0.0.1:" + s.port();
+            HttpResponse<String> r = HTTP.send(HttpRequest.newBuilder(URI.create(b + "/v1/budget/issue"))
+                    .header("content-type", "application/json").header("authorization", "Bearer secret-admin")
+                    .POST(HttpRequest.BodyPublishers.ofString("{\"principal\":\"spiffe://dubbox.local/ns/default/sa/web\","
+                            + "\"id\":\"tok-audit\",\"calls\":1,\"bytes\":16,\"cost\":1,\"depth\":1,\"ttl_seconds\":60}".replace("\\\"", "\"")))
+                    .build(), HttpResponse.BodyHandlers.ofString());
+            assertTrue(r.statusCode() == 200 || r.statusCode() == 400, r.body());
+            assertTrue(Files.exists(auditFile), "审计文件应已落盘");
+            String text = Files.readString(auditFile);
+            assertTrue(text.contains("\"action\":\"issue\""), text);
+            assertFalse(text.contains("sig="), "审计文件不得落令牌原文");
+            assertFalse(text.contains("key="), "审计文件不得落密钥");
+        } finally {
+            s.close();
+        }
+    }
+
+    /** 主题 16 残余：控制面端点限流（每路由 rps 令牌桶，超限 429 CP_RATE_LIMITED + retry-after）。 */
+    @Test
+    void rateLimitRejectsBurstBeyondConfiguredRps() throws Exception {
+        ControlPlaneServer s = new ControlPlaneServer(0, issuer, "secret-admin", keyStore).rateLimitPerSecond(2);
+        try {
+            s.start();
+            String b = "http://127.0.0.1:" + s.port();
+            int ok = 0, limited = 0;
+            for (int i = 0; i < 6; i++) {
+                HttpResponse<String> r = HTTP.send(HttpRequest.newBuilder(URI.create(b + "/v1/health")).GET().build(),
+                        HttpResponse.BodyHandlers.ofString());
+                if (r.statusCode() == 429) {
+                    limited++;
+                    assertTrue(r.body().contains("CP_RATE_LIMITED"), r.body());
+                    assertEquals("1", r.headers().firstValue("retry-after").orElse(""));
+                } else if (r.statusCode() == 200) ok++;
+                else if (r.statusCode() != 404) fail("unexpected status " + r.statusCode());
+            }
+            assertTrue(limited > 0, "超过 2 rps 突发应被限流（ok=" + ok + ", limited=" + limited + "）");
+            assertTrue(ok >= 1, "首波请求应放行");
+        } finally {
+            s.close();
+        }
     }
 }

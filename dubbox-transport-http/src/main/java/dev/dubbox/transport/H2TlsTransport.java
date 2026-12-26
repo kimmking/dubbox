@@ -47,6 +47,9 @@ public final class H2TlsTransport implements Transport, Client, StreamClient, Au
 
     public int connectCount() { return client.connectCount(); }
 
+    /** 预建连接池全部连接（把 TLS 握手移出首波请求窗口；失败不抛、保留懒建连语义）。 */
+    public int preConnect() { return client.preConnect(); }
+
     @Override
     public Response send(Request request) {
         try {

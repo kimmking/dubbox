@@ -58,9 +58,12 @@ public final class WasmInterceptor implements Interceptor {
         int methodCode = fnv1a(request.method() == null ? "" : request.method());
         int principalCode = fnv1a(request.headers() == null ? "" : request.headers().getOrDefault("dubbox-principal", ""));
         int bodyLen = request.body() == null ? 0 : request.body().length;
+        // 主题 15：复用线程本地 RequestHostView 与三参数零分配 invoke3（原实现每次分配 host view + varargs 数组 + 参数数组 + 燃料数组）
+        RequestHostView view = HOST_VIEW.get();
+        view.reset(request);
         int decision;
         try {
-            decision = module.invoke(export, new RequestHostView(request), methodCode, principalCode, bodyLen);
+            decision = module.invoke3(export, view, methodCode, principalCode, bodyLen);
         } catch (RuntimeException e) {
             throw DubboxException.internal("wasm interceptor '" + name + "' failed: " + e.getMessage());
         }
@@ -70,6 +73,8 @@ public final class WasmInterceptor implements Interceptor {
         }
         return request;
     }
+
+    private static final ThreadLocal<RequestHostView> HOST_VIEW = ThreadLocal.withInitial(RequestHostView::new);
 
     /** FNV-1a 32 位：与语言无关的稳定哈希（UTF-8 字节）。 */
     public static int fnv1a(String s) {
@@ -86,13 +91,25 @@ public final class WasmInterceptor implements Interceptor {
      * WASM 通过 {@code dubbox.*} 导入函数按字节读，不把整包拷贝进 guest 线性内存。
      */
     static final class RequestHostView implements WasmModule.WasmHostContext {
-        private final Request req;
+        private Request req;
         private byte[] method;
         private byte[] principal;
         private byte[][] headerLines;
 
+        RequestHostView() {
+        }
+
+        /** 测试/外部直接构造用。 */
         RequestHostView(Request req) {
+            reset(req);
+        }
+
+        /** 复用实例：重置为下一次请求（延迟字段全部清空）。 */
+        void reset(Request req) {
             this.req = req;
+            this.method = null;
+            this.principal = null;
+            this.headerLines = null;
         }
 
         @Override

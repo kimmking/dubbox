@@ -325,6 +325,48 @@ class WasmExtendedTest {
         assertEquals(10, m.invoke("get"));
     }
 
+    /** 主题 17 残余：有状态模块的实例隔离（newInstance 克隆线性内存与 globals，并发/多次调用互不串扰）。 */
+    @Test
+    void statefulModuleInstancesAreIsolatedByNewInstance() {
+        byte[] add = bytes(0x20, 0x00, 0x23, 0x00, 0x6a, 0x24, 0x00, 0x23, 0x00, 0x0b);
+        WasmModule template = module(wasm(
+                typeSection(type(1, I32, 1, I32)),
+                functionSection(0),
+                globalSection(I32, true, 5),
+                exportSection(exportEntry("add", 0, 0)),
+                codeSection(code(add))));
+        WasmModule a = template.newInstance();
+        WasmModule b = template.newInstance();
+        assertEquals(8, a.invoke("add", 3));   // 5 + 3
+        assertEquals(10, a.invoke("add", 2));  // 8 + 2
+        assertEquals(6, b.invoke("add", 1), "另一实例从初始 globals(5) 开始（5+1），不受 a 的状态影响");
+        assertEquals(7, b.invoke("add", 1));
+        assertEquals(10, a.invoke("add", 0), "a 的状态保持独立");
+        // 模板本身未被污染（仍是初始值 5 → 5+1=6）
+        assertEquals(6, template.invoke("add", 1));
+    }
+
+    /** 主题 17 残余：线性内存同样按实例隔离（data 段初始内容在克隆副本中可见，写不串扰）。 */
+    @Test
+    void memoryIsolatedBetweenInstances() {
+        byte[] rw32 = bytes(0x20, 0x00, 0x20, 0x01, 0x36, 0x02, 0x00, 0x20, 0x00, 0x28, 0x02, 0x00, 0x0b);
+        byte[] read8 = bytes(0x20, 0x00, 0x2d, 0x00, 0x00, 0x0b);
+        WasmModule template = module(wasm(
+                typeSection(type(2, I32, I32, 1, I32), type(1, I32, 1, I32)),
+                functionSection(0, 1),
+                memorySection(1),
+                exportSection(exportEntry("rw32", 0, 0), exportEntry("read8", 0, 1)),
+                codeSection(code(rw32), code(read8)),
+                dataSection(16, new byte[]{'A', 'B', 'C'})));
+        WasmModule a = template.newInstance();
+        WasmModule b = template.newInstance();
+        assertEquals(0x41, a.invoke("read8", 16), "初始 data 段在克隆副本中可见");
+        assertEquals(0x42, b.invoke("read8", 17));
+        a.invoke("rw32", 16, 0x12345678);
+        assertEquals(0x41, b.invoke("read8", 16), "a 的写不影响 b");
+        assertEquals(0x12345678, a.invoke("rw32", 16, 0x12345678), "a 自己可见写入结果");
+    }
+
     // ---- 燃料预算 / 失败关闭 ----
 
     @Test
