@@ -1,14 +1,14 @@
 # 05 · 验证体系、阶段结论与后续路线
 
 > 本篇回答"这些结论有多可信、还差什么才能闭环、接下来先做什么"。  
-> 状态基线：2026-12-26，`main` HEAD `940e99b`。性能数字见 [04-performance-results.md](04-performance-results.md)。
+> 状态基线：2026-12-26，`main` HEAD `9f16ba5`。性能数字见 [04-performance-results.md](04-performance-results.md)。
 > 机器口径：远程 Linux 测试机统一称 **bench-host**（结果文档与待办文件名保留历史编号）；未在 bench-host 复跑的验证项一律保持 `pending`。
 
 ## 5.1 验证体系：七层
 
 | 层 | 资产 | 证明什么 | 当前状态 |
 |---|---|---|---|
-| ① 规范与夹具（P-1） | `spec/dubbox-1.md`（0.6）+ 2 个 JSON Schema + `cases.json`（28 用例）+ 2 黄金帧 + `budget-vectors.json` + Echo `proto/echo.pb` + `validate.py` + `compliance_check.py` + `runner.py` | 规范可执行、错误模型/信封/限额/预算验签/幂等重放契约一致、MUST 条款有实现/测试锚点 | ✅ ALL PASS；符合性矩阵 48/48 covered；`runner.py` 28/28 |
+| ① 规范与夹具（P-1） | `spec/dubbox-1.md`（0.9）+ 2 个 JSON Schema + `cases.json`（28 用例）+ 2 黄金帧 + `budget-vectors.json` + Echo `proto/echo.pb` + `validate.py` + `compliance_check.py` + `runner.py` | 规范可执行、错误模型/信封/限额/预算验签/幂等重放契约一致、MUST 条款有实现/测试锚点 | ✅ ALL PASS；符合性矩阵 61/61 covered；`runner.py` 28/28 |
 | ② Java 单元/集成测试 | 11 个子模块（+根 POM），244 个测试（`mvn -B test`；主代码 14,401 行 / 测试 7,457 行） | 内核、传输、治理、SDK、桥、WASM 的行为正确性 | ✅ 244/244，Zulu JDK 25.0.3 实跑（需显式 `JAVA_HOME`）；11 个子模块 BUILD SUCCESS |
 | ③ 三语言 conformance + 中立执行器 | Java / Go / TS 共用 `cases.json`；`runner.py` 对 Java 参考实现与洁净室 Node server 各 22/22 PASS | 同一规范在不同语言行为一致，且仅凭 `spec/` 可独立实现 | ✅ |
 | ④ 差分 fuzz / wire fuzz | `wire_fuzz.py`（wire 头集 1000 例）+ `fuzz.py`/`fuzz.sh`（信封 1000 例）+ H2Server 200 连接 wire fuzz | 畸形输入下三语言一致、SDK 不抛未受检异常、服务端不崩 | ✅ 两套 1000 例 0 差异 |
@@ -34,7 +34,7 @@
 7. wire 差分 fuzz（`spec/conformance/wire_fuzz.py`；`WIRE_FUZZ_N` PR 默认 50 / nightly 1000）
 8. 三语言信封差分 fuzz（`scripts/fuzz.sh`；`DUBBOX_FUZZ_COUNT` PR 默认 50 / nightly 1000）
 
-最新记录（spec 0.8 + Rust SDK，2026-12-26）：**Java 328/328（主代码 17,416 行 / 13 子模块）、Go 34 PASS + 1 SKIP / TS 40 pass + 1 skipped / Rust 26 pass（conformance 18 + 单元 8）、spec 0.8 28 用例 + 2 黄金帧 + 4 预算向量 + 控制面 schema 自检 ALL PASS、符合性矩阵 61/61 covered、`runner.py` 对 Java 参考实现 28/28、洁净室 Node server 0.5 时点 22/22、**CI 10/10 PASS**（含 Rust SDK、Rust 服务端与四语 fuzz）**。
+最新记录（spec 0.9 + Rust SDK + 主题 14，2026-12-26）：**Java 328/328（主代码 17,416 行 / 13 子模块）、Go 34 PASS + 1 SKIP / TS 40 pass + 1 skipped / Rust 26 pass（conformance 18 + 单元 8）、spec 0.9 28 用例 + 2 黄金帧 + 4 预算向量 + 控制面 schema 自检 ALL PASS、符合性矩阵 61/61 covered、`runner.py` 对 Java 参考实现 28/28、洁净室 Node server 0.5 时点 22/22、**CI 11/11 PASS**（含 Rust SDK、Rust 服务端、四语 fuzz 与 WASM 恶意模块 fuzz）**。
 
 ### 差分测试为什么能抓住真问题
 
@@ -46,7 +46,7 @@
 | 阶段 | 退出条件 | 实测 / 状态 |
 |---|---|---|
 | **E1–E6 先行实验** | 用最小程序验证 5+1 个关键假设 | ✅ E1 50/50、E2 通过（含根因修复）、E3 有条件通过、E4 通过、E5 通过、E6 建立对照 |
-| **P-1 规范 0.6** | 规范 + Schema + 夹具可执行；未参与设计的工程师 1 天能写出互通 server | 规范/Schema/夹具 ✅（28 用例 + 2 黄金帧 + 4 预算向量，0.6 关闭 A 组设计决策）；隔离代理洁净室（仅读 `spec/`）Node 标准库 server 在 0.5 时点 22/22 ✅、规范缺口清单 `experiments/p12-cleanroom/SPEC-GAPS.md`；**真实未参与工程师复验（GA-24）仍待做** |
+| **P-1 规范 0.9** | 规范 + Schema + 夹具可执行；未参与设计的工程师 1 天能写出互通 server | 规范/Schema/夹具 ✅（28 用例 + 2 黄金帧 + 4 预算向量，0.6 关闭 A 组设计决策）；隔离代理洁净室（仅读 `spec/`）Node 标准库 server 在 0.5 时点 22/22 ✅、规范缺口清单 `experiments/p12-cleanroom/SPEC-GAPS.md`；**真实未参与工程师复验（GA-24）仍待做** |
 | **P0 内核 Alpha** | 内核 ≤20,000 行；core 0 运行时依赖；测试 ≤3 分钟；启动 ≤200 ms；单路与 8 路并发 p99 ≤ grpc-java +10% | ✅ 1,644 行；32 测试约 5 s；启动 2–3 ms；seq p99 141.2 vs 192.8 µs；conc8 p99 282.1 vs 293.6 µs（默认 pool=4） |
 | **P1 生产就绪** | mTLS/SPIFFE、RetryBudget、PolicyCache LKG、Call Ledger、OTel、xDS delta + EDS、策略限额执行、OTLP 导出、影子演练；3 个内部服务 2 周影子流量 | 除「2 周真实影子流量」外 ✅：xDS v1→v2→stale NACK→LKG 重启→kill -9 fail-static；EDS v1→v2→stale→removed；策略 413/429 边界实测；OTLP HTTP/gRPC + 真实 otelcol 联调；离线影子 1,501 请求 0 不一致。**2 周真实流量未执行**；真实 Envoy/Istio 未联调 |
 | **P2 生态** | 三语言 conformance 全绿；agent（MCP/A2A）；schema registry + CI；流式；迁移桥；WASM 原型 | ✅ TS/Go conformance 17→19→21→22 用例逐步全绿；`dubbox-agent` 37 测试；registry 8 测试 + CI；流式 4 个原 N/A 用例转绿；2.7 迁移桥 8 测试；WASM 原型 |
@@ -81,7 +81,7 @@
 |---|---|
 | Java | **244 / 244**，11 个 Maven 子模块（+根 POM）BUILD SUCCESS（0.6 新增 `BudgetTest` 负向量、`EnvelopeValidatorTest` 优先级、`IdempotencyStoreTest`、`SchemaRegistryTest` 写方法注解）；主代码 14,401 行 / 测试 7,457 行 |
 | Go / TS / Rust | Go 34 PASS + 1 SKIP、TS 40 pass + 1 skipped、Rust 26 pass；conformance 共用 28 用例夹具 PASS；**预算令牌验签四语对等**（golden 向量逐字节 + 4 类 cause） |
-| spec conformance | 28 用例 + 2 黄金帧 + 4 预算向量 ALL PASS；符合性矩阵 48/48 covered PASS；`runner.py` 28/28 PASS |
+| spec conformance | 28 用例 + 2 黄金帧 + 4 预算向量 ALL PASS；符合性矩阵 61/61 covered PASS；`runner.py` 28/28 PASS |
 | 洁净室 | 隔离代理 Node 标准库 server 22/22 PASS（`runner.py --port … --bridge-port …`）；Java 参考实现同 runner 22/22 PASS |
 | CI | `scripts/ci.sh` **11/11 PASS**（spec、compliance、Java、registry、Go、TS、wire fuzz 四语、信封 fuzz 四语、Rust SDK 18+8、Rust 服务端 runner 28、WASM 恶意模块 fuzz） |
 | 已知环境性失败 | `dubbox-bridge-dubbo` 的 `DubboProviderDirectTest` 在主机网卡变为 169.254.30.74 时超时（Dubbo 2.7 导出到该地址）；改动前 HEAD 用 `git worktree` 同样复现，属环境问题，与本轮改动无关 |

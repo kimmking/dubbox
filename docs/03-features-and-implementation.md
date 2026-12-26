@@ -1,13 +1,13 @@
 # 03 · 功能与实现地图
 
 > 本篇回答"现在有什么、在哪里、行为契约是什么、怎么验证、边界在哪"。  
-> 行为规范以 `../spec/dubbox-1.md` 为准；实现数字取自 2026-12-26 的 `main`（spec 0.6 修订后）。
+> 行为规范以 `../spec/dubbox-1.md` 为准；实现数字取自 2026-12-26 的 `main`（spec 0.9 修订后）。
 
 ## 3.1 能力总览
 
 | 能力域 | 主要模块 | 状态 | 验证入口 |
 |---|---|---|---|
-| Dubbox/1 协议规范 0.6 | `spec/` | ✅ 已交付 | `validate.py`（28 用例 + 2 黄金帧 + 4 预算向量 ALL PASS）+ `compliance_check.py`（48/48 covered）；`runner.py` 28/28 |
+| Dubbox/1 协议规范 0.9 | `spec/` | ✅ 已交付 | `validate.py`（28 用例 + 2 黄金帧 + 4 预算向量 ALL PASS）+ `compliance_check.py`（61/61 covered）；`runner.py` 28/28 |
 | 规范↔实现符合性矩阵 | `spec/compliance.json`、`spec/conformance/compliance_check.py` | ✅ 已交付 | `compliance_check.py --list`；`scripts/ci.sh` 步骤 2 |
 | 规范洁净室复现（中立执行器 22/22） | `spec/conformance/{echo.proto,echo.pb,runner.py}`、`experiments/p12-cleanroom/` | ✅ 已交付（隔离代理；真人复验待做） | `experiments/p12-cleanroom/run.sh`、`SPEC-GAPS.md`（25 条） |
 | 薄内核（信封校验、调用、一次尝试状态机、错误模型） | `dubbox-core` | ✅ 已交付 | `EnvelopeValidatorTest`、`CallTest`、`BudgetTest` |
@@ -72,7 +72,7 @@ Protobuf 编解码（3 种形态共用消息模型）、`SchemaHash`（descripto
 
 | 资产 | 内容 |
 |---|---|
-| `spec/dubbox-1.md` | 规范 0.6：范围、三种形态、信封头与固定判定优先级（§3 规则 5）、两层错误模型与 21 条 reason 注册表、策略限额执行语义（§4.5，含 GA-03 统一容差）、§2 抗 DoS 默认限额（0.4）、§5 预算令牌 `v1;…;exp=…;kid=…;sig=HMAC-SHA256`（±30s、fail-closed、`DUBBOX_BUDGET_INVALID`）、§6.1 幂等重放契约（`dubbox-idempotent-replay`、`DUBBOX_IDEMPOTENCY_CONFLICT`）、写方法注解 `@dubbox: method-kind=write`、固定 schema-hash 口径（整份 FileDescriptorSet 字节 SHA-256）、§8 覆盖边界与验证锚点、资料性附录 A HTTP/3、gRPC/Connect 互操作与迁移桥要求、变更记录 |
+| `spec/dubbox-1.md` | 规范 0.9：范围、三种形态、信封头与固定判定优先级（§3 规则 5）、两层错误模型与 21 条 reason 注册表、策略限额执行语义（§4.5，含 GA-03 统一容差）、§2 抗 DoS 默认限额（0.4）、§5 预算令牌 `v1;…;exp=…;kid=…;sig=HMAC-SHA256`（±30s、fail-closed、`DUBBOX_BUDGET_INVALID`）、§6.1 幂等重放契约（`dubbox-idempotent-replay`、`DUBBOX_IDEMPOTENCY_CONFLICT`）、写方法注解 `@dubbox: method-kind=write`、固定 schema-hash 口径（整份 FileDescriptorSet 字节 SHA-256）、§8 覆盖边界与验证锚点、资料性附录 A HTTP/3、gRPC/Connect 互操作与迁移桥要求；0.7–0.9 修订（HPACK 动态表/头合法性/入站队列/进程限额、§5.1/§5.2 控制面签发与密钥轮换、附录 B WASM 宿主 ABI）、变更记录 |
 | `spec/schema/envelope-headers.schema.json` | 信封头集 JSON Schema（draft 2020-12） |
 | `spec/schema/error-body.schema.json` | 错误体 JSON Schema（reason ↔ 基础码 ↔ HTTP 联动） |
 | `spec/conformance/cases.json` | 28 个规范性用例：unary 成功、写+幂等重放、6 类信封违例、策略拒绝、预算超限重复、预算/策略限额（413 / 429）、bridge 坏请求、流式 4 用例（client-stream / full-duplex / cancel / deadline）、wire 控制字符拒绝（`wire_ctrl_char_rejected`），0.6 新增判定优先级 2 例、预算验签/过期 2 例、幂等重放/冲突 2 例（`idempotent_replay_ok` / `idempotency_conflict`）；0.5 补齐执行器字段，0.6 对齐预算令牌新文法与 `IdempotentWrite` |
@@ -80,7 +80,7 @@ Protobuf 编解码（3 种形态共用消息模型）、`SchemaHash`（descripto
 | `spec/conformance/golden/` | 2 个黄金帧（68 字节 unary gRPC 帧逐字节比对）+ `budget-vectors.json`（0.6：固定测试密钥 `kid=k1` 的 valid / expired / bad_signature / unknown_kid 向量） |
 | `spec/conformance/validate.py` | 夹具自检（含 `accept_stream`、`client_reject` 契约与 0.6 预算令牌向量重算；需 `jsonschema`） |
 | `spec/conformance/runner.py` | 仅 Python 标准库的中立执行器（HTTP/2 + HPACK/Huffman + 流控），对 Java 参考实现 **28/28 PASS**（0.6 新增优先级、预算负向量、幂等重放/冲突）；0.5 时点对洁净室 Node server 22/22 |
-| `spec/compliance.json` + `spec/conformance/compliance_check.py` | 规范↔实现符合性矩阵（48 条，覆盖规范全部 41 行 MUST/MUST NOT；spec 0.6 后 48/48 covered，新增 C37–C48）与门禁脚本 |
+| `spec/compliance.json` + `spec/conformance/compliance_check.py` | 规范↔实现符合性矩阵（61 条，覆盖规范全部 52 行 MUST/MUST NOT；spec 0.8 后 61/61 covered，C37–C61）与门禁脚本 |
 | `spec/conformance/wire_fuzz.py` / `fuzz.py` / `fuzz_diff.py` | 固定种子差分 fuzz 生成器 / 运行器 / 三语言 diff；0.6 起 fuzz 合法 `dubbox-budget` 使用固定测试密钥签发并含 `budget_invalid` 变异 |
 | `spec/registry.json` | schema registry：登记 `shop.v1.OrderService`、`inventory.v1.InventoryService` 与 Echo 服务的 `schema-hash` 与方法签名 |
 | `scripts/ci.sh` | 8 步门禁：spec 夹具 → 符合性矩阵 → Java 全量测试 → registry 门禁 → Go conformance → TS conformance → wire fuzz → 信封差分 fuzz |

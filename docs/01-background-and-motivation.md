@@ -179,7 +179,7 @@ Dubbo 的臃肿 = **九年的功能叠加 × 无限兼容窗口 × 进程内治�
 | 阶段 | 目标 | 交付物（当前状态） |
 |---|---|---|
 | E1–E6 先行实验 | 用最小程序证伪或校正设计假设 | ✅ 4 项通过 / E3 有条件通过 / E2 根因修复后通过（`experiments/`） |
-| **P-1 规范** | 把 Dubbox/1 写到可互操作 | ✅ 0.6：`spec/dubbox-1.md` + JSON Schema + conformance 夹具（28 用例 + 2 黄金帧 + 4 预算向量，ALL PASS）+ Echo `echo.proto`/`echo.pb` + `runner.py` 中立执行器（28/28）；符合性矩阵 48/48 covered；隔离代理洁净室 Node 标准库 server 在 0.5 时点 22/22（见 `../spec/`、`../p12-results/P12-RESULTS.md`）；**真实未参与工程师复验（GA-24）仍待做** |
+| **P-1 规范** | 把 Dubbox/1 写到可互操作 | ✅ 0.9：`spec/dubbox-1.md` + JSON Schema + conformance 夹具（28 用例 + 2 黄金帧 + 4 预算向量，ALL PASS）+ Echo `echo.proto`/`echo.pb` + `runner.py` 中立执行器（28/28）；符合性矩阵 61/61 covered；隔离代理洁净室 Node 标准库 server 在 0.5 时点 22/22（见 `../spec/`、`../p12-results/P12-RESULTS.md`）；**真实未参与工程师复验（GA-24）仍待做** |
 | **P0 内核 Alpha** | 薄内核 + 三种形态 + 静态模式 | ✅ 三模块，1,644 行起；实测 p99 优于 grpc-java（`../P0-RESULTS.md`） |
 | **P1 生产就绪** | 安全、可观测、外置治理闭环 | ✅ mTLS/SPIFFE、LKG、RetryBudget、xDS 策略 + EDS、OTLP HTTP/gRPC、影子演练（`../P1-RESULTS.md`、`../P1.3-RESULTS.md`） |
 | **P2 生态** | 多语言与 Agent 闭环 | ✅ TS/Go SDK、三语言 conformance、`dubbox-agent`（MCP/A2A）、schema registry、迁移桥（2.7）、WASM 原型（`../p2-results/P2-RESULTS.md`） |
