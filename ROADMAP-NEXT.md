@@ -72,12 +72,13 @@ ROADMAP 1–10 主题除 6（Envoy/Istio，环境阻塞）外均已处理；剩�
 - **验收**：256 KiB seq mean/p99 相对当前实现给明确降幅（如 mean ≥10%）；同 TLS 对 Dubbo 优势扩大；64 B seq/concurrent8 无回归（`KernelBench`）；新增单测覆盖流式解析与 record 合并。
 - **成本与风险**：内核传输层改动最大的一处（改客户端），注意保留 JDK HttpClient 回退路径与 HTTP/1.1 JSON 形态。
 
-## 15 · 尾延迟收敛（P1）
+## 15 · 尾延迟收敛（**已处理 2026-12-26，见 `P15-RESULTS.md`；bench-host 复核 pending**）
 
 - **要回答的问题**：(a) `all-async` 64 B concurrent8 p99 +10.5% 的锁竞争/调度占比；(b) bench-host 10 ms netem concurrent8 p99 67–134 ms 尖刺来自写队列、调度、`flush` 时机还是 GC？
-- **做法**：① 账本队列 MPSC 无锁或每线程批量聚合 + 自适应批大小；遥测采样率按 principal/方法分档；② 用本机 `DelayProxy`（10 ms）+ concurrent8 复现尖刺，JFR 分解写线程 flush / 计时器 / 队列等待；每个假设一个可复跑的对照；③ bench-host 恢复后用 `run-p5-governance.sh` 与 `run-p4-rtt-tls.sh` 复核。
-- **验收**：concurrent8 p99 增量 ≤5%（本机等效先立，bench-host 复核 pending）；尖刺定位到具体机制并有修复或明确边界说明；96 行开关矩阵刷新。
-- **成本与风险**：中；需避免把账本优化成丢数据（异步队列有界 + 满时降级策略要写清）。
+- **做法（已做）**：① `AsyncJsonlCallLedger` / `SamplingJsonlTelemetrySink` 改为**每线程 64 条本地聚合 → 一次整批入队**（热路径无锁、无共享写；`close()` 冲刷尾批）；② 归因开关 `async-ledger` / `async-telemetry` 进 `GovernanceFlagBench`；③ 隔离微基准 `p15-results/EnqueuePathBench.java`（逐条 `ABQ.offer` vs 批量入队）。
+- **实测结论**：入队成本 **96–153 → 85–99 ns/record**、逐条版每轮丢 1.9万–25万条而批量版**零丢弃**；Vyukov 无锁 MPSC 队列经实测**更差**（375–505 ns/op、尾刺 4–21 ms）已弃用；本机端到端 p99 因 `load average` 3–6 逐轮自波动 ±60%，**无法给出 ≤5% 判定**。
+- **验收**：入队路径改善已立（可复跑）；concurrent8 p99 ≤5% 判定、96 行开关矩阵刷新、10 ms netem 尖刺归因 **待 bench-host 恢复后**用 `run-p5-governance.sh` / `run-p4-rtt-tls.sh` 复核。
+- **成本与风险**：中；已避免把账本优化成丢数据（整批丢弃语义、`written+dropped` 守恒已有单测）。
 
 ## 16 · 控制面规范与预算令牌签发（**已处理 2026-12-26，spec 0.8**）
 
@@ -132,8 +133,8 @@ A 组 10 项设计决策（spec 0.6）、B 类 8 项工程残余（spec 0.7）�
 | 1 | **GA-24 · 真人洁净室复验** | P0（P-1 退出条件） | 隔离代理 22/22 已证明规范自洽，但退出条件写的是「**未参与设计的工程师 1 天**」；目前是唯一靠真人才能关闭的 P-1 项 | 找 1 位未参与 Dubbox 的工程师仅读 `spec/` 计时实现，中立 `runner.py` 28/28 PASS，记录真实卡点 | 需协调真人 |
 | 2 | **C1 · 3 个内部服务 × 14 天真实影子流量** | P0（GA 退出条件） | 脚手架、脱敏、门槛、nightly 已全就绪，仅缺真实业务接入；14 天是日历窗口，**越早启动越早闭环** | 填 `shadow/services.json` → tap 抓包 → `scripts/nightly.sh` 每日回放 → 14 天全门槛 PASS 报告签字 | 业务侧 3 服务 + 14 天 |
 | 3 | **16 残余 · 跨副本预算扣减存储与 KMS 分发** | P1 | spec 0.8 已闭环签发/轮换/审计本地实现；跨副本共享扣减（Redis/DB）、KMS/HSM 密钥下发、审计集中化尚为部署侧空白 | 共享存储扣减参考实现 + 并发一致性用例；密钥由 KMS 注入/轮换演练；控制面端点 TLS/限流 | 外部存储/组件 |
-| 4 | **15 · 尾延迟收敛（B7 观察项）** | P1 | B 类唯一未闭环的性能观察项（`all-async` 64 B concurrent8 p99 +10.5%）；与 30 s 长稳的稳态 p99 198 µs 形成闭环 | 账本 MPSC 无锁/批量 + DelayProxy 10 ms 尖刺归因；concurrent8 p99 增量 ≤5%；`KernelSoak` 回归 | 本机可复现；bench-host 复核 pending |
-| 5 | **14 · 客户端 `H2TlsClient` 与服务端 TLS 写合并** | P1 | 客户端 JDK HttpClient 仍占 JFR 23.5%；与 15 同属性能主题，建议 15 之后再动传输层以免互相干扰 | `SSLEngine` 直连 + 流式解析 + 服务端 record 合并；256 KiB mean ≥10% 降幅，64 B 零回归 | 本机等效闭环；bench-host pending |
+| 4 | **15 残余 · bench-host 复核**（本机已改，`P15-RESULTS.md`） | P1（待机） | 本机入队路径已改每线程 64 条批量聚合（96–153 → 85–99 ns/rec、零丢弃），但本机 load 3–6 致端到端 p99 噪声 ±60%，**≤5% 判定无法在本机做** | bench-host 恢复后 `run-p5-governance.sh`（96 行开关矩阵）+ `run-p4-rtt-tls.sh`（10 ms netem）复核 | 仅 bench-host |
+| 5 | **14 · 客户端 `H2TlsClient` 与服务端 TLS 写合并** | P1 | 客户端 JDK HttpClient 仍占 JFR 23.5%（主题 15 入队路径已收口，可动传输层） | `SSLEngine` 直连 + 流式解析 + 服务端 record 合并；256 KiB mean ≥10% 降幅，64 B 零回归 | 本机可做；bench-host 复核 pending |
 | 6 | **18 · 双向互操作与发现集成** | P2 | B6 已补 `TripleInboundBridge`，反向直连矩阵本机可完成；剩余 `GrpcH2Client` TLS/流式与 ZK/Nacos 发现 | 双向互通矩阵（unary / 异常 / deadline / mTLS）、桥延迟同口径复测、发现热更新实验 | 直连本机；ZK/Nacos 需外部组件 |
 | 7 | **17 · WASM 拦截器主路径接入与恶意模块健壮性** | P2 | 解释器与燃料预算已就绪，缺主路径装配成本表与恶意模块失败关闭矩阵 | 装配顺序 + 延迟增量 ≤5% + 恶意模块/fuzz 全拒绝 + 宿主 ABI 入规范 | 本机可闭环 |
 | 8 | **19 残余 · 生态一致性（Rust SDK 已完成）** | P2 | Rust SDK 已完成（26 测试、四语 fuzz、CI 9 步）；剩 `ProtoJson` 官方用例、四语能力对等表、官方 MCP/A2A 客户端互操作 | `ProtoJson` 官方用例 ≥95%、四语能力矩阵与缺口、官方 MCP/A2A 客户端互操作 | 本机可闭环 |

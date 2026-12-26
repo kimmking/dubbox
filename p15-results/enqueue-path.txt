@@ -1,0 +1,6 @@
+per-record ABQ.offer             round=1 threads=8 ns_per_record=153.1 worst_call_us=1323.0 queued=2380911 dropped=19089
+per-thread batch(64) -> offer    round=1 threads=8 ns_per_record=94.4 worst_call_us=2375.8 queued=2400000 dropped=0
+per-record ABQ.offer             round=2 threads=8 ns_per_record=96.5 worst_call_us=1673.3 queued=2149419 dropped=250581
+per-thread batch(64) -> offer    round=2 threads=8 ns_per_record=98.5 worst_call_us=2720.0 queued=2400000 dropped=0
+per-record ABQ.offer             round=3 threads=8 ns_per_record=116.0 worst_call_us=968.9 queued=2335279 dropped=64721
+per-thread batch(64) -> offer    round=3 threads=8 ns_per_record=91.1 worst_call_us=323.2 queued=2400000 dropped=0

@@ -7,6 +7,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
@@ -15,25 +17,44 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * 采样 + 异步批量 JSONL 遥测出口：热路径仅做采样判定与有界队列 offer，
- * 后台单线程按批序列化落盘；错误类指标（非 *_DURATION）始终 100% 记录。
+ * 采样 + 异步批量 JSONL 遥测出口（主题 15 尾延迟收敛版）：
+ * <ul>
+ *   <li>热路径：采样判定（duration 类按 {@code sampleRate}，错误类 100%）+ 写入线程本地批次缓冲（无锁）；</li>
+ *   <li>满 {@link #LOCAL_BATCH}（64）条时一次性入有界队列；后台单线程按批（≤256 条 / 20 ms）序列化落盘；</li>
+ *   <li>队列满则整批计丢弃（遥测永不阻塞或破坏热路径）；{@link #close()} 先冲刷本地缓冲再等待落盘。</li>
+ * </ul>
  */
 public final class SamplingJsonlTelemetrySink implements TelemetrySink, AutoCloseable {
     private static final int DEFAULT_CAPACITY = 8192;
     private static final double DEFAULT_SAMPLE_RATE = 0.10;
-    private static final int BATCH = 256;
+    static final int LOCAL_BATCH = 64;
+    private static final int WRITE_BATCH = 256;
     private static final long FLUSH_INTERVAL_MS = 20;
-    private static final Event POISON = new Event(null, null, 0, null);
+    private static final Object POISON = new Object();
 
     private record Event(String name, String unit, double value, Map<String, String> attrs) {}
 
-    private final BlockingQueue<Event> queue;
+    private final BlockingQueue<Object> queue;
     private final BufferedWriter out;
     private final double sampleRate;
     private final AtomicLong emitted = new AtomicLong();
     private final AtomicLong dropped = new AtomicLong();
+    private final List<Batch> batches = new ArrayList<>();
+    private final ThreadLocal<Batch> local = ThreadLocal.withInitial(() -> {
+        Batch b = new Batch();
+        synchronized (batches) {
+            batches.add(b);
+        }
+        return b;
+    });
     private final Thread writer;
     private volatile boolean closed;
+
+    /** 每线程本地缓冲（非线程共享，无锁）。 */
+    private static final class Batch {
+        final Object[] events = new Object[LOCAL_BATCH];
+        int n;
+    }
 
     public SamplingJsonlTelemetrySink(Path path) throws IOException {
         this(path, DEFAULT_SAMPLE_RATE, DEFAULT_CAPACITY);
@@ -57,43 +78,51 @@ public final class SamplingJsonlTelemetrySink implements TelemetrySink, AutoClos
         boolean sampled = name != null && (name.endsWith(".duration") || name.endsWith("_duration")
                 || name.endsWith("_DURATION") || TelemetrySink.RETRY_BUDGET_REMAINING.equals(name));
         if (sampled && sampleRate < 1.0 && ThreadLocalRandom.current().nextDouble() >= sampleRate) return;
-        if (!queue.offer(new Event(name, unit, value, attributes))) dropped.incrementAndGet();
+        Batch b = local.get();
+        b.events[b.n++] = new Event(name, unit, value, attributes);
+        if (b.n == LOCAL_BATCH) flushLocal(b);
     }
 
+    private void flushLocal(Batch b) {
+        int n = b.n;
+        if (n == 0) return;
+        ArrayList<Event> batch = new ArrayList<>(n);
+        for (int i = 0; i < n; i++) {
+            batch.add((Event) b.events[i]);
+            b.events[i] = null;
+        }
+        b.n = 0;
+        if (!queue.offer(batch)) dropped.addAndGet(n);
+    }
+
+    @SuppressWarnings("unchecked")
     private void drain() {
-        Event[] batch = new Event[BATCH];
-        Event pending = null;
         try {
             while (true) {
-                Event first = pending != null ? pending : queue.take();
-                pending = null;
+                Object first = queue.take();
                 if (first == POISON) return;
-                int n = 0;
-                batch[n++] = first;
-                while (n < BATCH) {
-                    Event e = queue.poll();
-                    if (e == null) break;
-                    if (e == POISON) { write(batch, n); return; }
-                    batch[n++] = e;
-                }
-                write(batch, n);
-                if (queue.isEmpty()) {
-                    Event next = queue.poll(FLUSH_INTERVAL_MS, TimeUnit.MILLISECONDS);
+                List<Event> b0 = (List<Event>) first;
+                writeBatch(b0);
+                int drained = b0.size();
+                while (drained < WRITE_BATCH) {
+                    Object next = queue.poll();
+                    if (next == null) break;
                     if (next == POISON) return;
-                    if (next != null) pending = next;
+                    List<Event> l = (List<Event>) next;
+                    writeBatch(l);
+                    drained += l.size();
                 }
+                if (queue.isEmpty()) Thread.sleep(FLUSH_INTERVAL_MS);
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } catch (IOException ignored) {
-            dropped.addAndGet(queue.size());
+            dropped.incrementAndGet();
         }
     }
 
-    private void write(Event[] batch, int n) throws IOException {
-        if (n <= 0) return;
-        for (int i = 0; i < n; i++) {
-            Event e = batch[i];
+    private void writeBatch(List<Event> batch) throws IOException {
+        for (Event e : batch) {
             StringBuilder b = new StringBuilder(160).append('{');
             Json.field(b, true, "ts_ms", System.currentTimeMillis());
             Json.field(b, false, "name", e.name());
@@ -104,7 +133,7 @@ public final class SamplingJsonlTelemetrySink implements TelemetrySink, AutoClos
             out.newLine();
         }
         out.flush();
-        emitted.addAndGet(n);
+        emitted.addAndGet(batch.size());
     }
 
     public long emitted() { return emitted.get(); }
@@ -114,9 +143,20 @@ public final class SamplingJsonlTelemetrySink implements TelemetrySink, AutoClos
     public void close() {
         if (closed) return;
         closed = true;
+        List<Batch> snapshot;
+        synchronized (batches) {
+            snapshot = new ArrayList<>(batches);
+        }
+        for (Batch b : snapshot) flushLocal(b);
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
         while (!queue.offer(POISON)) {
-            dropped.incrementAndGet();
-            queue.poll();
+            if (System.nanoTime() >= deadline) break;
+            try {
+                Thread.sleep(1);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
         }
         try { writer.join(2000); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
         try { out.flush(); out.close(); } catch (IOException ignored) {}

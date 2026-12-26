@@ -90,4 +90,45 @@ class AsyncSinksTest {
                 CallContext.builder(System.currentTimeMillis() + 60_000).build(), new byte[]{1}));
         assertEquals(1, seen.get());
     }
+
+    /** 主题 15：每线程 64 条批量入队——跨线程并发写后 close() 必须把本地缓冲（含不足 64 条的尾批）全部落盘。 */
+    @Test
+    void batchedAsyncLedgerFlushesLocalBatchesFromAllThreadsOnClose() throws Exception {
+        Path path = tmp.resolve("ledger-batched.jsonl");
+        AsyncJsonlCallLedger ledger = new AsyncJsonlCallLedger(path, 8192);
+        int threads = 4, per = 1000; // 1000 不是 64 的倍数：验证尾批也被冲刷
+        java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(threads);
+        for (int t = 0; t < threads; t++) {
+            final int id = t;
+            new Thread(() -> {
+                try {
+                    for (int i = 0; i < per; i++) {
+                        ledger.record(CallRecord.builder().side("client").method("svc/M" + id)
+                                .status("OK").grpcCode(0).build());
+                    }
+                } finally {
+                    done.countDown();
+                }
+            }).start();
+        }
+        done.await();
+        ledger.close();
+        assertEquals((long) threads * per, ledger.written());
+        assertEquals(0, ledger.dropped());
+        assertEquals(threads * per, Files.readAllLines(path).size());
+    }
+
+    /** 主题 15：小容量下批量入队整批丢弃且不阻塞热路径。 */
+    @Test
+    void batchedAsyncLedgerDropsWholeBatchesWhenQueueFull() throws Exception {
+        Path path = tmp.resolve("ledger-batched-small.jsonl");
+        AsyncJsonlCallLedger ledger = new AsyncJsonlCallLedger(path, 16); // 16 批 × 64 = 1024 条容量
+        for (int i = 0; i < 5000; i++) {
+            ledger.record(CallRecord.builder().side("server").method("svc/M").build());
+        }
+        ledger.close();
+        assertTrue(ledger.dropped() > 0, "expected whole-batch drops");
+        assertEquals(ledger.written() + ledger.dropped(), 5000);
+        assertEquals(ledger.written(), Files.readAllLines(path).size());
+    }
 }

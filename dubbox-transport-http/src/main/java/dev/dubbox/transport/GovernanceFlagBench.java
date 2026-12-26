@@ -28,7 +28,8 @@ import javax.net.ssl.SSLContext;
  *       [payloadBytes=64] [seqN=20000] [concThreads=8] [concPerThread=3000] [workDir=/tmp/dubbox-gov-bench]
  *
  * <p>flags（逗号分隔）：none（裸内核，同 KernelBench）、gov-empty（GovernedClient 全 NOOP）、
- * policy、ledger、telemetry、interceptor、all（策略+账本+遥测+拦截器）、all-async（异步批量账本/遥测，若可用）。</p>
+ * policy、ledger、telemetry、interceptor、all（策略+账本+遥测+拦截器）、async-ledger / async-telemetry（仅对应 sink 异步）、
+ * all-async（策略+拦截器+异步批量账本/采样遥测）。</p>
  */
 public final class GovernanceFlagBench {
     private static final String HASH = "8a43d88a1947d5f1f8eb0ff58397337e8402c566eb69ed7992fb702fed7b24fc";
@@ -45,10 +46,11 @@ public final class GovernanceFlagBench {
         java.nio.file.Files.createDirectories(workDir);
 
         boolean onPolicy = has(flags, "policy", "all", "all-async");
-        boolean onLedger = has(flags, "ledger", "all", "all-async");
-        boolean onTelemetry = has(flags, "telemetry", "all", "all-async");
+        boolean onLedger = has(flags, "ledger", "async-ledger", "all", "all-async");
+        boolean onTelemetry = has(flags, "telemetry", "async-telemetry", "all", "all-async");
         boolean onInterceptor = has(flags, "interceptor", "all", "all-async");
-        boolean asyncSinks = has(flags, "all-async");
+        boolean asyncLedger = has(flags, "async-ledger", "all-async");
+        boolean asyncTelemetry = has(flags, "async-telemetry", "all-async");
         boolean bare = "none".equals(flags);
 
         SSLContext serverCtx = Pem.context(cert, key, ca);
@@ -60,8 +62,8 @@ public final class GovernanceFlagBench {
         SSLContext clientCtx = Pem.context(clientCert, clientKey, ca);
 
         PolicySource policy = onPolicy ? new PolicyCache() : null;
-        CallLedger ledger = onLedger ? newLedger(workDir.resolve("ledger-" + flags + ".jsonl"), asyncSinks) : CallLedger.NOOP;
-        TelemetrySink telemetry = onTelemetry ? newTelemetry(workDir.resolve("telemetry-" + flags + ".jsonl"), asyncSinks) : TelemetrySink.NOOP;
+        CallLedger ledger = onLedger ? newLedger(workDir.resolve("ledger-" + flags + ".jsonl"), asyncLedger) : CallLedger.NOOP;
+        TelemetrySink telemetry = onTelemetry ? newTelemetry(workDir.resolve("telemetry-" + flags + ".jsonl"), asyncTelemetry) : TelemetrySink.NOOP;
         List<Interceptor> interceptors = onInterceptor ? List.of(allowAllWasmInterceptor()) : List.of();
 
         H2Server server = new H2Server(port, HASH, serverCtx, policy, ledger, telemetry);

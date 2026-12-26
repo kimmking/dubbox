@@ -34,7 +34,7 @@
 7. wire 差分 fuzz（`spec/conformance/wire_fuzz.py`；`WIRE_FUZZ_N` PR 默认 50 / nightly 1000）
 8. 三语言信封差分 fuzz（`scripts/fuzz.sh`；`DUBBOX_FUZZ_COUNT` PR 默认 50 / nightly 1000）
 
-最新记录（spec 0.8 + Rust SDK，2026-12-26）：**Java 295/295（主代码 16,543 行 / 13 子模块）、Go 34 PASS + 1 SKIP / TS 40 pass + 1 skipped / Rust 26 pass（conformance 18 + 单元 8）、spec 0.8 28 用例 + 2 黄金帧 + 4 预算向量 + 控制面 schema 自检 ALL PASS、符合性矩阵 61/61 covered、`runner.py` 对 Java 参考实现 28/28、洁净室 Node server 0.5 时点 22/22、**CI 10/10 PASS**（含 Rust SDK、Rust 服务端与四语 fuzz）**。
+最新记录（spec 0.8 + Rust SDK，2026-12-26）：**Java 297/297（主代码 16,616 行 / 13 子模块）、Go 34 PASS + 1 SKIP / TS 40 pass + 1 skipped / Rust 26 pass（conformance 18 + 单元 8）、spec 0.8 28 用例 + 2 黄金帧 + 4 预算向量 + 控制面 schema 自检 ALL PASS、符合性矩阵 61/61 covered、`runner.py` 对 Java 参考实现 28/28、洁净室 Node server 0.5 时点 22/22、**CI 10/10 PASS**（含 Rust SDK、Rust 服务端与四语 fuzz）**。
 
 ### 差分测试为什么能抓住真问题
 
